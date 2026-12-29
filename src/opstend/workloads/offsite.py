@@ -57,6 +57,7 @@ OPERATIONS = (
     "about",
     "verify",
     "audit",
+    "reach",
 )
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
@@ -1341,6 +1342,34 @@ def handle(
     return perform(target, secrets, rest, run or _RUN.get(), agent)
 
 
+REACH_S = 15
+_PORTS = {"sftp": 22, "https": 443, "http": 80}
+
+
+def reach(target: dict[str, Any]) -> bool | None:
+    """Whether the server of a location answers at its address. One connection that is
+    closed again: no sign-in, so no provider locks an account over it, and no restic,
+    so nothing of a running copy is touched. None where that says nothing: the address
+    is inside a sealed remote, or web traffic goes through a proxy."""
+    kind = target.get("kind")
+    if kind == "sftp":
+        host, port = target.get("host"), target.get("port") or _PORTS["sftp"]
+    elif kind in ("s3", "rest", "webdav"):
+        if any(
+            os.environ.get(n) for n in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")
+        ):
+            return None
+        url = urlsplit(str(target.get("endpoint") or target.get("url") or ""))
+        host, port = url.hostname, url.port or _PORTS.get(url.scheme, 443)
+    else:
+        return None
+    try:
+        with socket.create_connection((_host(host), _port(port, 0)), timeout=REACH_S):
+            return True
+    except OSError:
+        return False
+
+
 def perform(
     target: dict[str, Any],
     secrets: dict[str, str],
@@ -1355,6 +1384,8 @@ def perform(
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise OffsiteError("unknown operation")
+    if operation == "reach":
+        return {"reached": reach(target)}
     deadline = _clock() + CHECK_DEADLINE if operation == "check" else None
     kind = target.get("kind")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:

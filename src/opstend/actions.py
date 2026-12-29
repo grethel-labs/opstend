@@ -296,6 +296,7 @@ WITH_JOB = frozenset(
         "workload.update",
         "workload.configure",
         "workload.verify_backup",
+        "workload.offsite_push",  # says when the location does not answer
         "workload.egress",
         "host.app_firewall",
     }
@@ -5379,6 +5380,8 @@ class LiveBackend:
         if action == "workload.backup":
             from opstend.workloads.backups import stood_said
 
+            if p.get("kind") == "scheduled" and (short := await ops.still_no_room(p["workload"])):
+                return {SKIP: short}  # told when it first failed
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {
                 **({NOTE: stood} if (stood := stood_said(record)) else {}),
@@ -5386,6 +5389,7 @@ class LiveBackend:
                 "bytes": record.bytes,
                 "downtime_s": record.downtime_s,
                 **ops.kept_here(record),
+                **({NOTE: record.room_note} if record.room_note else {}),
             }
         if action == "workload.restore":
             if self.carry is None:
@@ -5403,7 +5407,9 @@ class LiveBackend:
             location_id = _location(self.store, p).id
             if p.get("state_only"):
                 return dict(await ops.push_outside(p["backup"], location_id, state_only=True))
-            return dict(await ops.push_outside(p["backup"], location_id))
+            job, progress = str(p.get("job") or ""), self.progress
+            told = {"said": partial(progress, job)} if job and progress is not None else {}
+            return dict(await ops.push_outside(p["backup"], location_id, **told))
         if action == "workload.offsite_verify":
             return await ops.verify_outside(
                 p["backup"],

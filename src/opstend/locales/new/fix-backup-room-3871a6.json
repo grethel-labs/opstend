@@ -1,0 +1,56 @@
+{
+ "As things are now, this would end without stopping {name}: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there first.": {
+  "de": "So wie es jetzt ist, würde das abbrechen, ohne {name} anzuhalten: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort zuerst mindestens {missing} Platz.",
+  "es": "Tal como están las cosas, esto terminaría sin detener {name}: {host} tiene {free} libres para copias de seguridad y solo la copia necesita {need}. Libera allí primero al menos {missing}.",
+  "fr": "En l'état actuel, ceci s'arrêterait sans arrêter {name} : {host} a {free} libres pour les sauvegardes et la copie seule demande {need}. Libérez-y d'abord au moins {missing}.",
+  "it": "Allo stato attuale, questo terminerebbe senza fermare {name}: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Libera lì prima almeno {missing}."
+ },
+ "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.": {
+  "de": "Der Platz auf {host} reicht für dieses Backup vielleicht nicht: Es braucht etwa {need}, frei sind {free}.",
+  "es": "El espacio en {host} puede no bastar para esta copia: necesita unos {need} y hay {free} libres.",
+  "fr": "La place sur {host} sera peut-être insuffisante pour cette sauvegarde : il faut environ {need}, {free} sont libres.",
+  "it": "Lo spazio su {host} potrebbe non bastare per questo backup: ne servono circa {need}, liberi {free}."
+ },
+ "{name} answers again. The copy goes on.": {
+  "de": "{name} antwortet wieder. Die Kopie läuft weiter.",
+  "es": "{name} vuelve a responder. La copia continúa.",
+  "fr": "{name} répond à nouveau. La copie continue.",
+  "it": "{name} risponde di nuovo. La copia continua."
+ },
+ "{name} has no current backup: there is no room for it": {
+  "de": "{name} hat keine aktuelle Sicherung: Dafür ist kein Platz",
+  "es": "{name} no tiene ninguna copia de seguridad actual: no hay espacio para ella",
+  "fr": "{name} n'a pas de sauvegarde récente : il n'y a pas de place",
+  "it": "{name} non ha un backup aggiornato: non c'è spazio"
+ },
+ "{name} has not answered for about {count} minute. The copy waits.": {
+  "de": "{name} antwortet seit etwa {count} Minute nicht. Die Kopie wartet.",
+  "es": "{name} no responde desde hace aproximadamente {count} minuto. La copia espera.",
+  "fr": "{name} ne répond plus depuis environ {count} minute. La copie attend.",
+  "it": "{name} non risponde da circa {count} minuto. La copia aspetta."
+ },
+ "{name} has not answered for about {count} minutes. The copy waits.": {
+  "de": "{name} antwortet seit etwa {count} Minuten nicht. Die Kopie wartet.",
+  "es": "{name} no responde desde hace aproximadamente {count} minutos. La copia espera.",
+  "fr": "{name} ne répond plus depuis environ {count} minutes. La copie attend.",
+  "it": "{name} non risponde da circa {count} minuti. La copia aspetta."
+ },
+ "{name} was not stopped or backed up: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there.": {
+  "de": "{name} wurde nicht angehalten und nicht gesichert: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort mindestens {missing} Platz.",
+  "es": "{name} no se ha detenido ni copiado: {host} tiene {free} libres para las copias y solo la copia necesita {need}. Libera allí al menos {missing}.",
+  "fr": "{name} n'a été ni arrêtée ni sauvegardée : {host} a {free} libres pour les sauvegardes et la copie seule en demande {need}. Libérez-y au moins {missing}.",
+  "it": "{name} non è stata fermata né salvata: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Liberate lì almeno {missing}."
+ },
+ "{number} GB": {
+  "de": "{number} GB",
+  "es": "{number} GB",
+  "fr": "{number} Go",
+  "it": "{number} GB"
+ },
+ "{number} MB": {
+  "de": "{number} MB",
+  "es": "{number} MB",
+  "fr": "{number} Mo",
+  "it": "{number} MB"
+ }
+}

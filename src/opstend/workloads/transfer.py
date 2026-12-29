@@ -552,6 +552,8 @@ def _parent_of(root: int, parts: list[str]) -> int:
 def _free_and_reserve(info: os.statvfs_result) -> tuple[int, int]:
     """Free bytes of a file system, and how many of them a copy that may be left out
     leaves for the applications."""
+    if not info.f_blocks:  # some file systems answer with zeros: unknown, not full
+        raise ValueError("the size of the file system is not told")
     free = info.f_bavail * info.f_frsize
     return free, max(KEEP_FREE_BYTES, int(info.f_blocks * info.f_frsize * KEEP_FREE_SHARE))
 

@@ -195,3 +195,24 @@ def test_a_fix_real_systems_cannot_do_says_why_instead_of_offering_a_button(monk
             assert "unavailable" not in fix
     assert any(i["fix"] and "unavailable" in i["fix"] for i in live)
     assert actions.not_live_because("nothing.real").startswith("OpsTend cannot do this")
+
+
+async def test_a_copy_outside_knows_its_job_so_it_can_say_how_it_is_going(monkeypatch):
+    from types import SimpleNamespace
+
+    from opstend import actions
+    from opstend.core.jobs import ActionRegistry
+    from opstend.core.store import Store
+
+    store, registry, seen = Store(), ActionRegistry(), []
+    backend = actions.LiveBackend(store, {}, {}, {})
+
+    async def call(action, params):
+        seen.append(params)
+        return {}
+
+    monkeypatch.setattr(backend, "call", call)
+    actions.register(registry, store, backend)
+    ctx = SimpleNamespace(job=SimpleNamespace(id="job1"))
+    await registry.get("workload.offsite_push")._execute({"backup": "b1"}, ctx)
+    assert seen == [{"backup": "b1", "job": "job1"}]

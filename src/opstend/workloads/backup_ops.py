@@ -24,10 +24,11 @@ from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
 from opstend.disaster import copies
-from opstend.i18n import joined, tr
+from opstend.i18n import joined, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
+    backup_room,
     backups,
     clone_address,
     comeback,
@@ -62,6 +63,11 @@ CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
 # or sign-in takes minutes); the web app waits much less (`api.storage.LANE_WAIT`).
 LANE_PATIENCE = 3600.0
 LANE_POLL = 2.0  # seconds between tries to take the lease of a location
+REACH_EVERY = 60.0  # seconds between asking whether a copy's location answers
+# An SSH server that answers is asked less often: connections closed before a sign-in look
+# like an attack (fail2ban "aggressive" blocks after about five in ten minutes), and the
+# block would cut off the very copy that is running.
+REACH_EVERY_SSH = 300.0
 # The exclusive locations whose lease this task holds already: an operation inside
 # another (a test of every machine, a sign-in and its retry) does not take it twice.
 _HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
@@ -195,6 +201,48 @@ def _points_at(loc: Location, sids: dict[str, str]) -> bool:
     return True
 
 
+def _size(size: int) -> Any:
+    """`backups.size_text` with the number written the reader's way."""
+    if size >= 100_000_000:
+        return tr("{number} GB", number=i18n.tenths(size / 1e9))
+    return tr("{number} MB", number=i18n.tenths(size / 1e6))
+
+
+def no_room_text(w: Workload, fit: backup_room.Room, host: str) -> str:
+    return tr(
+        "{name} was not stopped or backed up: {host} has {free} free for backups and the "
+        "copy alone needs {need}. Free at least {missing} there.",
+        name=w.name,
+        host=host,
+        free=_size(fit.free),
+        need=_size(fit.least),
+        missing=_size(fit.least - fit.free),
+    )
+
+
+def no_room_ahead_text(w: Workload, fit: backup_room.Room, host: str) -> str:
+    """The same, before anything has been asked for."""
+    return tr(
+        "As things are now, this would end without stopping {name}: {host} has {free} free "
+        "for backups and the "
+        "copy alone needs {need}. Free at least {missing} there first.",
+        name=w.name,
+        host=host,
+        free=_size(fit.free),
+        need=_size(fit.least),
+        missing=_size(fit.least - fit.free),
+    )
+
+
+def tight_room_text(fit: backup_room.Room, host: str) -> str:
+    return tr(
+        "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.",
+        host=host,
+        need=_size(fit.likely),
+        free=_size(fit.free),
+    )
+
+
 class BackupOps:
     def __init__(
         self,
@@ -229,6 +277,8 @@ class BackupOps:
         # longer afterwards (`secretstore.starting`).
         self.secret_access = secret_access
         self.lane_patience = LANE_PATIENCE
+        self.reach_every = REACH_EVERY
+        self.reach_every_ssh = REACH_EVERY_SSH
 
     async def follow_secrets(self) -> None:
         if self.secret_access is not None:
@@ -365,6 +415,16 @@ class BackupOps:
             workload=w.model_dump(mode="json"),
             partial=comeback.half_written(self.store, w.id) is not None,
         )
+        key = await self.key(w.id, create=True)
+        fit = await backup_room.measure(w, source, storage, key, self.records(w.id))
+        if fit is not None and fit.sure and fit.least > fit.free:
+            refusal = no_room_text(w, fit, name_of(self.store, storage.host_id))
+            record.state, record.no_room = "failed", True
+            record.error = refusal
+            await self.save(record)
+            raise Untouched(refusal)
+        if fit is not None and fit.likely > fit.free:
+            record.room_note = tight_room_text(fit, name_of(self.store, storage.host_id))
         await self.save(record)
         before = WorkloadState(w.state)
         copied = w
@@ -381,7 +441,6 @@ class BackupOps:
         found: list[dict[str, Any]] = []
         after = before
         try:
-            key = await self.key(w.id, create=True)
             await backups.create(
                 copied, record, source, storage, self.pull, leave_stopped, key, known, found
             )
@@ -401,6 +460,44 @@ class BackupOps:
         await self.tidy(w, storage, key, found)
         await self.prune(w)
         return record
+
+    async def room_preview(self, workload_id: str) -> str:
+        """What the preview of a backup says about room where it would be kept; "" when
+        there is nothing to say or it cannot be told."""
+        w = self.workload(workload_id)
+        node = storage_node(self.store, w)
+        if node is None or not node.host_id or not w.host_id:
+            return ""
+        try:
+            source, storage = self.side(w.host_id)[0], self.side(node.host_id)[0]
+            key = await self.key(w.id, create=False)
+            fit = await backup_room.measure(w, source, storage, key, self.records(w.id))
+        except Exception as exc:  # a preview never fails for it
+            log.info("the room for a backup of %s is not known: %s", w.id, exc)
+            return ""
+        if fit is None or fit.likely <= fit.free:
+            return ""
+        host = name_of(self.store, node.host_id)
+        if fit.sure and fit.least > fit.free:
+            return no_room_ahead_text(w, fit, host)
+        return tight_room_text(fit, host)
+
+    async def still_no_room(self, workload_id: str) -> str:
+        """Why a nightly backup is left out without telling it again: the newest one did
+        not fit, and nothing has changed. "" when it is to be tried."""
+        w = self.workload(workload_id)
+        mine = self.records(w.id)
+        if not mine or not mine[0].no_room:
+            return ""
+        node = storage_node(self.store, w)
+        if node is None or node.id != mine[0].node_id or not node.host_id:
+            return ""
+        source, storage = self.side(w.host_id or "")[0], self.side(node.host_id)[0]
+        key = await self.key(w.id, create=True)
+        fit = await backup_room.measure(w, source, storage, key, mine)
+        if fit is None or not fit.sure or fit.least <= fit.free:
+            return ""
+        return no_room_text(w, fit, name_of(self.store, node.host_id))
 
     def kept_here(self, record: Backup | None) -> dict[str, Any]:
         """For the result of a job that made `record`: when it stayed on the machine of
@@ -1259,8 +1356,59 @@ class BackupOps:
             "copies": int(first.get("copies", 0)),
         }
 
+    @contextlib.asynccontextmanager
+    async def telling_silence(
+        self, runner: Any, loc: Location, said: Callable[[str], Awaitable[None]] | None
+    ) -> AsyncIterator[None]:
+        """While a long operation runs: `said` hears when the location stops answering,
+        for how long already, and when it answers again."""
+        if said is None:
+            yield
+            return
+        watching = asyncio.create_task(self._watch_location(runner, loc, said))
+        try:
+            yield
+        finally:
+            watching.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watching
+
+    async def _watch_location(
+        self, runner: Any, loc: Location, said: Callable[[str], Awaitable[None]]
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        silent_since: float | None = None
+        body = outside.request("reach", locations.node_target(loc), {})
+        while True:
+            calm = self.reach_every_ssh if loc.kind == "sftp" else self.reach_every
+            await asyncio.sleep(calm if silent_since is None else self.reach_every)
+            try:
+                reached = (await outside.call(runner, body, 60)).get("reached")
+                name = locations.shown_name(self.store, loc)
+                if reached is False:
+                    silent_since = silent_since or loop.time()
+                    minutes = max(1, int((loop.time() - silent_since) / 60))
+                    await said(
+                        trn(
+                            "{name} has not answered for about {count} minute. The copy waits.",
+                            "{name} has not answered for about {count} minutes. The copy waits.",
+                            count=minutes,
+                            name=name,
+                        )
+                    )
+                elif reached and silent_since is not None:
+                    silent_since = None
+                    await said(tr("{name} answers again. The copy goes on.", name=name))
+            except Exception as exc:  # telling is never what ends a copy
+                log.debug("could not ask whether %s answers: %s", loc.id, exc)
+
     async def push_outside(
-        self, backup_id: str, location_id: str, *, state_only: bool = False
+        self,
+        backup_id: str,
+        location_id: str,
+        *,
+        state_only: bool = False,
+        said: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Copy a backup to one storage location, from the node keeping it."""
         record = self.record(backup_id)
@@ -1287,8 +1435,10 @@ class BackupOps:
         copies_now = self._copies(record)
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
-            async with backups.opened(
-                record, self.storage(record), await self.key(record.workload_id)
+            key = await self.key(record.workload_id)
+            async with (
+                backups.opened(record, self.storage(record), key),
+                self.telling_silence(runner, loc, said),
             ):
                 done = await self.storage_call(
                     runner,

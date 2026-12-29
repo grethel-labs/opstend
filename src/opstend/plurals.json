@@ -369,6 +369,9 @@
  "{name} has its protection again. {count} files got a new owner.": [
   "{name} has its protection again. {count} file got a new owner."
  ],
+ "{name} has not answered for about {count} minutes. The copy waits.": [
+  "{name} has not answered for about {count} minute. The copy waits."
+ ],
  "{name}: {count} files, {size}": [
   "{name}: {count} file, {size}"
  ],

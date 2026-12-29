@@ -81,6 +81,7 @@ def propose(
         if any(b.state == "running" for b in mine):
             continue
         due = _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
+        out += _left_without(w, mine, now, name)
         out += due or _first_of_secrets(w, mine, now, name, backup_targets)
         out += _tests(w, mine, now, name)
         for where in backup_targets or []:
@@ -472,6 +473,29 @@ def _due(
             else tr("last backup {last:%Y-%m-%d %H:%M}", last=good.created_at),
             [Step(action="workload.backup", params={"workload": w.id, "kind": "scheduled"})],
             key=f"backup:{w.id}",
+        )
+    ]
+
+
+def _left_without(
+    w: Workload, mine: list[Backup], now: datetime, name: Callable[[str], str]
+) -> list[Proposal]:
+    """A nightly backup that does not fit is told once by its job; that there is no current
+    backup stays an open point until there is one again."""
+    last = next((b for b in mine if b.good or b.no_room), None)
+    if not w.backup.enabled or last is None or not last.no_room:
+        return []
+    good = next((b for b in mine if b.good), None)
+    if good and now - good.created_at <= timedelta(hours=w.backup.every_hours):
+        return []
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("{name} has no current backup: there is no room for it", name=name(w.id)),
+            last.stored_text("error"),
+            [],
+            key=f"backup-room:{w.id}",
         )
     ]
 

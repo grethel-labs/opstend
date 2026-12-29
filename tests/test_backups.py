@@ -2,19 +2,20 @@
 
 import asyncio
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import actions
+from opstend import actions, i18n
 from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core import inflight
-from opstend.core.jobs import NOTE
+from opstend.core.jobs import NOTE, Untouched
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
@@ -2651,3 +2652,235 @@ def test_a_person_reads_how_long_the_application_stood(downtime, said):
     record = new_record(app())
     record.downtime_s = downtime
     assert str(backups.stood_said(record)) == said
+
+
+# --- room on the keeping host (#1101) ------------------------------------------------
+
+
+class Sized(Machine):
+    """A host that can also say how large a volume is and how much room backups have."""
+
+    def __init__(self, log, name, size=0, free=None, mirror=0, fs="ext4"):
+        super().__init__(log, name)
+        self.size, self.free, self.mirror, self.fs = size, free, mirror, fs
+
+    async def run(self, argv, **kw):
+        if argv[-1] == "volume-room":
+            found = {"bytes": self.size, "files": 1, "free": 0, "keep": 0}
+            return Result(argv, 0, json.dumps(found), "")
+        if argv[-1] == "backup-store":
+            request = json.loads(kw["input_data"])
+            if request["op"] == "space":
+                if self.free is None:  # an earlier version does not know the question
+                    return Result(argv, 1, "", "unknown operation")
+                said = {"free": self.free, "mirror": self.mirror, "fs": self.fs}
+                return Result(argv, 0, json.dumps(said), "")
+        return await super().run(argv, **kw)
+
+
+def sized(log, **keeper):
+    store, _ = lab()
+    store.delete("backup", BID)
+    source = Side("linux:a", "node-a", "10.0.0.1", Sized(log, "a", size=10 * 10**9))
+    storage = Side("linux:b", "node-b", "10.0.0.2", Sized(log, "b", **keeper))
+    return store, operations(log, store, source, storage, puller(log))
+
+
+async def test_a_backup_that_cannot_fit_stops_nothing_and_says_what_is_missing(monkeypatch):
+    log = []
+    store, ops = sized(log, free=4 * 10**9)
+    with pytest.raises(Untouched, match="at least 6 GB") as refused:
+        await ops.backup("notes")
+    assert "b has 4 GB free" in str(refused.value)
+    said = i18n.render(refused.value.args[0].meta(), "de")
+    assert "4 GB frei" in said and "{" not in said
+    assert not [line for line in log if "stop" in line or line.startswith("copy")]
+    [record] = store.list("backup")
+    assert record["state"] == "failed" and record["no_room"] is True
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+@pytest.mark.parametrize(
+    "keeper",
+    [{"free": None}, {"free": 100 * 10**9}, {"free": 6 * 10**9, "mirror": 9 * 10**9}],
+)
+async def test_a_backup_runs_when_the_room_is_enough_or_unknown(keeper, monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], **keeper)
+    record = await ops.backup("notes")
+    assert record.state == "complete" and not record.room_note
+
+
+async def test_room_that_is_only_estimated_to_be_short_warns_and_goes_on(monkeypatch):
+    """Twice the data for the copy and its repository is an estimate, not a proof."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], free=12 * 10**9)
+    record = await ops.backup("notes")
+    assert record.state == "complete" and "12 GB" in record.room_note
+
+
+async def test_a_nightly_backup_without_room_is_told_once(monkeypatch):
+    store, ops = sized([], free=4 * 10**9)
+    with pytest.raises(RuntimeError):
+        await ops.backup("notes", BackupKind.SCHEDULED)
+    assert await ops.still_no_room("notes")
+    assert len(store.list("backup")) == 1
+    ops.side("linux:b")[0].runner.free = 100 * 10**9
+    assert not await ops.still_no_room("notes")
+
+
+async def test_the_preview_of_a_backup_says_that_it_will_not_fit():
+    _store, ops = sized([], free=4 * 10**9)
+    ahead = await ops.room_preview("notes")
+    assert ahead.startswith("As things are now") and "at least 6 GB" in ahead
+    assert "was not" not in ahead, "nothing has happened yet"
+    german = i18n.render(ahead.meta(), "de")
+    assert "{" not in german and "6 GB" in german
+    _store, roomy = sized([], free=100 * 10**9)
+    assert await roomy.room_preview("notes") == ""
+
+
+class Uploading(Reaching):
+    """A push that stays running until the location was asked about it often enough."""
+
+    def __init__(self, log, reached):
+        super().__init__(log)
+        self.reached, self.enough = list(reached), asyncio.Event()
+
+    async def run(self, argv, **kwargs):
+        op = json.loads(kwargs["input_data"])["op"] if argv[1:] == ["offsite"] else ""
+        if op == "push":
+            await self.enough.wait()
+        if op != "reach":
+            return await super().run(argv, **kwargs)
+        self.sent.append(json.loads(kwargs["input_data"]))
+        answer = self.reached.pop(0)
+        if not self.reached:
+            self.enough.set()
+        if answer == "old":  # a node that does not know the question yet
+            return Result(argv, 1, "", "unknown operation")
+        return Result(argv, 0, json.dumps({"reached": answer}) + "\n", "")
+
+
+async def _watched_push(reached):
+    _store, _record, ops, keeper = await storage_lab(a_location("l1"))
+    uploading = Uploading(keeper.log, reached)
+    ops.storage(ops.record(BID)).runner = uploading
+    ops.reach_every = ops.reach_every_ssh = 0.01
+    said = []
+
+    async def say(text):
+        said.append(str(text))
+
+    await asyncio.wait_for(ops.push_outside(BID, "l1", said=say), 5)
+    return said, uploading
+
+
+async def test_a_copy_says_that_its_location_does_not_answer():
+    said, keeper = await _watched_push([True, False, False, True, True])
+    assert len(said) >= 2
+    assert "Place l1" in said[0] and "for about 1 minute" in said[0]
+    assert "answers again" in said[-1]
+    asked = [r for r in keeper.sent if r["op"] == "reach"]
+    assert all(r["secrets"] == {} for r in asked), "no sign-in is attempted to ask"
+
+
+@pytest.mark.parametrize("answer", [True, None, "old"])
+async def test_a_copy_says_nothing_about_a_location_it_cannot_call_silent(answer):
+    said, _keeper = await _watched_push([answer, answer, answer])
+    assert said == []
+
+
+def test_a_file_system_that_tells_no_size_is_unknown_not_full(monkeypatch, tmp_path):
+    """Some file systems answer the question for free space with zeros only."""
+    from types import SimpleNamespace
+
+    from opstend.workloads import backup_store, transfer
+
+    silent = SimpleNamespace(f_bavail=0, f_blocks=0, f_frsize=4096)
+    monkeypatch.setattr(os, "fstatvfs", lambda _fd: silent)
+    monkeypatch.setattr(os, "statvfs", lambda _path: silent)
+    (tmp_path / "source").mkdir()
+    with pytest.raises(ValueError, match="not told"):
+        transfer.room(str(tmp_path / "source"), str(tmp_path))
+    monkeypatch.setattr(transfer, "BACKUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(transfer, "workload_directory", lambda _w: str(tmp_path))
+    monkeypatch.setattr(transfer, "mirror_state", lambda _w: {})
+    assert backup_store.space("w1")["free"] is None
+
+
+@pytest.mark.parametrize(
+    "fs, refused", [("ext4", True), ("xfs", True), ("zfs", False), ("btrfs", False), ("", False)]
+)
+async def test_only_where_a_size_on_disk_is_the_size_is_a_backup_refused(monkeypatch, fs, refused):
+    """A compressing file system often needs far less than the files are large."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], free=4 * 10**9, fs=fs)
+    ahead = await ops.room_preview("notes")
+    if refused:
+        with pytest.raises(Untouched):
+            await ops.backup("notes")
+        return
+    assert "may be too short" in ahead
+    record = await ops.backup("notes")
+    assert record.state == "complete" and "4 GB" in record.room_note
+
+
+def test_the_file_system_of_a_folder_is_read_from_the_mounts(tmp_path):
+    from opstend.workloads import backup_store
+
+    mounts = tmp_path / "mountinfo"
+    mounts.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:40 / /srv/b45/kept rw shared:1 - zfs tank/backups rw\n"
+        "3 1 0:41 / /mnt/with\\040space rw - btrfs /dev/sdb rw\n"
+    )
+
+    def kind(path):
+        return backup_store.fs_type(path, str(mounts))
+
+    assert kind("/srv/b45/kept/apps") == "zfs"
+    assert kind("/srv/b45/kept-old") == "ext4"
+    assert kind("/mnt/with space/x") == "btrfs"
+    assert backup_store.fs_type("/", str(tmp_path / "gone")) == ""
+
+
+def test_an_application_left_without_a_backup_for_room_stays_an_open_point():
+    old, refused = made("scheduled", 3), made("scheduled", 0, state="failed")
+    refused.no_room, refused.error = True, "no room there"
+    now = datetime(2026, 11, 30, 11, 0, tzinfo=UTC)
+    for records in ([refused], [refused, old]):
+        docs = [r.model_dump(mode="json") for r in records]
+        found = planner.propose([app().model_dump(mode="json")], docs, now, "Europe/Berlin", str)
+        [point] = [p for p in found if not p.steps]
+        assert "no current backup" in point.title and "no room there" in point.reason
+        assert point.key == "backup-room:notes"
+    fresh = made("manual", 0)
+    fresh.created_at = now - timedelta(hours=1)
+    refused.created_at = now
+    assert plans([refused, fresh], now).count("needs a person") == 0
+    assert plans([old], now).count("needs a person") == 0
+
+
+@pytest.mark.parametrize("kind, quiet", [("sftp", 300), ("s3", 60)])
+async def test_an_answering_ssh_server_is_not_asked_every_minute(monkeypatch, kind, quiet):
+    """Connections closed before a sign-in look like an attack to fail2ban and the like."""
+    _store, _record, ops, keeper = await storage_lab(a_location("l1", kind))
+    ops.storage(ops.record(BID)).runner = Uploading(keeper.log, [True, False, False, True, True])
+    waited, sleep = [], asyncio.sleep
+
+    async def clock(seconds):
+        if seconds >= 1:
+            waited.append(seconds)
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", clock)
+
+    async def say(_text):
+        pass
+
+    await asyncio.wait_for(ops.push_outside(BID, "l1", said=say), 5)
+    assert waited[:5] == [quiet, quiet, 60, 60, quiet]

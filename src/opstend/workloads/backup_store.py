@@ -26,6 +26,7 @@ import fcntl
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -35,7 +36,7 @@ from typing import Any
 
 from opstend.workloads import offsite, transfer
 
-OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey", "purge")
+OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey", "purge", "space")
 LOCK = ".lock"
 CHECKED = ".checked"  # when `restic check` last found the repository sound
 RESTORED = ".opstend-restored"  # in a backup's folder: unpacked from the repository
@@ -248,6 +249,41 @@ def unknown(
     return [found[name] for name in sorted(found)]
 
 
+def fs_type(path: str | Path, mounts: str = "/proc/self/mountinfo") -> str:
+    """The type of the file system `path` lies on, "" when that cannot be read."""
+    real, best, kind = os.path.realpath(path), "", ""
+    try:
+        with open(mounts, encoding="utf-8") as lines:
+            for line in lines:
+                left, _, right = line.partition(" - ")
+                point = left.split()[4].replace("\\040", " ")
+                inside = real == point or real.startswith(point.rstrip("/") + "/")
+                if inside and len(point) >= len(best):  # the later mount hides the earlier
+                    best, kind = point, right.split()[0]
+    except (OSError, IndexError):
+        return ""
+    return kind
+
+
+def space(workload: str) -> dict[str, Any]:
+    """Free bytes where backups are kept here, and how large the working copy of the
+    application is that a next backup only has to change."""
+    where = Path(transfer.BACKUP_ROOT)
+    while not where.is_dir():
+        where = where.parent
+    info = os.statvfs(where)
+    mirror = Path(transfer.workload_directory(workload)) / transfer.MIRROR
+    size = 0
+    if transfer.mirror_state(workload).get("phase") == "complete":
+        for folder, _dirs, files in os.walk(mirror):
+            for name in files:
+                with contextlib.suppress(OSError):
+                    found = os.lstat(os.path.join(folder, name))
+                    size += found.st_size if stat.S_ISREG(found.st_mode) else 0
+    free = info.f_bavail * info.f_frsize if info.f_blocks else None  # zeros: unknown
+    return {"free": free, "mirror": size, "fs": fs_type(where)}
+
+
 def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, Any]:
     """What this machine holds of the application besides the backups OpsTend records
     here (`known`), also when no backup is made here any more (the application moved,
@@ -405,6 +441,8 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         if not isinstance(volumes, list) or not all(isinstance(v, str) for v in volumes):
             raise StoreError("not volumes of this application")
         return purge(_workload(request), volumes)
+    if operation == "space":
+        return space(_workload(request))
     if operation == "survey":
         workload = _workload(request)
         password = str(request.get("password") or "")
