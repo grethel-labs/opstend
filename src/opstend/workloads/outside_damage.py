@@ -32,11 +32,11 @@ def mark(copy: dict[str, Any], held: dict[str, Any] | None) -> dict[str, Any]:
 
 def whole(copy: dict[str, Any]) -> bool:
     """Whether nothing is known that speaks against restoring from a copy."""
-    return (
-        copy.get("state") == "copied"
-        and copy.get("damage") not in BROKEN
-        and not (copy.get("verify_failed") or {}).get("damaged")
-    )
+    if copy.get("state") != "copied" or copy.get("damage") in BROKEN:
+        return False
+    # "untouched" says more than a check that stopped at the damage before this copy.
+    failed = (copy.get("verify_failed") or {}).get("damaged")
+    return not failed or copy.get("damage") == "untouched"
 
 
 def lacking(records: Iterable[dict[str, Any]], places: set[str] | None = None) -> list[str]:

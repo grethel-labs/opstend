@@ -157,6 +157,9 @@ def test_a_copy_of_the_state_that_is_affected_does_not_count_as_readable():
     assert not outside_damage.whole({"state": "failed"})
     read_back = {"state": "copied", "verify_failed": {"damaged": True}}
     assert not outside_damage.whole(read_back)
+    # A check of a damaged repository stops before the copy is read: what the damage does
+    # not touch is not called broken by that.
+    assert outside_damage.whole({**read_back, "damage": "untouched"})
 
 
 def test_applications_without_a_complete_copy_outside_are_named():
