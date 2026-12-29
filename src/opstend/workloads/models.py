@@ -385,6 +385,9 @@ class Workload(Localized):
     never_held_data: bool = False
     # The first installation never passed its checks: nothing relies on it yet (#1081).
     unproven: bool = False
+    # Its first setup on the web page is still open, so SSH is not asked to answer yet
+    # (`opstend.workloads.first_setup`).
+    setup_open: bool = Field(default=False, exclude_if=lambda value: not value)
     # A new installation over kept data that has not succeeded yet, and only some volumes
     # were there: those are its data; the others never held any.
     kept_volumes: list[str] = Field(default_factory=list)

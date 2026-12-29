@@ -903,3 +903,12 @@ async def test_every_port_of_a_range_is_the_containers_own(protocol):
     machine.listening = listening
     left = await manager._held_by_others(fresh_gitea(), host(), machine, [])
     assert [x.port for x in left] == [5003]
+
+
+async def test_the_wait_for_the_setup_survives_a_rewrite_of_the_record(monkeypatch):
+    """Changes elsewhere write the application back from its model."""
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    assert Workload.model_validate(saved).model_dump(mode="json")["setup_open"] is True
+    assert "setup_open" not in fresh_gitea().model_dump(mode="json")
