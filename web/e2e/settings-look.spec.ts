@@ -156,6 +156,34 @@ test.describe("with the answer given here", () => {
   });
 });
 
+/** Keeps what the browser saw of one field and of the requests, and returns how to read it:
+ * the test below failed now and then in WebKit only, and a failure must say whether the
+ * typed value never arrived, was drawn over, or the answer did not come. */
+async function watch(tab: Page, field: string): Promise<() => Promise<string>> {
+  const started = Date.now();
+  const requests: string[] = [];
+  const asked = (what: string) => requests.push(`${Date.now() - started} ${what}`);
+  tab.on("request", (r) => { if (r.url().includes("/api/")) asked(`> ${r.method()} ${new URL(r.url()).pathname}`); });
+  tab.on("response", (r) => { if (r.url().includes("/api/")) asked(`< ${r.status()} ${new URL(r.url()).pathname}`); });
+  tab.on("requestfailed", (r) => asked(`failed ${new URL(r.url()).pathname} ${r.failure()?.errorText}`));
+  tab.on("pageerror", (e) => asked(`error ${e.message}`));
+  await tab.addInitScript((name) => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    const log = (what: string) => seen.push(`${performance.now().toFixed(0)} ${what}, in front: ${(document.activeElement as HTMLElement | null)?.dataset.el ?? document.activeElement?.tagName}`);
+    for (const type of ["focusin", "focusout", "beforeinput", "input", "click"])
+      document.addEventListener(type, (e) => { const t = e.target as HTMLInputElement; log(`${type} ${t.closest("[data-el]")?.getAttribute("data-el") ?? t.tagName} value=${t.value}`); }, true);
+    let last: Element | null = null;
+    new MutationObserver(() => {
+      const now = document.querySelector(`input[name="${name}"]`);
+      if (now !== last) { log(now ? (last ? "the field was made anew" : "the field was made") : "the field is gone"); last = now; }
+    }).observe(document, { childList: true, subtree: true });
+  }, field);
+  return async () => {
+    const seen = await tab.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    return ["In the page:", ...seen.slice(-30), "Requests:", ...requests.slice(-30)].join("\n");
+  };
+}
+
 /** Puts a setting back the way a person does: a job, approved. */
 async function putBack(tab: Page, id: string, value: unknown) {
   const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf as string };
@@ -170,6 +198,7 @@ async function putBack(tab: Page, id: string, value: unknown) {
 }
 
 test("how long the old copy of a moved application is kept is changed by a job, within its limits", async ({ page: tab }) => {
+  const seen = await watch(tab, "storage-old-copy-days");
   await settled(tab, "/settings?tab=storage");
   const days = tab.getByLabel("Days the old copy of a moved application is kept");
   const band = tab.getByRole("region", { name: "Unsaved changes" });
@@ -199,6 +228,9 @@ test("how long the old copy of a moved application is kept is changed by a job, 
       await expect(days).toHaveValue(value);
       await expect(band).toHaveCount(0);
     }
+  } catch (failed) {
+    console.log(await seen());
+    throw failed;
   } finally {
     await putBack(tab, "storage/old-copy-days", Number(before));
   }
