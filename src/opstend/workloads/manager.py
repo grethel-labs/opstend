@@ -719,21 +719,7 @@ async def _held_by_others(
     found = await read_listeners(runner)
     if not any(x.program in PODMAN_HOLDERS for x in found or []):
         return found
-    listed = await runner.run(
-        ["podman", "ps", "--filter", f"label=opstend.workload={w.id}", "--format", "json"],
-        check=False,
-        timeout=30,
-    )
-    try:
-        # Consecutive ports are one entry: the first and how many ("range").
-        own = {
-            (port["host_ip"] or EVERY_ADDRESS, port["host_port"] + n, port["protocol"])
-            for container in json.loads(listed.stdout or "[]")
-            for port in container.get("Ports") or []
-            for n in range(port.get("range") or 1)
-        }
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return found  # unreadable: nothing is taken as its own
+    own = await backend_for(w).published_ports(runner, w.id)
     return [
         x
         for x in found or []
