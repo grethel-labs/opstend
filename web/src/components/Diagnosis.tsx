@@ -22,6 +22,9 @@ const ON_THE_MACHINE = ["disk_full", "out_of_memory", "file_watchers", "name_res
  * until the person asks for the newer one. */
 const PATIENCE_MS = 2000;
 
+/** What the person reads as the finding; the rest may change without a word. */
+const finding = (f: Found) => JSON.stringify([f.summary, f.causes.map((c) => [c.kind, c.certainty, c.text, c.next_step])]);
+
 export function Diagnosis({ id, title, path, live, lines, there, host }: {
   id: string; title: string; path: string; live?: string; lines?: string;
   /** The page of the machine it runs on, where the page knows it. */
@@ -45,8 +48,12 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
   }, [live]);
   useEffect(() => { if (now.data && !late) setTaken(true); }, [now.data, late]);
   const inTime = taken || !late ? now.data : null;
-  const found = read ?? inTime ?? stored.data;
-  const newer = !read && !inTime && now.data && JSON.stringify(now.data) !== JSON.stringify(stored.data);
+  const held = !read && !inTime && stored.data ? now.data : null; // answered too late to just appear
+  const newer = held && finding(held) !== finding(stored.data as Found);
+  // The same finding: what stands in the closed lists is taken over, which moves nothing.
+  const quiet = held && !newer && stored.data && held.causes.every((c) => c.certainty !== "open")
+    ? { ...stored.data, causes: held.causes, facts: held.facts } : null;
+  const found = read ?? inTime ?? quiet ?? stored.data;
   // What stands below is drawn when this is there, so nothing moves under a finger.
   if (!found) return <Waits on={!stored.error} />;
   const facts = new Map(found.facts.map((f) => [f.id, f]));
@@ -57,7 +64,11 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
   const earlier = found.facts.map((f) => f.href?.slice(1)).find((to) => to?.startsWith("/jobs/") && !path.endsWith(to));
   const job = earlier ? { to: earlier, name: t("Open the job") } : undefined;
   const target = (c: Cause) => (machine && ON_THE_MACHINE.includes(c.kind) ? { to: machine, name: t("Open the host") } : there ?? job);
-  const canRead = Boolean(lines && isAdmin && found.lines_available && !found.log_lines);
+  const mayRead = (f: Found) => Boolean(lines && isAdmin && f.lines_available && !f.log_lines);
+  const canRead = mayRead(found);
+  // Lines that only the late answer knows of are offered in the line kept free for it.
+  const lateLines = Boolean(held && !newer && !canRead && mayRead(held));
+  const linesButton = <Button id={`${id}/lines`} name={t("Show log lines")} small effect="look" onPress={showLines} />;
   // Where nothing explains it, the person is still not left alone.
   const otherwise = canRead ? { text: t("Look at the log lines"), link: undefined }
     : job ? { text: t("Look at what happened in that job"), link: job }
@@ -84,7 +95,7 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
         <div role="status" className="diagnosis-status muted small">
           {!now.data && !now.error ? t("Asking the host …")
             : newer ? <Button id={`${id}/newer`} name={t("New finding, show it")} small effect="look" onPress={() => { setTaken(true); }} />
-              : " "}
+              : lateLines ? linesButton : " "}
         </div>
       )}
       {found.causes.length === 0 && (
@@ -119,7 +130,7 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
         </details>
       )}
       {canRead && (
-        <div className="row"><Button id={`${id}/lines`} name={t("Show log lines")} small effect="look" onPress={showLines} /></div>
+        <div className="row">{linesButton}</div>
       )}
       {found.log_lines_note && <div className="banner warn small">{found.log_lines_note}</div>}
       {Object.entries(found.log_lines ?? {}).map(([unit, text]) => (

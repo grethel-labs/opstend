@@ -103,6 +103,8 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                         "status": u.status,
                         "restarts": u.restarts,
                         "started": u.started,
+                        "exit_code": u.exit_code,
+                        "out_of_memory": u.out_of_memory,
                     }
                     for name, u in states.items()
                 }
@@ -168,7 +170,9 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 elif (host_doc(w.host_id or "") or {}).get("health") == "unknown":
                     no_look = tr("Its machine could not be asked now.")
                 else:
-                    no_look = tr("Whether its containers run right now was not looked at yet.")
+                    no_look = tr(
+                        "This answer is from what was stored; the containers were not asked for it."
+                    )
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]
             elsewhere = w.recovery_failed or {}
             may_read = s.role == Role.ADMIN and in_person(request, s)

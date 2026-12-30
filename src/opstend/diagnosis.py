@@ -359,9 +359,6 @@ def application(
             )
         )
     else:
-        not_checked.append(
-            tr("Exit codes of its containers and memory kills right now were not looked at.")
-        )
         if not with_lines:
             not_checked.append(
                 tr(
@@ -459,24 +456,41 @@ def _units(
     for unit, is_now in (units or {}).items():
         if is_now.get("running") and not is_now.get("restarts"):
             continue
-        fact = found.fact(
-            tr(
-                "Right now {unit} is {status}, restarts: {count}",
-                unit=unit,
-                status=str(is_now.get("status") or ""),
-                count=is_now.get("restarts", 0),
-            ),
-            href=href,
-            current=True,
-        )
+        said = {
+            "unit": unit,
+            "status": str(is_now.get("status") or ""),
+            "count": is_now.get("restarts", 0),
+        }
+        if is_now.get("running"):
+            sentence = tr("Right now {unit} is {status}, restarts: {count}", **said)
+        elif is_now.get("exit_code") is None:
+            sentence = tr(
+                "Right now {unit} is {status}, exit code not known, restarts: {count}", **said
+            )
+        else:
+            sentence = tr(
+                "Right now {unit} is {status}, exit code {code}, restarts: {count}",
+                code=is_now["exit_code"],
+                **said,
+            )
+        fact = found.fact(sentence, href=href, current=True)
         # Restarts counted some day say nothing about now, and neither does an old log.
         if is_now.get("running") and not _just_started(str(is_now.get("started") or "")):
             continue
+        out_of_memory = bool(is_now.get("out_of_memory"))
+        if out_of_memory:  # reached, which is not to say that this alone ended it
+            found.cause(
+                Kind.OUT_OF_MEMORY,
+                LIKELY,
+                tr("{unit} reached its memory limit in its last run", unit=unit),
+                _free_memory(),
+                fact,
+            )
         signs = [s for s in _SIGNS if s[2].search(logs.get(unit, ""))]
         for kind, _certainty, _pattern in signs:
             text, next_step = _sentences(kind, unit)
             found.cause(kind, LIKELY, text, next_step, fact)
-        if not signs and not is_now.get("running"):
+        if not signs and not out_of_memory and not is_now.get("running"):
             found.cause(
                 "stopped",
                 LIKELY,
