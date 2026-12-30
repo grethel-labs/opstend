@@ -11,6 +11,18 @@
   "fr": "Conservé : les données d'avant ({name}, {size}) sur {host} jusqu'au {until}. Pour les remettre ou les supprimer plus tôt : « Remettre » et « Supprimer maintenant » sur la page des sauvegardes. À la main : arrêtez l'application, exécutez « {command} » sur ce serveur, puis redémarrez-la.",
   "it": "Conservati: i dati di prima ({name}, {size}) su {host} fino al {until}. Per rimetterli o eliminarli prima: «Rimetti» ed «Elimina ora» nella pagina dei backup. A mano: fermare l'applicazione, eseguire «{command}» su quel server e riavviarla."
  },
+ "Nothing was changed and {name} is running: {error}": {
+  "de": "Es wurde nichts geändert, {name} läuft: {error}",
+  "es": "No se ha cambiado nada y {name} está en marcha: {error}",
+  "fr": "Rien n'a été modifié et {name} est en marche : {error}",
+  "it": "Non è stato cambiato nulla e {name} è in esecuzione: {error}"
+ },
+ "Nothing was changed: {error}": {
+  "de": "Es wurde nichts geändert: {error}",
+  "es": "No se ha cambiado nada: {error}",
+  "fr": "Rien n'a été modifié : {error}",
+  "it": "Non è stato cambiato nulla: {error}"
+ },
  "Of the copies of that restore, “{names}” is no longer there, so nothing was changed. The others can be put back by hand, as the operations guide says.": {
   "de": "Von den Kopien dieser Wiederherstellung fehlt „{names}“, daher wurde nichts geändert. Die übrigen lassen sich von Hand zurücklegen, wie es die Betriebsanleitung beschreibt.",
   "es": "De las copias de esa restauración ya no está «{names}», así que no se ha cambiado nada. Las demás se pueden devolver a mano, como explica la guía de operación.",
@@ -24,7 +36,7 @@
   "it": "Rimetti"
  },
  "Put the data of {workload} from before a restore back ({name}, {size}, kept until {until}). The application is stopped for it and started again if it ran": {
-  "de": "Die Daten von {workload} von vor einer Wiederherstellung zurücklegen ({name}, {size}, behalten bis {until}). Die Anwendung wird dafür angehalten und wieder gestartet, wenn sie lief",
+  "de": "{workload}: die Daten von vor einer Wiederherstellung zurücklegen ({name}, {size}, behalten bis {until}). Die Anwendung wird dafür angehalten und wieder gestartet, wenn sie lief",
   "es": "Devolver los datos de {workload} de antes de una restauración ({name}, {size}, conservados hasta el {until}). La aplicación se detiene para ello y se vuelve a iniciar si estaba en marcha",
   "fr": "Remettre les données de {workload} d'avant une restauration ({name}, {size}, conservées jusqu'au {until}). L'application est arrêtée pour cela et redémarrée si elle tournait",
   "it": "Rimettere i dati di {workload} di prima di un ripristino ({name}, {size}, conservati fino al {until}). L'applicazione viene fermata e riavviata se era in esecuzione"
@@ -34,12 +46,6 @@
   "es": "No se terminó de devolver la copia: {error} La aplicación sigue detenida y la copia se conserva hasta el {when}. Devuélvela otra vez.",
   "fr": "La remise de la copie n'a pas abouti : {error} L'application reste arrêtée et la copie est conservée jusqu'au {when}. Remettez-la encore.",
   "it": "Il ripristino della copia non è terminato: {error} L'applicazione resta ferma e la copia è conservata fino al {when}. Rimetterla di nuovo."
- },
- "Putting the copy back was not begun, so nothing was changed: {error}": {
-  "de": "Das Zurücklegen wurde nicht begonnen, daher wurde nichts geändert: {error}",
-  "es": "No se empezó a devolver la copia, así que no se ha cambiado nada: {error}",
-  "fr": "La remise de la copie n'a pas commencé, rien n'a donc été modifié : {error}",
-  "it": "Il ripristino della copia non è iniziato, quindi non è stato cambiato nulla: {error}"
  },
  "Stopping the application and putting the copy back.": {
   "de": "Die Anwendung wird angehalten und die Kopie zurückgelegt.",
@@ -101,11 +107,11 @@
   "fr": "son serveur ne peut pas en garder de copie",
   "it": "il suo server non può conservarne una copia"
  },
- "there is no room for it any more": {
-  "de": "dafür ist kein Platz mehr",
-  "es": "ya no hay sitio para ello",
-  "fr": "il n'y a plus de place pour cela",
-  "it": "non c'è più spazio"
+ "there is no room to keep what is there now any more": {
+  "de": "für das jetzt Vorhandene ist kein Platz mehr",
+  "es": "ya no hay sitio para conservar lo que hay ahora",
+  "fr": "il n'y a plus de place pour garder ce qui s'y trouve",
+  "it": "non c'è più spazio per conservare ciò che c'è ora"
  },
  "{first}: {why}": {
   "de": "{first}: {why}",

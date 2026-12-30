@@ -2557,27 +2557,28 @@ class BackupOps:
         holds now is kept like before a restore (`keep_old`: and the person was told so),
         the copies go into their places, and it is started again if it ran."""
         current = self.workload(workload_id)
-        found = self.copies_to_put_back(current, ident)
+        try:
+            found = self.copies_to_put_back(current, ident)
+        except RuntimeError as exc:
+            raise self._as_it_was(current, exc) from exc
         if held := comeback.held(self.store, current.id):
-            raise RuntimeError(held)
+            raise Untouched(held)
         side = self.side(current.host_id or "")[0]
         machine = name_of(self.store, current.host_id or "")
         backend = backend_for(current)
         there = {str(e["name"]): f"opstend-{current.id}-{e['name']}" for e in found}
         for name, volume in there.items():
             if not await backend.volume_exists(side.runner, volume):
-                raise RuntimeError(
-                    tr("The application has no data of the name “{name}” any more.", name=name)
-                )
+                gone = tr("The application has no data of the name “{name}” any more.", name=name)
+                raise self._as_it_was(current, gone)
         # Asked before anything is stopped: what the host will not do leaves it running.
-        looked = await aside.look_back(side.runner, current.id, found, keep_old, machine)
+        try:
+            looked = await aside.look_back(side.runner, current.id, found, keep_old, machine)
+        except RuntimeError as exc:
+            raise self._as_it_was(current, exc) from exc
         if keep_old and looked.get("why"):
-            raise RuntimeError(
-                tr(
-                    "The data there now could not be kept, so nothing was changed: {error}",
-                    error=tr("there is no room for it any more"),
-                )
-            )
+            full = tr("there is no room to keep what is there now any more")
+            raise self._as_it_was(current, full)
         half = comeback.half_written(self.store, current.id)
         if half is not None:
             await self._make_again(current)
@@ -2607,18 +2608,17 @@ class BackupOps:
         except BaseException as exc:
             if isinstance(exc, Exception) or inflight.ended():
                 await inflight.to_the_end(self._untouched(current, side, marked=half is None))
+            if isinstance(exc, Exception) and self._is_back(current):
+                raise Untouched(exc.args[0]) from exc
             raise
         await comeback.advance(self.write, self.store, current.id, comeback.Phase.WRITING)
         try:
             await aside.put_back(side.runner, current.id, found, machine)
         except aside.Untouched as exc:
             await inflight.to_the_end(self._untouched(current, side, marked=half is None))
-            raise RuntimeError(
-                tr(
-                    "Putting the copy back was not begun, so nothing was changed: {error}",
-                    error=exc,
-                )
-            ) from exc
+            if not self._is_back(current):
+                raise
+            raise self._as_it_was(current, exc) from exc
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
@@ -2659,6 +2659,19 @@ class BackupOps:
             )
             await self._state(current.id, state, done)
         return {NOTE: i18n.joined(texts, " ")} if texts else {}
+
+    def _is_back(self, current: Workload) -> bool:
+        """Whether nothing of the job is left: what was stopped for it runs again."""
+        return self.store.get(comeback.KIND, current.id) is None
+
+    def _as_it_was(self, current: Workload, why: Any) -> Untouched:
+        """Putting back changed nothing, said so that nobody goes looking for harm."""
+        error = i18n.said(why, 300) if isinstance(why, BaseException) else why
+        if current.keep_stopped or current.state in (WorkloadState.STOPPED, WorkloadState.FAILED):
+            return Untouched(tr("Nothing was changed: {error}", error=error))
+        return Untouched(
+            tr("Nothing was changed and {name} is running: {error}", name=current.name, error=error)
+        )
 
     async def _half_put_back(
         self, current: Workload, found: list[dict[str, Any]], exc: BaseException

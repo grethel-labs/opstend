@@ -9,7 +9,7 @@ from opstend import actions
 from opstend.api.app import build_app
 from opstend.builder import trial
 from opstend.config import Config
-from opstend.core.jobs import NOTE, PERSON_WITH
+from opstend.core.jobs import NOTE, PERSON_WITH, Untouched
 from opstend.runtime import Runtime
 from opstend.workloads import aside, comeback
 from opstend.workloads.models import WorkloadState
@@ -115,13 +115,22 @@ async def test_a_set_with_a_copy_gone_is_refused_and_names_it(monkeypatch):
     assert not any("podman stop" in x for x in log)
 
 
+async def test_a_stopped_application_is_not_called_running(monkeypatch):
+    _log, _store, ops, kept, _ = await copy_there(
+        monkeypatch, state=WorkloadState.STOPPED, check="unknown operation"
+    )
+    with pytest.raises(Untouched) as failed:
+        await ops.put_back("notes", kept["id"], keep_old=True)
+    assert str(failed.value).startswith("Nothing was changed: ")
+
+
 @pytest.mark.parametrize(
     ("said", "heard"),
     [("unknown operation", "older"), ('{"reason": "full", "free": 1, "keep": 2}', "free")],
 )
 async def test_what_the_host_will_not_do_is_heard_before_anything_stops(monkeypatch, said, heard):
     log, store, ops, kept, _ = await copy_there(monkeypatch, check=said)
-    with pytest.raises(RuntimeError, match=heard):
+    with pytest.raises(Untouched, match=rf"Nothing was changed and Notes is running:.*{heard}"):
         await ops.put_back("notes", kept["id"], keep_old=True)
     assert "a: aside check" in log and not any("podman stop" in x for x in log)
     assert state_of(store) == WorkloadState.RUNNING
@@ -131,7 +140,7 @@ async def test_what_the_host_will_not_do_is_heard_before_anything_stops(monkeypa
 async def test_nothing_touched_on_the_host_starts_the_application_again(monkeypatch):
     said = '{"reason": "untouched", "error": "no container uses it"}'
     log, store, ops, kept, _ = await copy_there(monkeypatch, fails=said)
-    with pytest.raises(RuntimeError, match=r"nothing was changed.*no container"):
+    with pytest.raises(Untouched, match=r"Nothing was changed and Notes is running.*no container"):
         await ops.put_back("notes", kept["id"], keep_old=True)
     assert step(log, "aside back") < step(log, "podman start")
     assert state_of(store) == WorkloadState.RUNNING
@@ -153,7 +162,7 @@ async def test_without_room_for_what_is_there_nothing_is_kept_of_it(monkeypatch)
 
 async def test_a_promised_copy_that_cannot_be_made_changes_nothing(monkeypatch):
     log, store, ops, kept, asked = await copy_there(monkeypatch, broken=True)
-    with pytest.raises(RuntimeError, match="nothing was changed"):
+    with pytest.raises(Untouched, match="nothing was changed"):
         await ops.put_back("notes", kept["id"], keep_old=True)
     assert [a["check"] for a in asked] == [True] and step(log, "podman start")
     assert state_of(store) == WorkloadState.RUNNING
