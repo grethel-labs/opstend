@@ -946,9 +946,11 @@ terminado por una señal se siguen reintentando cada cinco segundos.
 ## Si se llega a una aplicación desde fuera de su equipo
 
 Un equipo pregunta a sus propios puertos sin pasar por su propio cortafuegos, así que eso
-no dice nada. En cada ronda de comprobación (30 segundos), otro equipo gestionado
-conectado a la misma red abre por ello una conexión a cada puerto publicado de una
-aplicación en marcha. Tras tres rondas sin respuesta, la aplicación muestra un aviso que
+no dice nada. Por ello, otro equipo gestionado conectado a la misma red abre una conexión
+a cada puerto publicado de una aplicación en marcha: a uno que respondió se le vuelve a
+preguntar tras unos cinco minutos, a uno sin respuesta en cada ronda de comprobación (30
+segundos). Pregunta un solo equipo; un segundo se suma cuando el primero no obtiene
+respuesta. Tras tres rondas sin respuesta, la aplicación muestra un aviso que
 nombra la dirección y el equipo que preguntó; si no responde ningún puerto publicado de un
 equipo, es un solo mensaje para el equipo. Por ello no se reinicia ni se cambia nada:
 revisa el cortafuegos de ese equipo y la red intermedia.

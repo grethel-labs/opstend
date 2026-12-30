@@ -51,6 +51,14 @@ async def test_a_port_of_another_computer_is_asked_and_written_down(monkeypatch)
     }
     await rt._watch_workloads()
     assert rt.store.list(outside_view.KIND) == [record]
+    rt.store.put("node", "aaa", {"id": "aaa", "name": "aaa", "state": NodeState.HEALTHY})
+    first = {**record, "node_id": "aaa"}
+    rt.store.put(outside_view.KIND, "shop:aaa", first)
+    await rt._watch_workloads()
+    assert rt.store.list(outside_view.KIND) == [first], "one computer asking is enough"
+    rt.store.delete(outside_view.KIND, "shop:aaa")
+    await rt._watch_workloads()
+    assert rt.store.list(outside_view.KIND) == [record], "that one is gone: asked again"
     rt.store.delete("workload", "shop")
     await rt._watch_workloads()
     assert rt.store.list(outside_view.KIND) == []

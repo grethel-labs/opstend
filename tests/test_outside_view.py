@@ -3,6 +3,7 @@
 import pytest
 
 from opstend.selfmanage import outside_view as view
+from opstend.workloads.backends import traits_of
 from opstend.workloads.models import Workload
 
 ROUTES = """Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU
@@ -67,6 +68,74 @@ async def test_nothing_is_said_about_a_computer_that_cannot_be_reached_at_all():
         assert await observer.look(wanted) == {"web": {}}
 
 
+async def test_a_port_that_answered_is_left_alone_for_a_while():
+    # Every connection is a line in a log, and reason enough for fail2ban to shut us out.
+    now, answers, asked = [0.0], {80: True, 8443: True}, []
+
+    async def connects(address, port):
+        asked.append(port)
+        return answers[port]
+
+    observer = view.Observer(connects, lambda: now[0], lambda: 0.5)
+    wanted = {"web": (("10.0.0.5", 8443), [("10.0.0.5", 80, True)])}
+    assert await observer.look(wanted) == {"web": {"10.0.0.5:80": "open"}}
+    asked.clear()
+    now[0] = view.AGAIN_S - 30
+    assert await observer.look(wanted) == {"web": {"10.0.0.5:80": "open"}}
+    assert asked == [], "neither the port nor its computer"
+    answers[80] = False
+    now[0] = view.AGAIN_S + 1
+    for said in ("open", "open", "closed", "closed"):  # asked every round until the verdict
+        assert (await observer.look(wanted))["web"]["10.0.0.5:80"] == said
+        now[0] += 30
+    assert asked.count(80) == 4
+    answers[80] = True
+    assert (await observer.look(wanted))["web"]["10.0.0.5:80"] == "open", "gone at once"
+
+
+@pytest.mark.parametrize(("jitter", "after"), [(0.0, 0.8), (1.0, 1.2)])
+async def test_the_next_question_is_spread_in_time(jitter, after):
+    now, asked = [0.0], []
+
+    async def connects(address, port):
+        asked.append(port)
+        return True
+
+    observer = view.Observer(connects, lambda: now[0], lambda: jitter)
+    wanted = {"web": (("10.0.0.5", 8443), [("10.0.0.5", 80, True)])}
+    await observer.look(wanted)
+    for moment, times in ((view.AGAIN_S * after - 1, 1), (view.AGAIN_S * after + 1, 2)):
+        now[0] = moment
+        await observer.look(wanted)
+        assert asked.count(80) == times
+
+
+async def test_what_another_computer_hears_is_not_asked_again():
+    asked = []
+
+    async def connects(address, port):
+        asked.append(port)
+        return True
+
+    wanted = {"web": (("10.0.0.5", 8443), [("10.0.0.5", 80, True)])}
+    observer = view.Observer(connects)
+    assert await observer.look(wanted, heard=frozenset({("web", "10.0.0.5:80")})) == {"web": {}}
+    assert asked == []
+
+
+def test_the_computer_with_the_first_id_asks_and_another_only_once_it_hears_nothing():
+    def record(node, state):
+        return {"workload_id": "web", "node_id": node, "ports": {"10.0.0.5:80": state}}
+
+    port = frozenset({("web", "10.0.0.5:80")})
+    present = {"a", "b"}
+    assert view.heard_before([record("a", "open")], "b", present) == port
+    assert view.heard_before([record("b", "open")], "a", present) == frozenset(), "a asks"
+    for state in ("closed", "restricted"):
+        assert view.heard_before([record("a", state)], "b", present) == frozenset()
+    assert view.heard_before([record("a", "open")], "b", {"b"}) == frozenset(), "a is away"
+
+
 def seen(node, **ports):
     return {"node_id": node, "ports": {k.replace("p", "10.0.0.5:"): v for k, v in ports.items()}}
 
@@ -116,7 +185,13 @@ def app(**changes):
 
 def targets(w, guards=None):
     return view.wanted(
-        [w], {"linux:b": "10.0.0.5"}, "10.0.0.2", guards or {}, 8443, lambda _a: True
+        [w],
+        {"linux:b": "10.0.0.5"},
+        "10.0.0.2",
+        guards or {},
+        8443,
+        lambda runtime: traits_of(runtime).shares_host_ports,
+        lambda _a: True,
     )
 
 
@@ -124,6 +199,7 @@ def test_only_offered_tcp_ports_of_running_containers_are_asked():
     assert targets(app()) == {"web": (("10.0.0.5", 8443), [("10.0.0.5", 80, True)])}
     kept = {"linux:b": [("10.0.0.5", 80, ("10.0.0.9",))]}
     assert targets(app(), kept)["web"][1] == [("10.0.0.5", 80, False)]
+    assert targets(app(runtime="podman")), "named, and still containers of the computer"
     for other in ({"state": "stopped"}, {"environment": "sandbox"}, {"runtime": "proxmox-lxc"},
                   {"host_id": "linux:mine"}):  # fmt: skip
         assert targets(app(**other)) == {}

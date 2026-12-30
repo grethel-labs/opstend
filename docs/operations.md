@@ -1006,9 +1006,11 @@ Errors at import and a process ended by a signal are still retried every five se
 
 ## Whether an application is reached from outside its computer
 
-A computer asks its own ports past its own firewall, so that says nothing. With every
-health round (30 seconds) another managed computer with a wire in the same network
-therefore opens a connection to each published port of a running application. After three
+A computer asks its own ports past its own firewall, so that says nothing. Another
+managed computer with a wire in the same network therefore opens a connection to each
+published port of a running application: one that answered is asked again after about five
+minutes, one that did not with every health round (30 seconds). One computer asks; a
+second joins in once that one gets no answer. After three
 rounds without an answer the application shows a warning that names the address and the
 computer that asked; when no published port of a computer answers, that is one message for
 the computer. Nothing is restarted or changed for it: look at the firewall of that

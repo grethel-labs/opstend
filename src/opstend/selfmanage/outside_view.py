@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import random
+import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,9 @@ from opstend.workloads.models import Environment, Workload, WorkloadState
 KIND = "outside_view"  # id: "<application>:<node>"
 FAILURES = 3  # rounds without an answer before a port is called closed
 WAIT_S = 2.0
+# A port that answered is left alone for about this long: every connection is a line in the
+# log of what listens there, and reason enough for a guard (fail2ban) to shut us out.
+AGAIN_S = 300.0
 _ETHERNET = "1"  # ARPHRD_ETHER: not a tunnel
 
 Port = tuple[str, int]
@@ -86,39 +91,74 @@ async def connects(address: str, port: int) -> bool:
 class Observer:
     """One node's look at the others, with what it needs to remember between rounds."""
 
-    def __init__(self, probe: Callable[[str, int], Awaitable[bool]] = connects) -> None:
-        self.probe = probe
+    def __init__(
+        self,
+        probe: Callable[[str, int], Awaitable[bool]] = connects,
+        clock: Callable[[], float] = time.monotonic,
+        chance: Callable[[], float] = random.random,
+    ) -> None:
+        self.probe, self.clock, self.chance = probe, clock, chance
         self.misses: dict[tuple[str, str], int] = {}
+        self.again: dict[tuple[str, str], float] = {}  # answered: when to ask next
 
     async def look(
-        self, wanted: Wanted, known: frozenset[tuple[str, str]] = frozenset()
+        self,
+        wanted: Wanted,
+        known: frozenset[tuple[str, str]] = frozenset(),
+        heard: frozenset[tuple[str, str]] = frozenset(),
     ) -> dict[str, dict[str, str]]:
         """Per application: "address:port" -> "open", "closed" or "restricted". `known`:
-        what was written as closed before, so that a restart here does not take it back."""
-        hosts = sorted({host for host, _ in wanted.values()})
+        what was written as closed before, so that a restart here does not take it back.
+        `heard`: what another computer gets an answer from (`heard_before`): not asked."""
+        now = self.clock()
+
+        def due(app: str, name: str) -> bool:
+            return (app, name) not in heard and now >= self.again.get((app, name), now)
+
+        hosts = sorted(
+            {
+                host
+                for app, (host, ports) in wanted.items()
+                if any(may and due(app, f"{a}:{p}") for a, p, may in ports)
+            }
+        )
         up = dict(zip(hosts, await self._all(hosts), strict=True))
         asked = sorted(
-            {(a, p) for host, ports in wanted.values() if up[host] for a, p, may in ports if may}
+            {
+                (a, p)
+                for app, (host, ports) in wanted.items()
+                for a, p, may in ports
+                if may and due(app, f"{a}:{p}") and up[host]
+            }
         )
         answered = dict(zip(asked, await self._all(asked), strict=True))
         found: dict[str, dict[str, str]] = {}
         for app, (host, ports) in wanted.items():
             said = found[app] = {}
             for address, port, may in ports:
-                name = f"{address}:{port}"
-                if not up[host]:  # the computer itself is not reached: another matter
-                    self.misses.pop((app, name), None)
-                elif not may:
+                key = (app, name) = (app, f"{address}:{port}")
+                if not may:
                     said[name] = "restricted"
+                elif key in heard:
+                    self.misses.pop(key, None)
+                    self.again.pop(key, None)
+                elif not due(app, name):
+                    said[name] = "open"
+                elif not up[host]:  # the computer itself is not reached: another matter
+                    self.misses.pop(key, None)
+                    self.again.pop(key, None)
                 elif answered[address, port]:
-                    self.misses.pop((app, name), None)
+                    self.misses.pop(key, None)
+                    self.again[key] = now + AGAIN_S * (0.8 + 0.4 * self.chance())
                     said[name] = "open"
                 else:
-                    before = FAILURES - 1 if (app, name) in known else 0
-                    count = self.misses.get((app, name), before) + 1
-                    self.misses[app, name] = count
+                    before = FAILURES - 1 if key in known else 0
+                    count = self.misses[key] = self.misses.get(key, before) + 1
                     if count >= FAILURES:
+                        self.again.pop(key, None)
                         said[name] = "closed"
+                    elif key in self.again:  # it answered before: no verdict yet
+                        said[name] = "open"
         return found
 
     async def _all(self, ports: Sequence[Port]) -> list[bool]:
@@ -131,6 +171,7 @@ def wanted(
     asker: str,
     guards: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
     web_port: int,
+    shares_host_ports: Callable[[str], bool],
     connected: Callable[[str], bool] | None = None,
 ) -> Wanted:
     """What this node can ask: running production applications in containers on other
@@ -139,8 +180,8 @@ def wanted(
     found: Wanted = {}
     for w in applications:
         address = addresses.get(w.host_id or "")
-        # No runtime named: containers of Podman on the computer's own address.
-        if not address or w.state != WorkloadState.RUNNING or w.runtime:
+        # Only what listens on the computer itself; a guest has an address of its own.
+        if not address or w.state != WorkloadState.RUNNING or not shares_host_ports(w.runtime):
             continue
         if w.environment != Environment.PRODUCTION:
             continue
@@ -188,6 +229,20 @@ def tell(entry: Service, names: dict[str, str], host: str, silent: bool) -> None
         entry.health = Health.WARNING
     entry.detail = i18n.joined([entry.detail, *said] if entry.detail else said, " ")
     entry.remember_texts("detail")
+
+
+def heard_before(
+    records: Iterable[dict[str, Any]], me: str, present: set[str]
+) -> frozenset[tuple[str, str]]:
+    """(application, "address:port") that a node before this one, by id, gets an answer
+    from. One computer asking is enough; a second joins in once that one hears nothing."""
+    return frozenset(
+        (str(r.get("workload_id")), name)
+        for r in records
+        if str(r.get("node_id") or "") in present and str(r.get("node_id")) < me
+        for name, state in (r.get("ports") or {}).items()
+        if state == "open"
+    )
 
 
 def of_host(

@@ -2157,7 +2157,9 @@ class Runtime:
             self.my_address(),
             guards,
             int(self.config.listen.web.rpartition(":")[2]),
+            lambda runtime: backends.traits_of(runtime).shares_host_ports,
         )
+        records, present = self._outside_records()
         before = {
             d["workload_id"]: d for d in self.store.list(outside_view.KIND) if d["node_id"] == me
         }
@@ -2167,7 +2169,9 @@ class Runtime:
             for port, state in d["ports"].items()
             if state == "closed"
         )
-        seen = await self._observer.look(wanted, closed)
+        heard = outside_view.heard_before(records, me, present)
+        looked = await self._observer.look(wanted, closed, heard)
+        seen = {app: ports for app, ports in looked.items() if ports}
         for app, ports in seen.items():
             record = {"workload_id": app, "node_id": me, "ports": ports}
             if before.get(app) != record:

@@ -948,9 +948,11 @@ terminato da un segnale vengono ancora ritentati ogni cinque secondi.
 ## Se un'applicazione è raggiunta dall'esterno del suo computer
 
 Un computer interroga le proprie porte senza passare dal proprio firewall, quindi questo
-non dice nulla. A ogni giro di controllo (30 secondi) un altro computer gestito collegato
-alla stessa rete apre perciò una connessione verso ogni porta pubblicata di
-un'applicazione in esecuzione. Dopo tre giri senza risposta l'applicazione mostra un
+non dice nulla. Un altro computer gestito collegato alla stessa rete apre perciò una
+connessione verso ogni porta pubblicata di un'applicazione in esecuzione: una porta che ha
+risposto viene interrogata di nuovo dopo circa cinque minuti, una senza risposta a ogni
+giro di controllo (30 secondi). Chiede un solo computer; un secondo si aggiunge quando il
+primo non riceve risposta. Dopo tre giri senza risposta l'applicazione mostra un
 avviso che nomina l'indirizzo e il computer che ha chiesto; se nessuna porta pubblicata di
 un computer risponde, è un solo messaggio per il computer. Per questo nulla viene
 riavviato o modificato: controlla il firewall di quel computer e la rete intermedia.

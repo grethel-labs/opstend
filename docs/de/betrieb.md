@@ -1016,9 +1016,11 @@ Prozess werden weiter alle fünf Sekunden neu versucht.
 ## Ob eine Anwendung von außerhalb ihres Rechners erreicht wird
 
 Ein Rechner fragt seine eigenen Ports an seiner eigenen Firewall vorbei, das sagt also
-nichts. Bei jeder Prüfrunde (30 Sekunden) öffnet deshalb ein anderer verwalteter Rechner
-mit einem Anschluss im selben Netz eine Verbindung zu jedem veröffentlichten Port einer
-laufenden Anwendung. Nach drei Runden ohne Antwort zeigt die Anwendung eine Warnung, die
+nichts. Deshalb öffnet ein anderer verwalteter Rechner mit einem Anschluss im selben Netz
+eine Verbindung zu jedem veröffentlichten Port einer laufenden Anwendung: einer, der
+geantwortet hat, wird nach etwa fünf Minuten erneut gefragt, einer ohne Antwort bei jeder
+Prüfrunde (30 Sekunden). Ein Rechner fragt; ein zweiter kommt dazu, sobald der erste keine
+Antwort bekommt. Nach drei Runden ohne Antwort zeigt die Anwendung eine Warnung, die
 die Adresse und den fragenden Rechner nennt; antwortet kein veröffentlichter Port eines
 Rechners, ist das eine Meldung für den Rechner. Dafür wird nichts neu gestartet oder
 geändert: prüfe die Firewall dieses Rechners und das Netz dazwischen.
