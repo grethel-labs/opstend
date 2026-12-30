@@ -7,7 +7,9 @@ may give it another range, because ranges freed meanwhile shift where the next o
 fits. The files would then belong to IDs the new container does not have, and the
 application could no longer write its data.
 
-So this host keeps, per volume, the range its files follow (`RECORDS`). After Podman
+So this host keeps, per volume, the range its files follow (`RECORDS`). Before the old
+container goes, it is told to end while it can still save its data; only then the data is
+closed. After Podman
 created a container and before it starts, ``opstend volume-owner`` moves the files
 from the recorded range to the new one: each file keeps its user and group *inside*
 the container, only the host IDs change. Before the old container is removed, its
@@ -36,6 +38,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import stat
 import struct
 import subprocess
@@ -509,13 +512,16 @@ def _root(folder: str) -> Iterator[int]:
         os.close(fd)
 
 
-def close(v: Volume, records: Records, disk: Disk, by: str = "") -> dict[str, Any]:
+def close(
+    v: Volume, records: Records, disk: Disk, by: str = "", *, ran: list[str] | None = None
+) -> dict[str, Any]:
     """Before the container is made again: take the volume's own folder away from every
     container (root of the host owns it, nobody may enter) until `follow` gave the files
     to the new range. Whatever starts meanwhile (Podman after a reboot, `--restart`)
     then finds its data closed instead of writing beside half-moved files. How the
     folder was is written down first, with the container it waits for (`by`, see
-    `settle`); closing twice keeps the first."""
+    `settle`) and which ones were stopped for this (`ran`, see `_open_as_before`);
+    closing twice keeps the first."""
     with records.locked(v.name), _root(v.folder) as root:
         if records.closed(v) is not None:
             return {"closed": False}
@@ -523,7 +529,7 @@ def close(v: Volume, records: Records, disk: Disk, by: str = "") -> dict[str, An
         uid, gid = disk.owner(info)
         attrs = {k: x.hex() for k, x in disk.xattrs(root).items() if k != CAPABILITY}
         records.keep_closed(v, {"uid": uid, "gid": gid, "mode": stat.S_IMODE(info.st_mode),
-                                "xattrs": attrs, "by": by})  # fmt: skip
+                                "xattrs": attrs, "by": by, "ran": ran or []})  # fmt: skip
         disk.chown_fd(root, info, 0, 0)
         disk.chmod_fd(root, 0)
         return {"closed": True}
@@ -965,6 +971,74 @@ ACTIONS = ("prepare", "follow", "remember", "open", "settle", "forget", "look", 
 REFUSED = 3  # the exit code of a refusal
 
 
+# How long a container may take to end and save its data: what it asks for itself, at least
+# what the other ways of OpsTend to stop an application give it, and no longer than a step
+# of a plan may take.
+GRACE_S, LONGEST_S = 30, 600
+
+
+def _that_save(app: str, container: str, volumes: list[Volume]) -> list[str]:
+    """The containers of `app` that run with these volumes now: `container` and what shares
+    its data. Each of them could not save anything any more once the data is closed."""
+    names = {container, *(n for v in volumes for n in running_with(v.name))}
+    found = {n: container_facts(n) for n in sorted(names) if re.fullmatch(CONTAINER, n)}
+    return [n for n, facts in found.items() if facts is not None and facts[0] == app and facts[1]]
+
+
+def stop_to_save(containers: list[str]) -> None:
+    """Before the data of running containers is closed: end them, so that they write what
+    they still keep in memory. Refuses when one does not end, and lets the others run on."""
+    grace = GRACE_S
+    for name in containers:
+        found = _podman("container", "inspect", "--format", "json", name)
+        asked = ((found or [{}])[0].get("Config") or {}).get("StopTimeout")
+        grace = max(grace, min(int(asked or 0), LONGEST_S))
+    with contextlib.suppress(subprocess.TimeoutExpired):  # what still runs is looked at below
+        subprocess.run(
+            ["podman", "stop", "--time", str(grace), *containers],  # noqa: S607
+            check=False, capture_output=True, text=True, timeout=grace + 120,
+        )  # fmt: skip
+    if any((now := container_facts(name)) is not None and now[1] for name in containers):
+        _run_again(containers)
+        raise Refused("runs_on")
+
+
+def _run_again(containers: list[str]) -> None:
+    """Start what was stopped to save its data, as far as it is still there."""
+    for name in containers:
+        there = container_facts(name)
+        if there is not None and not there[1]:
+            subprocess.run(
+                ["podman", "start", name],  # noqa: S607
+                check=False, capture_output=True, text=True, timeout=300,
+            )  # fmt: skip
+
+
+def _close_all(
+    container: str, volumes: list[Volume], records: Records, disk: Disk, app: str
+) -> dict[str, Any]:
+    """The end of `prepare`: what runs with the data saves it and ends, then it is closed.
+    If that fails half way, everything is as before."""
+    ran = _that_save(app, container, volumes)
+    if ran:
+        stop_to_save(ran)
+    try:
+        return {v.name: close(v, records, disk, by=container, ran=ran) for v in volumes}
+    except BaseException:
+        _open_as_before(volumes, records, disk, ran)
+        raise
+
+
+def _open_as_before(
+    volumes: list[Volume], records: Records, disk: Disk, ran: list[str] | None = None
+) -> dict[str, Any]:
+    """`open`: every volume first, then the containers that were stopped for closing them."""
+    noted = [n for v in volumes for n in (records.closed(v) or {}).get("ran") or []]
+    out = {v.name: open_again(v, records, disk) for v in volumes}
+    _run_again(list(dict.fromkeys([*(ran or []), *noted])))
+    return out
+
+
 def settle(
     container: str,
     facts: tuple[str, bool, Maps, set[str]],
@@ -1001,11 +1075,12 @@ def handle(
 ) -> dict[str, Any]:
     """`{"action": …, "container": name, "volumes": [names]}`, actions:
 
-    * ``prepare`` before the container is made: `remember` while it still exists, then
-      `close` each volume;
+    * ``prepare`` before the container is made: `remember` while it still exists, let what
+      runs with the data save it and end (`stop_to_save`), then `close` each volume;
     * ``follow`` after it was made, before it starts;
     * ``remember`` before it is removed;
-    * ``open`` undoes `prepare` when the plan failed before anything moved;
+    * ``open`` undoes `prepare` when the plan failed before anything moved, and starts what
+      was stopped for it again;
     * ``settle`` before a container starts: `follow` for what waits for it (no volumes
       asked: the container's own are looked at);
     * ``forget`` after volumes were deleted: their records go, of a volume that is gone
@@ -1015,8 +1090,6 @@ def handle(
     * ``give_back`` with the container stopped: such data moves to its range
       (`give_back`).
     """
-    import re
-
     records, disk = records or Records(), disk or Disk()
     action, container = request.get("action"), str(request.get("container", ""))
     from opstend.workloads import volume_adopt
@@ -1051,6 +1124,7 @@ def handle(
             return {"volumes": {}}  # nothing to remember: the container is gone already
         raise Refused("request")
     out: dict[str, Any] = {}
+    asked: list[Volume] = []
     for name in volumes:
         found = volume_facts(name)
         if found is None or not name.startswith(f"opstend-{found[0]}-") or not found[0]:
@@ -1061,9 +1135,7 @@ def handle(
         if facts is None and not container.startswith(f"{app}-"):
             # Not made yet (or gone): only its own application's volumes, by name.
             raise Refused("request", volume=name)
-        if action == "open":
-            out[name] = open_again(v, records, disk)
-            continue
+        asked.append(v)
         if action in ("look", "give_back"):
             if facts is None:
                 raise Refused("request")
@@ -1081,8 +1153,6 @@ def handle(
             continue
         if action in ("prepare", "remember") and facts is not None:
             out[name] = remember(v, facts[2], records, disk)
-        if action == "prepare":
-            out[name] = {**out.get(name, {}), **close(v, records, disk, by=container)}
         if action != "follow":
             continue
         if facts is None:
@@ -1093,6 +1163,12 @@ def handle(
             return [*running_with(name), *([container] if running else [])]
 
         out[name] = follow(v, facts[2], records, disk, in_use, by=container)
+    # Only once every volume was looked at: a refusal leaves the application running.
+    if action == "prepare":
+        for name, closed in _close_all(container, asked, records, disk, app).items():
+            out[name] = {**out.get(name, {}), **closed}
+    if action == "open":
+        out = _open_as_before(asked, records, disk)
     return {"volumes": out}
 
 
@@ -1164,6 +1240,11 @@ def explain(stderr: str, service: str) -> str:
         return tr(
             "The data of {service} could not be given to its new container: other containers use it right now ({containers}). Try again when they are done.",
             service=service, containers=str(said.get("containers", ""))[:200] or "–",
+        )  # fmt: skip
+    if reason == "runs_on":
+        return tr(
+            "{service} did not end when it was told to, so its container was not replaced: it could not have saved its data. Nothing was changed. Try again, or restart its host first.",
+            service=service,
         )  # fmt: skip
     if reason == "moving":
         return tr(

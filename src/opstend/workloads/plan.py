@@ -1271,7 +1271,16 @@ def podman_plan(
             command.argv = ["podman", "create", *command.argv[3:]]
         command.argv = [f"--restart={restart}" if a == "--restart=always" else a
                         for a in command.argv]  # fmt: skip
-    return _data_follows(w, plan, start)
+    return _data_follows(w, _images_first(plan), start)
+
+
+def _images_first(plan: list[Command]) -> list[Command]:
+    """Every image is downloaded before the first container is replaced: nothing waits for
+    a download while a part of the application is down, and one that fails changes nothing."""
+    pulls = [c for c in plan if c.argv[:2] == ["podman", "pull"]]
+    rest = [c for c in plan if c.argv[:2] != ["podman", "pull"]]
+    first = next((i for i, c in enumerate(rest) if "--name" in c.argv), len(rest))
+    return [*rest[:first], *pulls, *rest[first:]]
 
 
 def owned_volumes(w: Workload) -> dict[str, list[str]]:
