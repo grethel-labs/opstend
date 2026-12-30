@@ -940,7 +940,8 @@ def test_a_node_cut_off_looks_after_its_own_machine_and_reports_back(tmp_path):
             return "restart" in found and found
 
         kinds = until(restart_recorded, 150, 2)
-        assert (agent_dir / "restarts").read_text().split() == ["shop-app"]
+        # Once, and with the time to end that every stop gives.
+        assert (agent_dir / "restarts").read_text().splitlines() == ["--time 30 shop-app"]
         assert kinds[0] == "entered" and "check_failed" in kinds and "restart" in kinds, kinds
         assert stat_mode(far.dir / "data" / "island.json") == 0o600
 
