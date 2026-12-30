@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -719,8 +720,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 raise HTTPException(
                     403, tr("This access can change only its granted application operations.")
                 )
-            # Whatever role a model's session claims, nothing of an administrator.
-            most = min(s.role, Role.OPERATOR, key=RANK.__getitem__) if s.ai else s.role
+            # Whatever role a model's session claims, nothing of an administrator. The one
+            # exception is Zorec for an administrator in the web app (`Session.zorec_admin`).
+            most = s.role
+            if s.ai and not s.zorec_admin:
+                most = min(s.role, Role.OPERATOR, key=RANK.__getitem__)
             if RANK[most] < RANK[minimum]:
                 raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
             return s
@@ -2670,7 +2674,13 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     {**turn, "content": redact(turn.get("content", ""), known)}
                     for turn in body.history
                 ],
-                toolbox=Toolbox(app, s, rt.audit.record),
+                toolbox=Toolbox(
+                    app,
+                    s,
+                    rt.audit.record,
+                    in_person=in_person(request, s),
+                    still=functools.partial(live_session, request.cookies.get(COOKIE)),
+                ),
                 results=[redact(r, known) for r in body.results],
                 gone=gone,
                 deeper=body.deeper,

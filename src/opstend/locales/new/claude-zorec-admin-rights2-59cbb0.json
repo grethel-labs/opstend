@@ -1,0 +1,50 @@
+{
+ "Proposed by Zorec": {
+  "de": "Von Zorec vorgeschlagen",
+  "es": "Propuesto por Zorec",
+  "fr": "Proposé par Zorec",
+  "it": "Proposto da Zorec"
+ },
+ "This changes from where a job can be approved.": {
+  "de": "Das ändert, von wo aus ein Auftrag freigegeben werden kann.",
+  "es": "Esto cambia desde dónde se puede aprobar un trabajo.",
+  "fr": "Cela change d'où une tâche peut être approuvée.",
+  "it": "Questo cambia da dove si può approvare un lavoro."
+ },
+ "This changes what OpsTend does without a person.": {
+  "de": "Das ändert, was OpsTend ohne Menschen tut.",
+  "es": "Esto cambia lo que OpsTend hace sin una persona.",
+  "fr": "Cela change ce qu'OpsTend fait sans personne.",
+  "it": "Questo cambia ciò che OpsTend fa senza una persona."
+ },
+ "This changes what Zorec and other AI programs may do.": {
+  "de": "Das ändert, was Zorec und andere KI-Programme dürfen.",
+  "es": "Esto cambia lo que pueden hacer Zorec y otros programas de IA.",
+  "fr": "Cela change ce que Zorec et les autres programmes d'IA peuvent faire.",
+  "it": "Questo cambia ciò che Zorec e altri programmi di IA possono fare."
+ },
+ "This changes what the audit log records or keeps.": {
+  "de": "Das ändert, was das Protokoll erfasst oder behält.",
+  "es": "Esto cambia lo que el registro de auditoría anota o conserva.",
+  "fr": "Cela change ce que le journal d'audit enregistre ou conserve.",
+  "it": "Questo cambia ciò che il registro di controllo annota o conserva."
+ },
+ "This changes where secrets and the cluster's keys are.": {
+  "de": "Das ändert, wo Geheimnisse und die Schlüssel des Clusters liegen.",
+  "es": "Esto cambia dónde están los secretos y las claves del clúster.",
+  "fr": "Cela change où se trouvent les secrets et les clés du cluster.",
+  "it": "Questo cambia dove stanno i segreti e le chiavi del cluster."
+ },
+ "This changes who may sign in, and with which rights.": {
+  "de": "Das ändert, wer sich anmelden darf, und mit welchen Rechten.",
+  "es": "Esto cambia quién puede iniciar sesión y con qué derechos.",
+  "fr": "Cela change qui peut se connecter, et avec quels droits.",
+  "it": "Questo cambia chi può accedere, e con quali diritti."
+ },
+ "This changes whose consent is asked.": {
+  "de": "Das ändert, wessen Zustimmung gefragt wird.",
+  "es": "Esto cambia a quién se pide consentimiento.",
+  "fr": "Cela change à qui le consentement est demandé.",
+  "it": "Questo cambia a chi si chiede il consenso."
+ }
+}
