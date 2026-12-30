@@ -70,10 +70,17 @@ _SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 
 
+# OpsTend's own messages about a taken port, known by their key: the workload manager's
+# and the port check's. A test builds both with the code that writes them.
+_OWN_PORT = (
+    "{step}: port {port} on {address} is not free. Already listening there: {program}. "
+    "Choose another host, or give what listens there another port or one address only, "
+    "then try again.",
+    "port {port} is used by {name}",
+)
+
 # What only a step's own error says: a log with these words means something else.
 _STEP_SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
-    # OpsTend's own check of the ports, word for word.
-    ("port_in_use", SURE, re.compile(r"port (?P<port>\d+) (is used by|on \S+ is not free)")),
     ("registry_limit", SURE, re.compile(r"(?i)toomanyrequests|reached your (pull )?rate limit")),
     (
         "image_unavailable",
@@ -608,16 +615,29 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | No
         )
 
 
+def _own_port(meta: Any) -> str:
+    """The port named by one of OpsTend's own messages anywhere within a stored text."""
+    if isinstance(meta, dict):
+        if meta.get("t") in _OWN_PORT:
+            return str(meta.get("p", {}).get("port", ""))
+        meta = list(meta.values())
+    if isinstance(meta, list):
+        return next(filter(None, map(_own_port, meta)), "")
+    return ""
+
+
 def _from_error(
     found: _Found, where: str, step: Step, fact: str, tried: bool, disk: float | None
 ) -> None:
     meta = step.i18n.get("error")
     # OpsTend's own sentences are read in English, whoever caused them.
     error = render(meta, "en") if meta else step.error or ""
+    if port := _own_port(meta):
+        text, next_step = _sentences("port_in_use", where, port=port)
+        found.cause("port_in_use", SURE, text, next_step, fact)
     for kind, certainty, pattern in (*_STEP_SIGNS, *_SIGNS):
-        if match := pattern.search(error):
-            port = match.groupdict().get("port") or ""
-            text, next_step = _sentences(kind, where, disk, port)
+        if pattern.search(error):
+            text, next_step = _sentences(kind, where, disk)
             found.cause(kind, certainty, text, next_step, fact)
     if tried and not found.causes:
         found.cause(

@@ -1,6 +1,7 @@
 """`diagnose_job`: the system finds the facts and the likely cause of a failed job, without
 a model, and never quotes a line of a log."""
 
+import asyncio
 import json
 from datetime import timedelta
 
@@ -12,7 +13,9 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.models import utcnow
+from opstend.i18n import tr
 from opstend.runtime import Runtime
+from opstend.workloads import manager, plan
 from test_ai_tools import Mcp, access
 
 SENTINEL = "zq-raw-log-line-7731"
@@ -391,20 +394,6 @@ def test_a_host_and_a_service_are_objects_too(client):
 @pytest.mark.parametrize(
     "error, kind, certainty, said",
     [
-        # Word for word what a lab job said when its port was taken.
-        (
-            "a cannot take Uptime Kuma: port 3001 is used by python3. python3 listens on every "
-            "address of a, so no address of it is free for that port.",
-            "port_in_use",
-            "sure",
-            "3001",
-        ),
-        (
-            "Start app: port 80 on 10.0.0.1 is not free. Already listening there: nginx.",
-            "port_in_use",
-            "sure",
-            "80",
-        ),
         (
             "Error: initializing source docker://x: toomanyrequests: You have reached your limit",
             "registry_limit",
@@ -423,6 +412,33 @@ def test_what_a_step_really_says_names_the_cause(error, kind, certainty, said):
     cause = top(checked(run(failed_job(error=error))))
     assert (cause["kind"], cause["certainty"]) == (kind, certainty)
     assert said in cause["text"]
+
+
+class NothingListens:
+    async def run(self, *args, **kwargs):
+        raise OSError("not here")
+
+
+def said_by_the_deployment():
+    """OpsTend's own message about a taken port, from the code that writes it."""
+    return asyncio.run(manager.port_failure("Start app", ("10.0.0.1", 80), NothingListens()))
+
+
+def said_by_the_check_before(monkeypatch):
+    monkeypatch.setattr(plan, "port_clashes", lambda *a, **k: [plan.Clash(3001, "python3", True)])
+    return tr("a cannot take {name}: {why}", name="App", why=plan.port_conflicts(None, None, [])[0])
+
+
+def test_a_taken_port_is_known_by_the_message_itself_not_its_words(monkeypatch):
+    for said, port in (
+        (said_by_the_deployment(), "80"),
+        (said_by_the_check_before(monkeypatch), "3001"),
+    ):
+        job = failed_job(error=said)
+        assert job.steps[0].i18n.get("error"), "the step keeps the message's own key"
+        cause = top(checked(run(job)))
+        assert (cause["kind"], cause["certainty"]) == ("port_in_use", "sure")
+        assert port in cause["text"]
 
 
 def test_an_application_that_asks_too_often_is_no_registry_limit():
