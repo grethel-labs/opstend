@@ -1563,16 +1563,22 @@ def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
     )
 
 
+def _copies(store: Store, p: dict[str, Any]) -> list[dict[str, Any]]:
+    found = aside.entry(store, str(p.get("workload")), str(p.get("aside")))
+    return aside.members(store, found) if found else []
+
+
 def _put_back_said(store: Store, p: dict[str, Any], workload: str) -> str:
     entry = aside.entry(store, str(p.get("workload")), str(p.get("aside")))
     if entry is None:
         raise JobError(tr("This copy no longer exists."))
+    found = aside.members(store, entry)
     first = tr(
         "Put the data of {workload} from before a restore back ({name}, {size}, kept until "
         "{until}). The application is stopped for it and started again if it ran",
         workload=workload,
-        name=str(entry["name"]),
-        size=size_text(int(entry["bytes"])),
+        name=aside.names(found),
+        size=size_text(sum(int(e["bytes"]) for e in found)),
         until=str(entry["until"])[:10],
     )
     if p.get("keep_old"):
@@ -1607,8 +1613,8 @@ def _delete_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:
         "Delete the copy of the data of {workload} from before a restore ({name}, {size}), "
         "kept on {machine} until {until}. It cannot be brought back",
         workload=workload,
-        name=str(entry["name"]),
-        size=size_text(int(entry["bytes"])),
+        name=aside.names(aside.members(store, entry)),
+        size=size_text(sum(int(e["bytes"]) for e in aside.members(store, entry))),
         machine=name_of(store, str(entry["host"])),
         until=str(entry["until"])[:10],
     )
@@ -3357,9 +3363,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.delete_set_aside": lambda p, s: set_aside.entry(
         s, p["workload"], p["node"], p["aside"]
     ),
-    "workload.delete_aside": lambda p, s: aside.entry(s, p["workload"], p["aside"]),
+    "workload.delete_aside": lambda p, s: _copies(s, p),
     "workload.put_back_aside": lambda p, s: [
-        aside.entry(s, p["workload"], p["aside"]),
+        _copies(s, p),
         _backup_facts(p, s)[1:],
     ],
     # Zorec's model sources as they were previewed: what the step changes.

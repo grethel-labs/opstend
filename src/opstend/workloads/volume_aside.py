@@ -242,11 +242,13 @@ def _container(volume: str, application: str) -> tuple[str, volume_owner.Maps, b
     raise ValueError(f"no container of {application} uses {volume}")
 
 
-def put_back(source: str, target: str, asked_for: str = "") -> None:
-    """Put a copy back: what is in the volume `target` now is replaced by the copy, and its
-    files move to the range of the application's container. The copy stays. For a person
-    (`opstend volume-aside-back`) and for the job “Put back”, which names the application
-    (`asked_for`) and waits for a person too."""
+class Untouched(ValueError):
+    """Putting back stopped before anything of the application's data was removed."""
+
+
+def _ready(source: str, target: str, asked_for: str) -> tuple[str, str, str]:
+    """(application, range of the copy, folder of the volume) of one copy that may go into
+    `target`; nothing is changed."""
     found = _labelled(source)
     if found is None:
         raise ValueError(f"there is no copy {source} on this server")
@@ -256,16 +258,85 @@ def put_back(source: str, target: str, asked_for: str = "") -> None:
     if not target.startswith(f"opstend-{application}-"):
         raise ValueError(f"{target} belongs to another application than the copy")
     folder = _source(target)
-    container, now, running = _container(target, application)
-    if running:
-        raise ValueError("Stop the application first: it uses the volume")
     records = volume_owner.Records(RECORDS)
     v = _volume(target)
     if records.moving(v) or records.adopting(v) or records.closed(v):
         raise ValueError(f"{target} is waiting for a move; start the application once first")
-    size, free = _size(transfer.volume_path(source)), _free(folder)
-    if free[0] + _size(folder) - size < free[1]:
-        raise _full(*free)
+    _container(target, application)
+    return application, ids, folder
+
+
+def _short(pairs: list[tuple[str, str]], keep_old: bool) -> dict[str, Any] | None:
+    """The disk that would fall under what it must keep free while the copies go back one
+    after the other, `keep_old`: after what is there now was copied aside too."""
+    disks: dict[int, str] = {}
+    now: dict[int, int] = {}
+    peak: dict[int, int] = {}
+
+    def takes(folder: str, size: int) -> None:
+        dev = os.stat(folder).st_dev
+        disks.setdefault(dev, folder)
+        now[dev] = now.get(dev, 0) + size
+        peak[dev] = max(peak.get(dev, 0), now[dev])
+
+    if keep_old:
+        where = _new_volumes()
+        takes(where, sum(_size(transfer.volume_path(target)) for _, target in pairs))
+    for source, target in pairs:
+        folder = transfer.volume_path(target)
+        takes(folder, _size(transfer.volume_path(source)) - _size(folder))
+    for dev, need in peak.items():
+        free, keep = _free(disks[dev])
+        if free - need < keep:
+            return {"bytes": need, "free": free, "keep": keep, "where": disks[dev]}
+    return None
+
+
+def look_back(
+    pairs: list[tuple[str, str]], application: str, keep_old: bool = False
+) -> dict[str, Any]:
+    """Whether these copies can go back, before anything is stopped: {"why": ""}, or "room"
+    when they can but what is there now cannot be kept as well."""
+    for source, target in pairs:
+        _ready(source, target, application)
+    if (short := _short(pairs, False)) is not None:
+        raise _full(short["free"], short["keep"])
+    if keep_old and (short := _short(pairs, True)) is not None:
+        return {"why": "room", **short}
+    return {"why": ""}
+
+
+def put_back(pairs: list[tuple[str, str]], asked_for: str = "") -> None:
+    """Put copies back: what is in each volume now is replaced by its copy, and its files
+    move to the range of the application's container. The copies stay. All of them are
+    looked at before the first file is removed. For a person (`opstend volume-aside-back`)
+    and for the job “Put back”, which names the application (`asked_for`) and waits for a
+    person too."""
+    begun = False
+    try:
+        prepared = []
+        for source, target in pairs:
+            application, ids, folder = _ready(source, target, asked_for)
+            container, now, running = _container(target, application)
+            if running:
+                raise ValueError("Stop the application first: it uses the volume")
+            prepared.append((source, target, ids, folder, container, now))
+        if (short := _short(pairs, False)) is not None:
+            raise _full(short["free"], short["keep"])
+        for source, target, ids, folder, container, now in prepared:
+            begun = True
+            _replace(source, target, ids, folder, container, now)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        if begun:
+            raise
+        raise Untouched(str(getattr(exc, "stderr", "") or exc).strip()[-500:]) from exc
+
+
+def _replace(
+    source: str, target: str, ids: str, folder: str, container: str, now: volume_owner.Maps
+) -> None:
+    records = volume_owner.Records(RECORDS)
+    v = _volume(target)
     with os.scandir(folder) as there:
         for item in there:
             if item.is_dir(follow_symlinks=False):
@@ -295,7 +366,7 @@ def cli_back(source: str, target: str, replace: bool = False) -> int:
         )
         return 1
     try:
-        put_back(source, target)
+        put_back([(source, target)])
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(str(getattr(exc, "stderr", "") or exc).strip()[-500:], file=sys.stderr)
         return 1
@@ -316,11 +387,26 @@ def cli() -> int:
         elif asked["op"] == "remove":
             remove(str(asked["target"]))
         elif asked["op"] == "back":
-            put_back(str(asked["copy"]), str(asked["volume"]), str(asked["application"]))
+            pairs = [(str(p["copy"]), str(p["volume"])) for p in asked["pairs"]]
+            application = str(asked["application"])
+            if not APPLICATION.fullmatch(application) or not pairs:
+                raise ValueError("nothing to put back")
+            if asked["check"]:
+                try:
+                    out = look_back(pairs, application, bool(asked["keep"]))
+                except Refused:
+                    raise
+                except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+                    raise Untouched(str(getattr(exc, "stderr", "") or exc)[-500:]) from exc
+            else:
+                put_back(pairs, application)
         else:
             raise ValueError("unknown operation")
     except Refused as exc:
         print(json.dumps(exc.said), file=sys.stderr)
+        return 1
+    except Untouched as exc:
+        print(json.dumps({"reason": "untouched", "error": str(exc)}), file=sys.stderr)
         return 1
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
         print(str(getattr(exc, "stderr", "") or exc).strip()[-500:], file=sys.stderr)

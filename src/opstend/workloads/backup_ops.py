@@ -2485,7 +2485,7 @@ class BackupOps:
         )
         out = {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
         if kept_old:
-            texts = [aside.how_to_get_back(self.store, e) for e in kept_old]
+            texts = [aside.how_to_get_back(self.store, kept_old)] if kept_old else []
             out[NOTE] = i18n.joined(texts, " ")
         return out
 
@@ -2502,15 +2502,29 @@ class BackupOps:
             return {"why": "none"}
         return await aside.measure(side.runner, list(volumes.values()))
 
-    def copy_to_put_back(self, current: Workload, ident: str) -> dict[str, Any]:
-        """The kept copy `ident`, if it can be put back where the application is now."""
+    def copies_to_put_back(self, current: Workload, ident: str) -> list[dict[str, Any]]:
+        """The kept copies of the restore `ident` is one of, if all of them can be put back
+        where the application is now."""
         found = aside.entry(self.store, current.id, ident)
-        if (
-            found is None
-            or not found["complete"]
-            or datetime.fromisoformat(found["until"]) <= utcnow()
-        ):
-            raise RuntimeError(tr("This copy no longer exists."))
+        gone = tr("This copy no longer exists.")
+        if found is None:
+            raise RuntimeError(gone)
+        together = aside.members(self.store, found)
+        whole = [
+            e for e in together if e["complete"] and datetime.fromisoformat(e["until"]) > utcnow()
+        ]
+        if not whole:
+            raise RuntimeError(gone)
+        there = {str(e["name"]) for e in whole}
+        wanted = {str(n) for e in together for n in e.get("names", [e["name"]])}
+        if missing := sorted(wanted - there):
+            raise RuntimeError(
+                tr(
+                    "Of the copies of that restore, “{names}” is no longer there, so nothing was "
+                    "changed. The others can be put back by hand, as the operations guide says.",
+                    names=", ".join(missing),
+                )
+            )
         if found["host"] != current.host_id:
             raise RuntimeError(
                 tr(
@@ -2520,15 +2534,16 @@ class BackupOps:
             )
         if not backends.traits_of(current.runtime).volumes_on_host:
             raise RuntimeError(tr("A copy cannot be put back into this kind of application."))
-        return found
+        return whole
 
     async def keeps_before_put_back(self, workload_id: str, ident: str) -> dict[str, Any]:
-        """Whether what a copy would overwrite can be kept, as `keeps_old` says it."""
+        """Whether what the copies would overwrite can be kept, as `keeps_old` says it.
+        Raises when they cannot be put back at all."""
         current = self.workload(workload_id)
-        found = self.copy_to_put_back(current, ident)
+        found = self.copies_to_put_back(current, ident)
         side = self.side(current.host_id or "")[0]
-        volume = f"opstend-{current.id}-{found['name']}"
-        return await aside.measure(side.runner, [volume])
+        machine = name_of(self.store, current.host_id or "")
+        return await aside.look_back(side.runner, current.id, found, True, machine)
 
     async def put_back(
         self,
@@ -2538,19 +2553,30 @@ class BackupOps:
         keep_old: bool = False,
         said: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
-        """Put a kept copy back (#1265): the application is stopped, what it holds now is
-        kept like before a restore (`keep_old`: and the person was told so), the copy
-        goes into its place, and it is started again if it ran."""
+        """Put the copies of one restore back (#1265): the application is stopped, what it
+        holds now is kept like before a restore (`keep_old`: and the person was told so),
+        the copies go into their places, and it is started again if it ran."""
         current = self.workload(workload_id)
-        found = self.copy_to_put_back(current, ident)
+        found = self.copies_to_put_back(current, ident)
         if held := comeback.held(self.store, current.id):
             raise RuntimeError(held)
         side = self.side(current.host_id or "")[0]
+        machine = name_of(self.store, current.host_id or "")
         backend = backend_for(current)
-        volume = f"opstend-{current.id}-{found['name']}"
-        if not await backend.volume_exists(side.runner, volume):
+        there = {str(e["name"]): f"opstend-{current.id}-{e['name']}" for e in found}
+        for name, volume in there.items():
+            if not await backend.volume_exists(side.runner, volume):
+                raise RuntimeError(
+                    tr("The application has no data of the name “{name}” any more.", name=name)
+                )
+        # Asked before anything is stopped: what the host will not do leaves it running.
+        looked = await aside.look_back(side.runner, current.id, found, keep_old, machine)
+        if keep_old and looked.get("why"):
             raise RuntimeError(
-                tr("The application has no data of the name “{name}” any more.", name=found["name"])
+                tr(
+                    "The data there now could not be kept, so nothing was changed: {error}",
+                    error=tr("there is no room for it any more"),
+                )
             )
         half = comeback.half_written(self.store, current.id)
         if half is not None:
@@ -2575,7 +2601,6 @@ class BackupOps:
             grace = await ask(side.runner, units) if ask else 30
             await backups._stop(side.runner, current, units, grace)
             if keep_old:
-                there = {found["name"]: volume}
                 kept = await aside.keep(
                     self.write, self.store, side.runner, current.id, current.host_id or "", there
                 )
@@ -2585,7 +2610,15 @@ class BackupOps:
             raise
         await comeback.advance(self.write, self.store, current.id, comeback.Phase.WRITING)
         try:
-            await aside.put_back(side.runner, found["id"], volume, current.id)
+            await aside.put_back(side.runner, current.id, found, machine)
+        except aside.Untouched as exc:
+            await inflight.to_the_end(self._untouched(current, side, marked=half is None))
+            raise RuntimeError(
+                tr(
+                    "Putting the copy back was not begun, so nothing was changed: {error}",
+                    error=exc,
+                )
+            ) from exc
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
@@ -2594,12 +2627,13 @@ class BackupOps:
                 raise
             raise RuntimeError(message) from exc
         await comeback.clear(self.write, current.id)
-        texts = [aside.how_to_get_back(self.store, e) for e in kept]
+        texts = [aside.how_to_get_back(self.store, kept)] if kept else []
+        until = str(found[0]["until"])[:10]
         done = tr(
             "The data from before the restore is back in “{name}”. The copy of it is kept "
             "until {when}.",
-            name=found["name"],
-            when=str(found["until"])[:10],
+            name=aside.names(found),
+            when=until,
         )
         if runs:
             try:
@@ -2612,8 +2646,8 @@ class BackupOps:
                     "The copy was put back, but the application does not start with it: "
                     "{error} Both stay: the one just put back ({put}) until {when}.",
                     error=i18n.said(exc, 300),
-                    put=aside.PREFIX + found["id"],
-                    when=str(found["until"])[:10],
+                    put=", ".join(aside.PREFIX + e["id"] for e in found),
+                    when=until,
                 )
                 message = i18n.joined([failed, *texts], " ")
                 await self._state(current.id, WorkloadState.FAILED, message)
@@ -2627,7 +2661,7 @@ class BackupOps:
         return {NOTE: i18n.joined(texts, " ")} if texts else {}
 
     async def _half_put_back(
-        self, current: Workload, found: dict[str, Any], exc: BaseException
+        self, current: Workload, found: list[dict[str, Any]], exc: BaseException
     ) -> str:
         await comeback.left_to_a_person(self.write, self.store, current.id)
         message = tr(
@@ -2638,20 +2672,23 @@ class BackupOps:
                 if isinstance(exc, asyncio.CancelledError)
                 else i18n.said(exc, 300)
             ),
-            when=str(found["until"])[:10],
+            when=str(found[0]["until"])[:10],
         )
         await self._state(current.id, WorkloadState.FAILED, message)
         return message
 
     async def delete_aside(self, workload_id: str, ident: str) -> dict[str, Any]:
-        """Remove a kept copy before its week is over."""
+        """Remove the kept copies of one restore before their week is over."""
         found = aside.entry(self.store, workload_id, ident)
         if found is None:
             raise RuntimeError(tr("This copy no longer exists."))
         # Due from now on: what does not go through here, the next round does.
-        found = await aside.expire(self.write, self.store, found)
+        due = [
+            await aside.expire(self.write, self.store, e) for e in aside.members(self.store, found)
+        ]
         try:
-            await aside.remove(self.write, self.store, self.side(found["host"])[0].runner, found)
+            for e in due:
+                await aside.remove(self.write, self.store, self.side(e["host"])[0].runner, e)
         except Exception as exc:
             raise RuntimeError(
                 tr(

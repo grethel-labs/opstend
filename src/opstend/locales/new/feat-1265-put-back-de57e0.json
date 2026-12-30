@@ -11,6 +11,12 @@
   "fr": "Conservé : les données d'avant ({name}, {size}) sur {host} jusqu'au {until}. Pour les remettre ou les supprimer plus tôt : « Remettre » et « Supprimer maintenant » sur la page des sauvegardes. À la main : arrêtez l'application, exécutez « {command} » sur ce serveur, puis redémarrez-la.",
   "it": "Conservati: i dati di prima ({name}, {size}) su {host} fino al {until}. Per rimetterli o eliminarli prima: «Rimetti» ed «Elimina ora» nella pagina dei backup. A mano: fermare l'applicazione, eseguire «{command}» su quel server e riavviarla."
  },
+ "Of the copies of that restore, “{names}” is no longer there, so nothing was changed. The others can be put back by hand, as the operations guide says.": {
+  "de": "Von den Kopien dieser Wiederherstellung fehlt „{names}“, daher wurde nichts geändert. Die übrigen lassen sich von Hand zurücklegen, wie es die Betriebsanleitung beschreibt.",
+  "es": "De las copias de esa restauración ya no está «{names}», así que no se ha cambiado nada. Las demás se pueden devolver a mano, como explica la guía de operación.",
+  "fr": "Parmi les copies de cette restauration, « {names} » n'est plus là, rien n'a donc été modifié. Les autres peuvent être remises à la main, comme l'explique le guide d'exploitation.",
+  "it": "Delle copie di quel ripristino non c'è più «{names}», quindi non è stato cambiato nulla. Le altre si possono rimettere a mano, come spiega la guida operativa."
+ },
  "Put back": {
   "de": "Zurücklegen",
   "es": "Devolver",
@@ -29,11 +35,23 @@
   "fr": "La remise de la copie n'a pas abouti : {error} L'application reste arrêtée et la copie est conservée jusqu'au {when}. Remettez-la encore.",
   "it": "Il ripristino della copia non è terminato: {error} L'applicazione resta ferma e la copia è conservata fino al {when}. Rimetterla di nuovo."
  },
+ "Putting the copy back was not begun, so nothing was changed: {error}": {
+  "de": "Das Zurücklegen wurde nicht begonnen, daher wurde nichts geändert: {error}",
+  "es": "No se empezó a devolver la copia, así que no se ha cambiado nada: {error}",
+  "fr": "La remise de la copie n'a pas commencé, rien n'a donc été modifié : {error}",
+  "it": "Il ripristino della copia non è iniziato, quindi non è stato cambiato nulla: {error}"
+ },
  "Stopping the application and putting the copy back.": {
   "de": "Die Anwendung wird angehalten und die Kopie zurückgelegt.",
   "es": "Se detiene la aplicación y se devuelve la copia.",
   "fr": "L'application est arrêtée et la copie remise.",
   "it": "L'applicazione viene fermata e la copia rimessa."
+ },
+ "The OpsTend on {machine} is older and cannot put a copy back. Update it first.": {
+  "de": "Das OpsTend auf {machine} ist älter und kann keine Kopie zurücklegen. Erst aktualisieren.",
+  "es": "El OpsTend de {machine} es más antiguo y no puede devolver una copia. Actualízalo primero.",
+  "fr": "L'OpsTend sur {machine} est plus ancien et ne peut pas remettre une copie. Mettez-le d'abord à jour.",
+  "it": "L'OpsTend su {machine} è più vecchio e non può rimettere una copia. Aggiornarlo prima."
  },
  "The application has no data of the name “{name}” any more.": {
   "de": "Die Anwendung hat keine Daten namens „{name}“ mehr.",
@@ -82,6 +100,12 @@
   "es": "su servidor no puede conservar una copia",
   "fr": "son serveur ne peut pas en garder de copie",
   "it": "il suo server non può conservarne una copia"
+ },
+ "there is no room for it any more": {
+  "de": "dafür ist kein Platz mehr",
+  "es": "ya no hay sitio para ello",
+  "fr": "il n'y a plus de place pour cela",
+  "it": "non c'è più spazio"
  },
  "{first}: {why}": {
   "de": "{first}: {why}",
