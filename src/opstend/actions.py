@@ -84,7 +84,7 @@ from opstend.workloads import (
     superseded,
     thinning,
 )
-from opstend.workloads.backends import VM_RUNTIMES, backend_for, vm
+from opstend.workloads.backends import VM_RUNTIMES, backend_for, traits_of, vm
 from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.backups import size_text
 from opstend.workloads.models import Environment, sandbox_start
@@ -4860,7 +4860,7 @@ class LiveBackend:
                     doc["state"] = "failed"
                     await self._save_workload(doc)
                     raise RuntimeError(refusal)
-            if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
+            if traits_of(wl.runtime).own_machine and not wl.guest and self.guests is not None:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.
                 made = await self.guests(
@@ -5170,7 +5170,7 @@ class LiveBackend:
         host_id = p.get("host") or wl.host_id
         here = self.linux.get(host_id) if host_id else None
         # An earlier job may already have taken the machine, and with it its host.
-        taken = purge and wl.runtime in VM_RUNTIMES and not wl.guest
+        taken = purge and traits_of(wl.runtime).own_machine and not wl.guest
         taken = taken and self.store.get("host", str(host_id)) is None
         if here is None and not machine and not taken:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -5305,14 +5305,14 @@ class LiveBackend:
         if (
             sandbox.environment != Environment.SANDBOX
             or (sandbox.sandbox_of or sandbox.id.removesuffix("-sbx")) != workload.id
-            or (sandbox.runtime not in VM_RUNTIMES and sandbox.host_id != workload.host_id)
+            or (not traits_of(sandbox.runtime).own_machine and sandbox.host_id != workload.host_id)
         ):
             raise RuntimeError(tr("Only sandboxes can be taken into operation."))
         start = {k: v for k, v in params.items() if k != "from_sandbox"}
         if sandbox.state != WorkloadState.TESTING:
             return await self._workload("workload.deploy", start)
         theirs = runner
-        if sandbox.runtime in VM_RUNTIMES:
+        if traits_of(sandbox.runtime).own_machine:
             machine = self.linux.get(str(sandbox.host_id))
             if machine is None:
                 raise Untouched(

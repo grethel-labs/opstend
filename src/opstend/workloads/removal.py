@@ -12,7 +12,7 @@ from opstend.core.models import Host
 from opstend.core.store import Store
 from opstend.i18n import said, tr, trn
 from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
-from opstend.workloads.backends import VM_RUNTIMES, libvirt_vm, proxmox_vm, runtime_of
+from opstend.workloads.backends import libvirt_vm, proxmox_vm, runtime_of, traits_of
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 
@@ -225,7 +225,7 @@ def _volumes(w: Workload) -> set[str]:
 
 async def _old(rt: Any, w: Workload, record: relocate.Relocation) -> None:
     before = Workload.model_validate(record.before)
-    if before.runtime in VM_RUNTIMES and before.guest:
+    if traits_of(before.runtime).own_machine and before.guest:
         if not guests.also_on(rt, before, before.guest):
             await _machine(rt, before, before.guest)
         return
@@ -269,7 +269,7 @@ async def drop_old(rt: Any, w: Workload) -> None:
     if record is None:
         return
     before = Workload.model_validate(record.before)
-    if before.runtime in VM_RUNTIMES and before.guest:
+    if traits_of(before.runtime).own_machine and before.guest:
         await guests.unmake(rt, before, before.guest, purge=True, leaving=True)
     elif rt.store.get("host", record.from_host) is not None:
         side, _host = guest_reach.side_of(rt, record.from_host)
