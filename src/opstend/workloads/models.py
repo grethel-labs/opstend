@@ -33,6 +33,7 @@ from opstend.deploy.needs import DeviceKind as DeviceKind
 from opstend.deploy.needs import DeviceRequest, Needs
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr
+from opstend.workloads.backends import traits_of
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 
@@ -517,7 +518,9 @@ class Workload(Localized):
         In there it listens on every address, so that a new one needs no new containers;
         the server that passes its ports on keeps to its own (#923)."""
         inside = (self.guest or {}).get("address")
-        return self.runtime == "libvirt-vm" and bool(inside) and host_address == inside
+        if not inside or host_address != inside:
+            return False
+        return traits_of(self.runtime).behind_server
 
     @property
     def network_name(self) -> str:

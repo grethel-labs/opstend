@@ -12,6 +12,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.store import Store
+from opstend.workloads.backends import traits_of
 from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
@@ -29,9 +30,10 @@ def stored(store: Store) -> dict[str, str]:
 
 
 def server_of(store: Store, w: Workload) -> str:
-    """The host of the Proxmox server that runs the virtual machine of `w`, or ""."""
-    guest = w.guest or {}
-    if w.runtime != "proxmox-vm" or not guest.get("server"):
+    """The host of the server that runs the virtual machine of `w`, or "": also for one
+    behind its server, which passes the ports on itself."""
+    guest, traits = w.guest or {}, traits_of(w.runtime)
+    if not traits.own_machine or traits.behind_server or not guest.get("server"):
         return ""
     node = store.get("node", str(guest["server"])) or {}
     return str(node.get("host_id") or "")

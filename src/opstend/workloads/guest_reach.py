@@ -24,7 +24,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr
 from opstend.workloads import guest_forward, guests, ingress, manager
-from opstend.workloads.backends import backend_for, publishes_on_host
+from opstend.workloads.backends import backend_for, publishes_on_host, traits_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
@@ -51,7 +51,7 @@ def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
 
 def through_host(w: Workload) -> bool:
     """Whether its guest is only reached through the server's own network (libvirt)."""
-    return w.runtime == "libvirt-vm"
+    return traits_of(w.runtime).behind_server
 
 
 def passed_on(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:

@@ -14,9 +14,11 @@ from types import SimpleNamespace
 import pytest
 
 from opstend import actions, i18n
+from opstend.cluster import follow, guest_probe, moved
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
-from opstend.workloads import backends, backups, relocate, removal
+from opstend.entry import seen_from
+from opstend.workloads import backends, backups, guest_door, guest_reach, relocate, removal
 from opstend.workloads.backends import Can, Traits
 from opstend.workloads.models import Workload
 
@@ -62,10 +64,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
     ("appaccess.py", "network_limit_refusal"): [Can.SEE_CALLERS],
-    ("cluster/follow.py", "_machines"): [BEHIND],
-    ("cluster/guest_probe.py", "_machine"): [BEHIND],
-    ("cluster/moved.py", "_machine"): [BEHIND],
-    ("entry/seen_from.py", "server_of"): [PVE],
     ("entry/service.py", "_udp_problem"): [
         part(Can.PUBLISH_UDP, "libvirt-vm"),
         part(Can.PUBLISH_UDP, "proxmox-lxc"),
@@ -87,10 +85,8 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/entry_ports.py", "refusal"): [FIREWALL],
     ("workloads/fence.py", "release"): [BOOT],
     ("workloads/gone_data.py", "survey"): [VOLUMES],
-    ("workloads/guest_door.py", "guests_behind_nat"): [BEHIND],
     ("workloads/guest_images.py", "heal"): [LXC],
     ("workloads/guest_network.py", "apply"): [FIREWALL],
-    ("workloads/guest_reach.py", "through_host"): [BEHIND],
     ("workloads/guests.py", "action"): [PVE],
     ("workloads/guests.py", "backend_of"): [PVE],
     ("workloads/guests.py", "make"): [PVE],
@@ -102,7 +98,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
         Can.OWN_GATEWAY,
         Can.OWN_GATEWAY,
     ],
-    ("workloads/models.py", "Workload.in_own_machine"): [BEHIND],
     ("workloads/plan.py", "host_ports_on"): [SHARES],
     ("workloads/plan.py", "read_only_stopped"): [Can.READ_WHILE_RUNNING],
     ("workloads/plan.py", "volume_ref"): [LXC],
@@ -205,6 +200,29 @@ def test_nothing_is_known_of_a_runtime_of_a_later_version():
     """A newer node may have stored one while the fleet updates."""
     assert backends.traits_of("later") == Traits()
     assert backends.traits_of("") == backends.load(backends.DEFAULT_RUNTIME).traits
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+def test_only_a_machine_behind_its_server_is_reached_through_it(runtime: str):
+    """By the runtime of the application or, for a node, by the kind noted with its machine."""
+    store = Store(":memory:")
+    for node in ("server", "inside"):
+        store.put("node", node, {"id": node, "host_id": f"linux:{node}"})
+    guest = {"kind": runtime, "server": "server", "node": "inside", "address": "10.0.0.7",
+             "mac": "52:54:00:00:00:01"}  # fmt: skip
+    w = later(runtime=runtime, guest=guest)
+    store.put("workload", w.id, w)
+    here = SimpleNamespace(store=store, config=SimpleNamespace(node=SimpleNamespace(id="server")))
+
+    behind = runtime == "libvirt-vm"
+    assert guest_reach.through_host(w) is behind
+    assert w.in_own_machine("10.0.0.7") is behind and not w.in_own_machine("10.0.0.8")
+    assert bool(follow._machines(here)) is behind
+    assert bool(guest_probe._machine(here, "inside")) is behind
+    assert moved._machine(here, "inside") is behind
+    assert bool(guest_door.guests_behind_nat(store)) is behind
+    # An entry on the server comes to it directly: a machine beside it in the network.
+    assert seen_from.server_of(store, w) == ("linux:server" if runtime == "proxmox-vm" else "")
 
 
 class Quiet:

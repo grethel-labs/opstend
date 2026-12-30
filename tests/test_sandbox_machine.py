@@ -1,5 +1,7 @@
 """A sandbox never gets, stops or deletes the virtual machine of its application (#900)."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from opstend.core.jobs import JobError, Untouched
@@ -38,7 +40,9 @@ async def test_a_sandbox_saved_with_the_applications_machine_never_touches_it(pu
     app = application()
     sbx = sandbox_from(app).model_copy(update={"guest": MACHINE})  # as an earlier version saved it
     touched = []
-    monkeypatch.setattr(guests.libvirt_vm, "LibvirtVmBackend", lambda *a, **k: touched.append(a))
+    # Only what `guests` works on the machine with; what a runtime is like may be asked.
+    hands = SimpleNamespace(LibvirtVmBackend=lambda *a, **k: touched.append(a), ServerFleet=str)
+    monkeypatch.setattr(guests, "libvirt_vm", hands)
     rt = Fleet(app, sbx)
     done = await guests.action(rt, "unmake", {"workload": sbx.id, "purge": purge})
     assert done == {"shared": ["Kuma"]} and not touched

@@ -18,11 +18,7 @@ api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished 
 appaccess.py | network_limit_refusal | 1 | stage 1: sees the address a caller comes from
 cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
 cli.py | main | 1 | stays: the name of a root command, not a runtime
-cluster/follow.py | _machines | 1 | stage 1: reached only through its server
-cluster/guest_probe.py | _machine | 1 | stage 1: reached only through its server
-cluster/moved.py | _machine | 1 | stage 1: reached only through its server
 directory_vm.py | _on_server | 1 | stays: the name of a root command, not a runtime
-entry/seen_from.py | server_of | 1 | stage 1: from where its server reaches it
 entry/service.py | _udp_problem | 2 | stage 1: publishes UDP ports
 entry/service.py | overview | 1 | stage 1: the entry can load its configuration
 runtime.py | Runtime._fit_guest_networks | 1 | stage 1: the backend keeps its own firewall rules
@@ -46,10 +42,8 @@ workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewa
 workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
 workloads/fence.py | release | 1 | stage 1: held back at the start of the host
 workloads/gone_data.py | survey | 1 | stage 1: missing data can be seen from the host
-workloads/guest_door.py | guests_behind_nat | 1 | stage 1: reached only through its server
 workloads/guest_images.py | heal | 1 | stage 1: the backend mends its own records
 workloads/guest_network.py | apply | 1 | stage 1: the backend keeps its own firewall rules
-workloads/guest_reach.py | through_host | 1 | stage 1: reached only through its server
 workloads/guests.py | action | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | backend_of | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | make | 1 | stage 1: one contract for making and running a machine
@@ -57,7 +51,6 @@ workloads/guests.py | unmake | 1 | stage 1: one contract for making and running 
 workloads/host_ufw.py | _look | 1 | stage 1: ports open on the host itself
 workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
 workloads/manager.py | address_refusal | 3 | stage 1: takes a fixed address and a gateway
-workloads/models.py | Workload.in_own_machine | 1 | stage 1: reached only through its server
 workloads/plan.py | host_ports_on | 1 | stage 1: ports open on the host itself
 workloads/plan.py | read_only_stopped | 1 | stage 1: data can be read while it runs
 workloads/plan.py | volume_ref | 1 | stage 1: the backend names its own volumes

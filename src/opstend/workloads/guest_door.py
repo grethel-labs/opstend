@@ -24,6 +24,7 @@ from opstend.cluster.peers import peer_from_der
 from opstend.core import inflight
 from opstend.logtext import one_line
 from opstend.workloads import guest_reach
+from opstend.workloads.backends import traits_of
 from opstend.workloads.host_forward import NODE_PORTS
 
 if TYPE_CHECKING:
@@ -65,7 +66,8 @@ def guests_behind_nat(store: Any) -> dict[str, dict[str, Any]]:
     }
     for doc in store.list("workload"):
         guest = doc.get("guest") or {}
-        if guest.get("kind") == "libvirt-vm" and guest.get("node") and guest.get("address"):
+        behind = traits_of(guest.get("kind") or "").behind_server
+        if behind and guest.get("node") and guest.get("address"):
             found[str(guest["node"])] = guest
     return {
         node_id: guest
