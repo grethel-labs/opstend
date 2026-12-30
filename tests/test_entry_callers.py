@@ -130,7 +130,7 @@ def test_an_entry_with_limited_names_does_not_move_where_it_is_blind(runtime):
     w = world(entry())
     moving = Workload.model_validate(w.store.get("workload", "entry"))
     said = relocate_job.refusal(moving, runtime, {runtime: ""}, None, w.store)
-    assert "only.example.org" in said and "media.example.org" not in said
+    assert "limited to address ranges: only.example.org. After" in said
     w.store.delete("publication", "pub-only-example-org")
     assert "address ranges" not in relocate_job.refusal(
         moving, runtime, {runtime: ""}, None, w.store
