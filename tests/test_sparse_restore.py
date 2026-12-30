@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 from opstend import cli
-from opstend.workloads import backup_store, sparse_restore, transfer
+from opstend.workloads import backup_store, sparse, sparse_restore, transfer
 from test_backup_store import NEWER, OLDER, VOLUME, request, root  # noqa: F401
 
 M = 1 << 20
@@ -60,8 +60,9 @@ def two(root, monkeypatch):  # noqa: F811
 
 def test_an_unpacked_backup_takes_the_room_the_working_copy_took(two):
     mirror = backup_store.Path(transfer.mirror_directory("notes")) / VOLUME
-    if used(mirror / "thin") > 2 * M:
-        pytest.skip("no holes on the file system of the tests")
+    with open(mirror / "thin", "rb") as f:
+        if not sparse.holes(f.fileno(), 16 * M):
+            pytest.skip("the file system of the tests tells no holes")
     assert note().is_file()
     backup_store.handle(request("open", OLDER), holes=sparse_restore)
     found = two / VOLUME
