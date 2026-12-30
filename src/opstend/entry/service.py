@@ -113,6 +113,8 @@ class Ctx:
     # application -> (why its published ports are not kept to the entry, what else to say);
     # fits the rules of its containers to what is published (`workloads.entry_ports`).
     guest_ports: Callable[[str], Awaitable[tuple[list[str], list[str]]]] | None = None
+    # An entry in a machine: its server passes its ports on anew (`callers.can_be_told`).
+    pass_on: Callable[[str], Awaitable[None]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -1289,8 +1291,7 @@ def desired(
                 seen.add((c.to_workload, c.to_service))
                 unique.append(c)
         out.links[e.id] = unique
-        config = caddy.config(routes[e.id], options_of(e))
-        out.configs[e.id] = caddy.closed(config) if callers.blind(e) else config
+        out.configs[e.id] = callers.fitted(e, caddy.config(routes[e.id], options_of(e)))
     for host_id in set(reach) | set(guards):
         out.rules[host_id] = HostRules(
             reach=sorted(reach.get(host_id, set()), key=lambda r: (r.network, r.address, r.port)),
@@ -1676,6 +1677,8 @@ def due(store: Store, adapters: dict[str, Any]) -> bool:
     """
     if any(e.state != WorkloadState.RUNNING for e in entries(store, adapters)):
         return False
+    if any(callers.awaits(store, e) for e in entries(store, adapters)):
+        return True
     return stale(store, adapters) and not _left_to_the_background(store, adapters)
 
 
@@ -3439,11 +3442,36 @@ async def _note_silent_target(ctx: Ctx, publication_id: str, result: dict[str, A
         result["note"] = " ".join(filter(None, [result.get("note"), silent]))
 
 
+async def _tell_callers(ctx: Ctx) -> str:
+    """Have the ports of an entry passed on anew where its server can now say who asks;
+    why that failed. The configuration that takes it comes after: until then a forwarder
+    goes on without."""
+    if ctx.pass_on is None or not ctx.live:
+        return ""
+    for entry in entries(ctx.store, ctx.adapters()):
+        if not callers.can_be_told(ctx.store, entry):
+            continue
+        try:
+            await ctx.pass_on(entry.id)
+        except Exception as exc:
+            return tr(
+                "The configuration is loaded, but the ports of {entry} could not be passed on "
+                "anew, so names limited to address ranges stay closed: {reason}",
+                entry=entry.name,
+                reason=i18n.said(exc, 300),
+            )
+    return ""
+
+
 async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[str, Any]:
     if action == "entry.apply":
         # One host that cannot be told keeps neither the entries nor the other hosts from
         # what is stored; `verify` names it, and it is told as soon as it answers.
-        return await sync(ctx, strict=False)
+        why = await _tell_callers(ctx)
+        result = await sync(ctx, strict=False)
+        if why:
+            raise EntryError(why)
+        return result
     if action == "entry.guards":
         result = await _apply_guards(ctx, p)
         await look_at_guards(ctx, force=True)

@@ -327,6 +327,7 @@ FEATURES = [
     web_apps.TOKEN_FEATURE,
     WEB_FEATURE,
     ingress.PROXY_FEATURE,
+    backends.CALLERS_FEATURE,
     HASH_FEATURE,
     entry_paths.FEATURE,
     panel.FEATURE,
@@ -3919,6 +3920,7 @@ class Runtime:
             live=not self.demo,
             use_image=use_image,
             guest_ports=self.guest_ports,
+            pass_on=self._pass_on_anew,
             ask=lambda action, args: entry_guard.ask(self, action, args),
             own_certificate=self.web_certificate,
             names=directory_dns.Published(self),
@@ -3951,6 +3953,15 @@ class Runtime:
         if self.store.list("publication"):
             await entry_service.keep_server_guards(self.entry_ctx())
             await entry_service.observe(self.entry_ctx())
+
+    async def _pass_on_anew(self, workload_id: str) -> None:
+        """The server passes the ports of an application in a machine on anew."""
+        w = Workload.model_validate(self.store.get("workload", workload_id))
+        await guest_reach.reach(self, w)
+        now = Workload.model_validate(self.store.get("workload", workload_id))
+        now.guest = {**(now.guest or {}), "forwarded": (w.guest or {}).get("forwarded")}
+        data = now.model_dump(mode="json")
+        await self.write({"op": "put", "kind": "workload", "id": now.id, "data": data})
 
     async def guest_ports(self, workload_id: str) -> tuple[list[str], list[str]]:
         """The rules of an application's Proxmox containers, fit to what is published

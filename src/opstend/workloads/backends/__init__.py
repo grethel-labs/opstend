@@ -52,6 +52,13 @@ class Recovered(NamedTuple):
     looping: bool  # it keeps crashing
 
 
+# A server's forwarder can tell the public entry in a machine who asks (`ingress.config`).
+CALLERS_FEATURE = "forwarder-tells-callers"
+# What the header names as the place the client asked for: an address that is nobody's
+# (RFC 7600). Only a connection that says so had its caller told (`opstend.entry.caddy`).
+TOLD = "192.0.0.8"
+
+
 class Can(StrEnum):
     """What an application may be able to do, depending on what runs it."""
 
