@@ -39,6 +39,7 @@ class Pve:
         self.ours = set(ours)
         self.image = image
         self.content = "iso,vztmpl,backup"
+        self.disks = "lvmthin"  # the type of the storage the disks go to
 
     def __call__(self, argv: list[str]) -> str:
         self.calls.append(argv)
@@ -48,7 +49,7 @@ class Pve:
             return json.dumps([
                 {"storage": "local", "type": "dir", "active": 1, "content": self.content,
                  "avail": 100 << 30},
-                {"storage": "local-lvm", "type": "lvmthin", "active": 1, "content": "images,rootdir",
+                {"storage": "local-lvm", "type": self.disks, "active": 1, "content": "images,rootdir",
                  "avail": 500 << 30},
             ])  # fmt: skip
         if argv[:3] == ["pvesh", "get", "/storage/local"]:
@@ -108,6 +109,16 @@ def test_cloud_init_pins_the_host_key_and_turns_itself_off():
     assert data["ssh_pwauth"] is False and data["disable_root"] is True
     assert ["touch", "/etc/cloud/cloud-init.disabled"] in data["runcmd"]
     assert data["write_files"][0]["path"] == hostside.ROLE_FILE
+
+
+@pytest.mark.parametrize(("kind", "as_file"), [("dir", True), ("lvmthin", False)])
+def test_its_disks_can_take_a_snapshot_where_disks_are_files(tmp_path, image, kind, as_file):
+    pve = Pve(tmp_path)
+    pve.disks = kind
+    hostside.handle(hostside.Request.model_validate(CREATE), pve, lambda: MEMINFO)
+    made = next(c for c in pve.calls if c[:2] == ["qm", "create"])
+    for disk in ("--efidisk0", "--scsi0"):
+        assert made[made.index(disk) + 1].endswith(",format=qcow2") is as_file, disk
 
 
 def test_create_checks_the_image_and_uses_the_next_free_id(tmp_path, image):

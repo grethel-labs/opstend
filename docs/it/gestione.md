@@ -718,6 +718,11 @@ dove ne esiste una, e l'anteprima dell'operazione la mostra:
 | Ubuntu 24.04 con configurazione ZFSBootMenu attivata | una copia della radice precedente all’aggiornamento | selezione della copia e riavvio |
 | altri host | nessuna | nessuno: l'anteprima dice «Nessuna via di ritorno su questo host: …» prima che qualcuno approvi |
 
+Dove uno storage di Proxmox tiene ogni disco in un file (directory, NFS o CIFS), OpsTend crea i
+dischi delle sue macchine virtuali nel formato `qcow2`, che permette gli snapshot. Le macchine
+che vi ha creato in precedenza hanno dischi `raw` e nessuna via di ritorno; non vengono
+convertite.
+
 All'aggiornamento segue un controllo: se l'aggiornamento chiede un riavvio, la macchina
 si riavvia (a meno che ciò lasci troppo pochi controller, o l'aggiornamento sia stato
 eseguito subito fuori dalla finestra di manutenzione e

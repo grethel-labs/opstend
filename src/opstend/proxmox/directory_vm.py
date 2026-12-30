@@ -225,6 +225,17 @@ def disk_storage(run: Run, wanted: str, size_gb: int) -> str:
     return str(room[0]["storage"])
 
 
+# Storages that keep each disk as a file: there Proxmox makes a raw one unless told
+# otherwise, and a raw file cannot take a snapshot, the way back of an update (#1242).
+AS_FILES = frozenset({"dir", "nfs", "cifs"})
+
+
+def disk_format(run: Run, storage: str) -> str:
+    """What is added to a new disk on `storage`, so that its machine can take snapshots."""
+    kind = next((s.get("type") for s in storages(run) if s["storage"] == storage), "")
+    return ",format=qcow2" if kind in AS_FILES else ""
+
+
 def sha256(path: Path, algo: str = "sha256") -> str:
     digest = hashlib.new(algo)
     with path.open("rb") as f:
@@ -314,6 +325,7 @@ def create(
         raise RuntimeError(f"this server has less than {req.memory_mb + SPARE_MB} MB memory free")
     files, folder = files_storage(run)
     disks = disk_storage(run, req.storage, req.disk_gb)
+    as_file = disk_format(run, disks)
     ensure_image(run, folder)
     vmid = free_vmid(run)
     snippet = snippet_path(folder, vmid)
@@ -325,9 +337,9 @@ def create(
             "--description", "The Directory (FreeIPA), made and run by OpsTend.",
             "--memory", str(req.memory_mb), "--cores", str(req.cores), "--cpu", "host",
             "--machine", "q35", "--bios", "ovmf",
-            "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0",
+            "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0{as_file}",
             "--scsihw", "virtio-scsi-pci",
-            "--scsi0", f"{disks}:0,import-from={files}:import/{IMAGE_FILE}",
+            "--scsi0", f"{disks}:0,import-from={files}:import/{IMAGE_FILE}{as_file}",
             "--boot", "order=scsi0", "--ide2", f"{disks}:cloudinit",
             "--serial0", "socket", "--agent", "1", "--onboot", "1",
             "--net0", f"virtio,bridge={req.bridge}",

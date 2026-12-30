@@ -215,6 +215,7 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str],
         return refused
     files, folder = shared.files_storage(run)
     disks = shared.disk_storage(run, req.storage, req.disk_gb + req.data_gb)
+    as_file = shared.disk_format(run, disks)
     image = vm.DEBIAN_13
     shared.ensure_image(
         run, folder, url=image.url, digest=image.digest, file=image.file, algo=image.algo
@@ -229,10 +230,10 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str],
             "--description", description(req),
             "--memory", str(req.memory_mb), "--cores", str(req.cores), "--cpu", "host",
             "--machine", "q35", "--bios", "ovmf",
-            "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0",
+            "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0{as_file}",
             "--scsihw", "virtio-scsi-pci",
-            "--scsi0", f"{disks}:0,import-from={files}:import/{image.file}",
-            "--scsi1", f"{disks}:{req.data_gb}",
+            "--scsi0", f"{disks}:0,import-from={files}:import/{image.file}{as_file}",
+            "--scsi1", f"{disks}:{req.data_gb}{as_file}",
             "--boot", "order=scsi0", "--ide2", f"{disks}:cloudinit",
             "--serial0", "socket", "--agent", "1", "--onboot", "1",
             "--net0", f"virtio,bridge={req.bridge}",

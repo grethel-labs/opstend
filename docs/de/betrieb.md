@@ -783,6 +783,11 @@ einen gibt, und die Vorschau des Auftrags zeigt ihn:
 | Ubuntu 24.04 mit freigegebenem ZFSBootMenu-Layout | eine Kopie des Systemstands vor dem Update | Kopie für den nächsten Start auswählen und neu starten |
 | andere Hosts | keiner | keins: Die Vorschau sagt „Kein Weg zurück auf diesem Host: …“, bevor jemand freigibt |
 
+Wo ein Speicher von Proxmox jede Festplatte als Datei ablegt (Verzeichnis, NFS oder CIFS), legt
+OpsTend die Festplatten seiner virtuellen Maschinen im Format `qcow2` an, das Snapshots erlaubt.
+Maschinen, die es dort früher angelegt hat, haben `raw`-Festplatten und keinen Weg zurück; sie
+werden nicht umgewandelt.
+
 Auf das Update folgt eine Prüfung: Verlangt das Update einen Neustart, startet der
 Rechner neu (außer dann blieben zu wenige Controller übrig, oder das Update lief sofort
 außerhalb des Wartungsfensters und die [Einstellung](#wann-sicherheitsupdates-installiert-werden)
