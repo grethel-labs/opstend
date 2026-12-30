@@ -15,7 +15,7 @@ from opstend.runtime import Runtime
 LISTED = json.loads((Path(__file__).parent / "data/zorec_parity.json").read_text())
 # How many addresses wait for a tool. Lower it with every tool added; never raise it: a new
 # address gets its tool, or a reason of its own.
-OPEN = 190
+OPEN = 163
 
 
 def _plain(entry: str) -> str:
@@ -57,3 +57,10 @@ def test_the_list_holds_only_addresses_that_exist_and_have_no_tool(addresses):
 def test_every_reason_says_why_and_the_open_list_only_shrinks():
     assert all(group["why"] for group in LISTED.values())
     assert len(LISTED["open"]["routes"]) == OPEN
+
+
+def test_other_ai_programs_are_offered_exactly_these_tools():
+    """Programs over MCP and A2A keep the reach they have: a name that is added or goes
+    is the owner's decision, not a by-product of what Zorec gets."""
+    known = json.loads((Path(__file__).parent / "data/zorec_outside_tools.json").read_text())
+    assert sorted(t.name for t in TOOLS) == known
