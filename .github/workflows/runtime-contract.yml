@@ -1,6 +1,7 @@
-# The contract tests of the runtimes with a real virtual machine of libvirt: every night, and
-# on a pull request that changes what makes these machines. The merge queue does not wait
-# for it. Podman runs in ci.yml, Proxmox VE on a machine in the lab.
+# The contract tests of the runtimes with a real virtual machine of libvirt, and with Podman
+# on Fedora, where SELinux enforces its rules: every night, and on a pull request that
+# changes what makes these machines. The merge queue does not wait for it. Podman on Ubuntu
+# runs in ci.yml, Proxmox VE on a machine in the lab.
 name: Runtime contract
 
 on:
@@ -12,6 +13,7 @@ on:
       - src/opstend/workloads/backends/libvirt_vm.py
       - tests/runtime_contract/**
       - scripts/lab/runtime-contract.sh
+      - scripts/ci/fedora-vm.sh
       - .github/workflows/runtime-contract.yml
 
 permissions:
@@ -43,3 +45,24 @@ jobs:
           RUNTIMES: libvirt-vm
           IMAGE_STORE: /tmp/test-registry/data
         run: sh scripts/lab/runtime-contract.sh debian
+
+  selinux:
+    name: Podman on Fedora with SELinux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"  # what nodes run on (packaging/install.sh)
+      # The images ci.yml keeps in the Actions cache; one that is missing there is copied by
+      # its digest (scripts/ci/test-registry.sh).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/test-registry/data
+          key: test-images-${{ hashFiles('scripts/ci/images.txt', 'scripts/ci/test-registry.sh') }}
+      - env:
+          IMAGE_STORE: /tmp/test-registry/data
+        run: scripts/ci/fedora-vm.sh
