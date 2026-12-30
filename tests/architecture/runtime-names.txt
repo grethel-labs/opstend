@@ -1,0 +1,89 @@
+# Who names a runtime outside the backends: file | function | lines | why.
+# `stage 1`: what its backend will be asked instead. `stays`: a reason that holds after that too.
+# Only gets shorter: strike with `python3 scripts/architecture.py --prune`.
+actions.py | LiveBackend._deploy_from_sandbox | 2 | stage 1: a copy gets a machine of its own
+actions.py | LiveBackend._ports_taken_on | 1 | stage 1: which host passes the ports on
+actions.py | LiveBackend._remove | 1 | stage 1: has a machine of its own
+actions.py | LiveBackend._reshape | 1 | stage 1: images can be fetched ahead
+actions.py | LiveBackend._workload | 4 | stage 1: makes a machine first, and which host passes the ports on
+actions.py | _and_new_ports | 1 | stage 1: which host passes the ports on
+actions.py | _pause | 1 | stage 1: data can be read while it runs
+actions.py | brief | 1 | stage 1: what a trial and a pause cost
+actions.py | descriptions | 1 | stage 1: data can be read while it runs
+actions.py | goes_elsewhere | 1 | stage 1: ports open on the host itself
+agent.py | - | 1 | stays: the name of a root command, not a runtime
+api/containers_api.py | chosen_runtime | 3 | stage 1: which runtime is preferred for a new application
+api/containers_api.py | runtimes_for | 1 | stage 1: offered before a host is chosen
+api/workloads.py | made_on | 2 | stage 1: the backend says what an installation makes
+api/workloads.py | routes.discard_with_machine | 1 | stage 1: has a machine of its own
+api/workloads.py | routes.look_lost | 1 | stage 1: has a machine of its own
+api/workloads.py | routes.preview | 1 | stage 1: the backend says what its isolation lacks
+api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished machine
+appaccess.py | network_limit_refusal | 1 | stage 1: sees the address a caller comes from
+cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
+cli.py | main | 1 | stays: the name of a root command, not a runtime
+cluster/follow.py | _machines | 1 | stage 1: reached only through its server
+cluster/guest_probe.py | _machine | 1 | stage 1: reached only through its server
+cluster/moved.py | _machine | 1 | stage 1: reached only through its server
+directory_vm.py | _on_server | 1 | stays: the name of a root command, not a runtime
+entry/seen_from.py | server_of | 1 | stage 1: from where its server reaches it
+entry/service.py | _udp_problem | 2 | stage 1: publishes UDP ports
+entry/service.py | overview | 1 | stage 1: the entry can load its configuration
+runtime.py | Runtime._fit_guest_networks | 1 | stage 1: the backend keeps its own firewall rules
+runtime.py | Runtime._fit_guest_ports | 1 | stage 1: the backend keeps its own firewall rules
+runtime.py | Runtime._heal_guest_images | 1 | stage 1: the backend mends its own records
+runtime.py | Runtime._watch_workloads | 1 | stage 1: the backend mends its own secret files
+selfmanage/backups.py | _due | 1 | stage 1: data can be read while it runs
+selfmanage/backups.py | _tests | 1 | stage 1: a trial has a way out
+selfmanage/workloads.py | lost_data | 1 | stage 1: user ranges of volumes can be checked
+web/src/components/RelocateDialog.tsx | - | 1 | stays: shows the name of a runtime to a person
+web/src/components/RelocationOffers.tsx | - | 1 | stage 1: the offer says where it leads
+web/src/pages/public/settings.tsx | - | 1 | stays: a person moves the entry to exactly this runtime
+web/src/shop/InstallWizard.tsx | - | 5 | stage 1: takes a fixed address and a gateway (the names shown stay)
+workloads/backup_ops.py | BackupOps._pass_on | 1 | stage 1: which host passes the ports on
+workloads/backups.py | - | 1 | stage 1: has a sealed trial
+workloads/backups.py | sealed_copy | 1 | stage 1: a trial has a way out
+workloads/backups.py | yes_needed | 1 | stage 1: a trial has a way out
+workloads/clone_address.py | told | 1 | stage 1: the address people reach it at
+workloads/declined.py | failed_machine | 1 | stage 1: finds and replaces an unfinished machine
+workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewall rules
+workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
+workloads/fence.py | release | 1 | stage 1: held back at the start of the host
+workloads/gone_data.py | survey | 1 | stage 1: missing data can be seen from the host
+workloads/guest_door.py | guests_behind_nat | 1 | stage 1: reached only through its server
+workloads/guest_images.py | heal | 1 | stage 1: the backend mends its own records
+workloads/guest_network.py | apply | 1 | stage 1: the backend keeps its own firewall rules
+workloads/guest_reach.py | through_host | 1 | stage 1: reached only through its server
+workloads/guests.py | action | 1 | stage 1: one contract for making and running a machine
+workloads/guests.py | backend_of | 1 | stage 1: one contract for making and running a machine
+workloads/guests.py | is_vm | 1 | stage 1: has a machine of its own
+workloads/guests.py | make | 1 | stage 1: one contract for making and running a machine
+workloads/guests.py | unmake | 1 | stage 1: one contract for making and running a machine
+workloads/host_ufw.py | _look | 1 | stage 1: ports open on the host itself
+workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
+workloads/made_machine.py | look | 1 | stage 1: has a machine of its own
+workloads/manager.py | address_refusal | 3 | stage 1: takes a fixed address and a gateway
+workloads/models.py | Workload.in_own_machine | 1 | stage 1: reached only through its server
+workloads/plan.py | host_ports_on | 1 | stage 1: ports open on the host itself
+workloads/plan.py | read_only_stopped | 1 | stage 1: data can be read while it runs
+workloads/plan.py | volume_ref | 1 | stage 1: the backend names its own volumes
+workloads/redefine.py | describe | 1 | stays: what an earlier version of one adapter did there; no backend knows
+workloads/relocate.py | _set_policies | 1 | stage 1: restart policies can be changed
+workloads/relocate.py | preview | 1 | stage 1: which host passes the ports on
+workloads/relocate.py | restore_forwarders | 1 | stage 1: ports open on the host itself
+workloads/relocate_job.py | Relocate._target | 2 | stage 1: has a machine of its own (the stored form of the default stays)
+workloads/relocate_job.py | Relocate.preview | 4 | stage 1: has a machine of its own, and what the move costs
+workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the default runtime is empty
+workloads/relocate_job.py | _port_would_stop | 1 | stage 1: which host passes the ports on
+workloads/relocate_job.py | refusal | 2 | stage 1: has a machine of its own
+workloads/relocate_offers.py | - | 1 | stays: the offer is this one move, from Podman to Proxmox containers
+workloads/relocate_offers.py | Answer | 1 | stays: the offer is this one move, from Podman to Proxmox containers
+workloads/relocate_offers.py | offers | 3 | stays: the offer is this one move, from Podman to Proxmox containers
+workloads/removal.py | _machine | 1 | stage 1: one contract for making and running a machine
+workloads/removal.py | _old | 1 | stage 1: has a machine of its own
+workloads/removal.py | drop_old | 1 | stage 1: has a machine of its own
+workloads/runtime_resume.py | _made | 1 | stage 1: has a machine of its own
+workloads/runtime_resume.py | _what | 1 | stage 1: has a machine of its own
+workloads/runtime_resume.py | go_back | 1 | stage 1: has a machine of its own
+workloads/silent_machine.py | _move | 1 | stage 1: has a machine of its own
+workloads/update_ops.py | UpdateOps._switch | 1 | stage 1: user ranges of volumes can be checked
