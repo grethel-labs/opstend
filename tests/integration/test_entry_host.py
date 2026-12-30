@@ -30,6 +30,7 @@ import pytest
 from opstend import vulndata
 from opstend.adapters.runner import Result, Runner
 from opstend.agent import check as allowed_by_the_agent
+from opstend.agent_places import with_own_folders
 from opstend.agent_rules import build_environment
 from opstend.config import Config
 from opstend.core.jobs import JobState
@@ -91,6 +92,7 @@ class Root(Runner):
             return Result(list(argv), 0, "ok", "")
         real = [OPSTEND, *argv[1:]] if argv[0] == service.OPSTEND else list(argv)
         env = build_environment(real)
+        real = with_own_folders(real)
         command = ["env", *(f"{key}={value}" for key, value in env.items()), *real] if env else real
         done = await asyncio.to_thread(
             subprocess.run, [SUDO, "-n", *command], input=input_data, capture_output=True,

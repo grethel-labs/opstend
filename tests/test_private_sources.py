@@ -302,7 +302,8 @@ def test_the_command_reads_the_token_from_the_second_line(forge, monkeypatch, ca
     )
     monkeypatch.setattr("sys.stdin", stdin)
     monkeypatch.setattr("os.geteuid", lambda: 0)
-    monkeypatch.setattr(hostside, "BUILD_ROOT", str(forge.tmp / "r2"))
+    monkeypatch.setattr(hostside, "BUILDS", str(forge.tmp / "r2"))
+    monkeypatch.setattr(hostside, "drop_former_builds", lambda: None)
     monkeypatch.setattr(
         hostside, "fetch", lambda r, token="": {"bytes": 1} if token == TOKEN else {}
     )
@@ -316,6 +317,7 @@ def test_a_refused_fetch_prints_no_token(forge, monkeypatch, capsys):
     stdin = SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode() + b"\nwrong"))
     monkeypatch.setattr("sys.stdin", stdin)
     monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr(hostside, "drop_former_builds", lambda: None)
     original = hostside.fetch
     monkeypatch.setattr(
         hostside, "fetch", lambda r, token="": original(r, str(forge.tmp / "r3"), token=token)

@@ -1292,6 +1292,7 @@ CONTAINER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 # be given. Each build has its own folder for the source, a network namespace that only
 # reaches its outbound proxy, IDs of its own and no capabilities beyond a container's.
 SCANNED_IMAGE = "/opstend-image"
+# The name commands give the folder of the sources. Where a host keeps them: `agent_places`.
 BUILD_ROOT = "/var/lib/opstend/builds"
 BUILD_IDS = (1879048192, 65536)
 BUILD_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}

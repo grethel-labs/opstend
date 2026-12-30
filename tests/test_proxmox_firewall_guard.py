@@ -33,7 +33,7 @@ class Host:
 def make(tmp_path: Path, host: Host | None = None) -> tuple[guard.Guard, Host]:
     host = host or Host()
     return guard.Guard(host, tmp_path / "guard", lambda: "/opt/opstend/current/bin/opstend",
-                       now=lambda: 1000.0), host  # fmt: skip
+                       now=lambda: 1000.0, former=tmp_path / "former"), host  # fmt: skip
 
 
 def arm(g: guard.Guard, seconds=300, kind="cluster", **where) -> dict:
@@ -149,6 +149,89 @@ def test_the_command_reads_one_request_from_standard_input_and_answers_in_json(t
     assert guard.cli(guard=g, is_pve=lambda: True, read=lambda n: json.dumps(body)) == 0
     assert json.loads(capsys.readouterr().out) == {"state": "unknown"}
     assert guard.cli(guard=g, is_pve=lambda: False) == 2  # not a Proxmox server
+
+
+@pytest.mark.parametrize("op, state", [("confirm", "confirmed"), ("restore", "restored")])
+def test_a_way_back_armed_before_the_update_still_counts(tmp_path, op, state):
+    g, host = make(tmp_path)
+    arm(g)
+    (tmp_path / "guard").rename(tmp_path / "former")
+    assert g.handle(guard.Request.model_validate({"op": op, "id": ID})) == {"state": state}
+    assert not list((tmp_path / "former").iterdir())
+    # The timer of the earlier version, a moment too late, finds nothing to do.
+    host.calls.clear()
+    assert guard.cli(rollback=ID, guard=g, is_pve=lambda: True) == 0
+    assert not host.calls
+
+
+def left_by_an_earlier_version(tmp_path) -> tuple[guard.Guard, Host, Path]:
+    g, host = make(tmp_path)
+    arm(g)
+    (tmp_path / "guard").rename(tmp_path / "former")
+    host.calls.clear()
+    return g, host, tmp_path / "former" / f"{ID}.armed"
+
+
+def set_back(g: guard.Guard, host: Host) -> bool:
+    guard.cli(rollback=ID, guard=g, is_pve=lambda: True)
+    return any(argv[0] == "pvesh" for argv in host.calls)
+
+
+def test_the_timer_of_an_earlier_version_sets_the_options_back(tmp_path):
+    g, host, _ = left_by_an_earlier_version(tmp_path)
+    assert set_back(g, host)
+    host.calls.clear()
+    assert not set_back(g, host)  # once
+
+
+def test_a_file_of_somebody_else_is_no_state(tmp_path, monkeypatch, caplog):
+    g, host, armed = left_by_an_earlier_version(tmp_path)
+    monkeypatch.setattr(guard.os, "geteuid", lambda: armed.stat().st_uid + 1)
+    assert not set_back(g, host) and armed.exists()
+    assert ID in caplog.text and "left out" in caplog.text
+
+
+def test_a_file_with_a_second_name_is_no_state(tmp_path):
+    g, host, armed = left_by_an_earlier_version(tmp_path)
+    (tmp_path / "second").hardlink_to(armed)
+    assert not set_back(g, host)
+
+
+def test_what_is_known_here_already_is_not_replaced(tmp_path):
+    g, host, armed = left_by_an_earlier_version(tmp_path)
+    arm(g)
+    armed.rename(armed.with_suffix(".confirmed"))
+    host.calls.clear()
+    assert set_back(g, host)
+
+
+@pytest.mark.parametrize("content", [b"no json", b"", b"[1]", b"\xff\xfe"])
+def test_an_unreadable_state_does_not_keep_the_way_back_from_working(tmp_path, caplog, content):
+    g, host, armed = left_by_an_earlier_version(tmp_path)
+    armed.with_suffix(".confirmed").write_bytes(content)
+    assert set_back(g, host)  # the sound one counts
+    g, host, armed = left_by_an_earlier_version(tmp_path / "other")
+    armed.write_bytes(content)
+    for op in ("status", "confirm", "restore"):
+        assert g.handle(guard.Request.model_validate({"op": op, "id": ID})) == {"state": "unknown"}
+    assert "left out" in caplog.text and "no json" not in caplog.text
+
+
+def test_the_state_is_kept_beside_the_folder_of_the_service():
+    assert guard.STATE.parent == Path("/var/lib")
+
+
+def test_a_link_in_the_place_of_the_state_is_not_followed(tmp_path):
+    g, _ = make(tmp_path)
+    other = tmp_path / "other"
+    other.write_text("as before")
+    for folder, name in (("guard", f"{ID}.tmp"), ("former", f"{ID}.armed")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / name).symlink_to(other)
+    assert g.handle(guard.Request.model_validate({"op": "status", "id": ID}))["state"] == "unknown"
+    with pytest.raises(OSError):
+        arm(g)
+    assert other.read_text() == "as before"
 
 
 def test_the_timer_runs_the_rollback_by_id_only(tmp_path, capsys):

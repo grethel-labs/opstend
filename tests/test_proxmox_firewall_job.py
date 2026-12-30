@@ -73,7 +73,9 @@ class Agent:
         self.sockets = ""  # what `ss -Htulnp` prints
         self.links = "[]"  # `ip -j -4 addr`
         self.route = "[]"  # `ip -j -4 route show default`
-        self.guard = firewall_guard.Guard(self.host, tmp_path / "guard", lambda: OPSTEND)
+        self.guard = firewall_guard.Guard(
+            self.host, tmp_path / "guard", lambda: OPSTEND, former=tmp_path / "former"
+        )
         self.guard.log = tmp_path / "pve-firewall.log"  # what the firewall dropped
 
     def host(self, argv: list[str]) -> str:
