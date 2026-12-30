@@ -628,3 +628,33 @@ def test_without_a_model_zorec_answers_why_with_the_diagnosis(client, monkeypatc
 def test_a_question_that_only_says_why_is_not_taken_for_it(client):
     said = asked(client, "why is Uptime Kuma printed?")
     assert "Next step:" not in said["text"]
+
+
+def killed(at):
+    of = {"kind": "container", "name": "w1-app", "app": "w1"}
+    return {"at": int(at.timestamp()), "name": "java", "of": of}
+
+
+def stamp(at):
+    return at.strftime("%Y-%m-%d %H:%M:%S.123456 +0000 UTC")
+
+
+def test_a_kill_after_which_the_unit_ran_again_explains_nothing_now():
+    # Seen live: stopped by hand hours after a kill, and memory was still named.
+    kill = utcnow() - timedelta(hours=2)
+    stopped = {"running": False, "status": "exited", "restarts": 0}
+    again = of_app(
+        units={"w1-app": {**stopped, "started": stamp(kill + timedelta(hours=1))}},
+        memory=[killed(kill)],
+    )
+    assert [c["kind"] for c in again["causes"]] == ["stopped"]
+    since = of_app(
+        units={"w1-app": {**stopped, "started": stamp(kill - timedelta(hours=1))}},
+        memory=[killed(kill)],
+    )
+    assert "out_of_memory" in [c["kind"] for c in since["causes"]]
+
+
+def test_an_old_kill_is_no_cause_for_an_application_that_runs_well():
+    found = of_app(memory=[killed(utcnow() - timedelta(hours=2))])
+    assert found["causes"] == []

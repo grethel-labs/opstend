@@ -404,7 +404,14 @@ def application(
             certainty = LIKELY if top["certainty"] == SURE else top["certainty"]
             found.cause(top["kind"], certainty, top["text"], top["next_step"], fact)
     names = {f"{app['id']}-{x.get('name')}" for x in app.get("services") or []}
-    _memory_now(found, memory, str(app["id"]), names)
+    well = app.get("state") == "running" and not any(
+        s.get("health") in ("warning", "critical") for s in services
+    )
+    # Without a look at its units, one that runs well has nothing for a kill to explain.
+    if units is not None or not well:
+        _memory_now(found, memory, str(app["id"]), names, units or {})
+    else:
+        _memory_now(found, memory)
     _host(found, host, not_checked, judge=True)
     _incidents(found, {f"workload/{app['id']}", *(str(s.get("id")) for s in services)}, incidents)
     if app.get("state") == "failed":
@@ -418,9 +425,6 @@ def application(
         if len(found.causes) > 1:
             found.causes = [c for c in found.causes if c["kind"] != "failed"]
     target = {"kind": "application", "id": app["id"], "title": name, "href": href}
-    well = app.get("state") == "running" and not any(
-        s.get("health") in ("warning", "critical") for s in services
-    )
     return _result(
         found,
         target,
@@ -431,14 +435,18 @@ def application(
     )
 
 
-def _just_started(started: str) -> bool:
-    """Whether this run began a moment ago; a time that cannot be read is not that."""
+def _started_at(started: str) -> datetime | None:
     try:  # as Podman writes it: "2026-12-30 02:11:16.123456789 +0000 UTC"
         day, clock, zone = started.split()[:3]
-        at = datetime.strptime(f"{day} {clock[:8]} {zone}", "%Y-%m-%d %H:%M:%S %z")
+        return datetime.strptime(f"{day} {clock[:8]} {zone}", "%Y-%m-%d %H:%M:%S %z")
     except ValueError:
-        return False
-    return datetime.now(UTC) - at < JUST
+        return None
+
+
+def _just_started(started: str) -> bool:
+    """Whether this run began a moment ago; a time that cannot be read is not that."""
+    at = _started_at(started)
+    return at is not None and datetime.now(UTC) - at < JUST
 
 
 def _units(
@@ -569,9 +577,10 @@ def _memory_now(
     events: Sequence[dict[str, Any]],
     ident: str = "",
     names: Collection[str] = (),
+    units: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """What a machine last ended for lack of memory; a cause only when it was the
-    application itself, and lately."""
+    application itself, lately, and the unit has not run again since."""
     since = datetime.now(UTC) - RECENT
     last = sorted(
         (e for e in events if isinstance(e.get("at"), int)),
@@ -586,7 +595,9 @@ def _memory_now(
             ),
             at=at,
         )
-        if at >= since and _ours(event, ident, names):
+        unit = (units or {}).get(str((event.get("of") or {}).get("name"))) or {}
+        began = _started_at(str(unit.get("started") or ""))
+        if at >= since and _ours(event, ident, names) and not (began and began > at):
             _short_of_memory(found, fact, True)
 
 
