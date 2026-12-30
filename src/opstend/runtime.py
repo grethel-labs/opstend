@@ -344,6 +344,9 @@ DATA_ACTIONS = (
     "workload.offsite_verify",
 )
 MAX_COPIES = 2
+# Those that wait for a storage outside: as many side by side as copies of a kind, and
+# beside them there is always room for one that stays here.
+OUTSIDE_COPIES = ("workload.offsite_push", "workload.offsite_verify", "storage.send_state")
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
 CONTAINER_DNS_EVERY = 3600.0  # the Proxmox rule for names is checked this often
@@ -2531,6 +2534,18 @@ class Runtime:
 
     def _touches(self, job: Job) -> frozenset[str]:
         """What a job works on. Two jobs that share anything never run at the same time."""
+        if job.steps and all(
+            step.action in OUTSIDE_COPIES and step.params.get("state_only") for step in job.steps
+        ):
+            # OpsTend's own copy: the application it names only says which node goes
+            # first. Nothing of it is read or changed.
+            found = set()
+            for step in job.steps:
+                location = step.params.get("location")
+                found.add(f"state:{location}")
+                if lane := locations.lane(self.store, step.action, step.params):
+                    found.add(lane)
+            return frozenset(found)
         found = {job.target}
         for step in job.steps:
             if step.action.startswith(("publication.", "entry.")):
@@ -2711,13 +2726,18 @@ class Runtime:
                 if job.id in self._active or touched & self._busy():
                     continue
             if all(step.action in DATA_ACTIONS for step in job.steps):
-                lane, limit = "copy", MAX_COPIES
+                outside = all(step.action in OUTSIDE_COPIES for step in job.steps)
+                lane, limit = "outside" if outside else "copy", MAX_COPIES
             elif job.by_policy:
                 lane, limit = "automatic", 1
             else:
                 lane, limit = "person", MAX_PERSONAL
-            if sum(item[0] == lane for item in self._active.values()) >= limit:
+            lanes = [item[0] for item in self._active.values()]
+            if lanes.count(lane) >= limit:
                 continue
+            if lane in ("copy", "outside"):
+                if lanes.count("copy") + lanes.count("outside") > MAX_COPIES:
+                    continue
             if why := secrets.holds(job):
                 if not secrets_wait.says_waiting(job):
                     await self.engine.retime(job.id, job.not_before, why)

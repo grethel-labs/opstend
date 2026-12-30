@@ -109,6 +109,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def storage_answers(request, monkeypatch):
+    """Before it copies, a node asks whether the location's server answers; the made-up
+    addresses of the tests do not. test_outside_unreachable.py asks for itself."""
+    if request.module.__name__.rsplit(".", 1)[-1] != "test_outside_unreachable":
+        from opstend.workloads import offsite
+
+        monkeypatch.setattr(offsite, "_must_answer", lambda target: None)
+
+
+@pytest.fixture(autouse=True)
 def no_proxmox_rules(monkeypatch):
     """The machine the tests run on may be a Proxmox host: its firewall stays out of it."""
     from opstend.workloads import container_dns
