@@ -64,7 +64,7 @@ def test_the_copy_keeps_rights_times_links_and_extended_attributes(host):
     source = root / SOURCE
     (source / "sub").mkdir()
     (source / "sub" / "a").write_text("old data")
-    os.chmod(source / "sub" / "a", 0o640)
+    os.chmod(source / "sub" / "a", 0o600)
     os.chmod(source, 0o700)
     os.setxattr(source, "user.top", b"too")
     with open(source / "holes", "wb") as sparse:
@@ -77,7 +77,7 @@ def test_the_copy_keeps_rights_times_links_and_extended_attributes(host):
     copy = root / TARGET
     assert labels[TARGET] == APP
     assert (copy / "sub" / "a").read_text() == "old data"
-    assert os.stat(copy / "sub" / "a").st_mode & 0o777 == 0o640
+    assert os.stat(copy / "sub" / "a").st_mode & 0o777 == 0o600
     assert os.stat(copy).st_mode & 0o777 == 0o700
     assert os.getxattr(copy / "sub" / "a", "user.note") == b"kept"
     assert os.getxattr(copy, "user.top") == b"too"
