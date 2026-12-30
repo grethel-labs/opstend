@@ -455,6 +455,12 @@ folgen der neuen Adresse. Eine Adresse, die du selbst eingetippt hast (in einer 
 Anwendung oder als Ziel einer Veröffentlichung), bleibt, wie du sie geschrieben hast.
 Die Anwendungen, die der Auftrag genannt hat, laufen mit seiner Freigabe. Eine, die schon gescheitert war oder erst nach der Freigabe dazukam, bekommt einen Auftrag, der auf dich wartet.
 
+**Ein Umzug, der abbrach, bevor seine neue virtuelle Maschine fertig war,** lässt die Anwendung an
+ihrem alten Ort laufen. Der neue Leader sucht auf dem Server die Maschine, die dieser Auftrag für
+diese Anwendung angelegt hat, und bietet dafür „Aufräumen“ an; gespeichert wurde dort nie etwas.
+Aufräumen kommt vor dem nächsten Umzug. Antwortet der Server nicht oder ist nicht sicher, welche
+Maschine es ist, nennt OpsTend die Stelle zum Nachsehen und löscht nichts.
+
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst
 erreichen (oder die selbst andere direkt erreicht); in eine libvirt-Maschine außerdem mit

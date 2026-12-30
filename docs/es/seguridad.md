@@ -437,6 +437,9 @@ o en credenciales de systemd. Nunca se guardan en el estado replicado, en tareas
 registros ni en el contexto de Zorec. Los tokens de unión son la excepción: el secreto de
 un solo uso se replica para que cualquier votante pueda comprobar la prueba; caduca a los
 30 minutos y se borra al usarlo.
+Un token que una tarea crea para su propia máquina virtual nueva deja de valer también cuando esa
+tarea termina; así, una máquina que nadie acaba no puede unirse más tarde. Los tokens creados por
+una persona no están ligados a ninguna tarea, y tampoco los de un líder con una versión anterior.
 
 ### Valores eliminados
 
