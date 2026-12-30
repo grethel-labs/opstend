@@ -112,7 +112,7 @@ class ContractLxcHost(LxcHost):
     def page(self, vmid: int, path: str) -> str:
         if path == "/secret":
             folder = self.ctx.secrets_dir
-            return "".join(p.read_text() for p in folder.rglob("*") if p.is_file())
+            return "".join(p.read_text() for p in folder.rglob("[!.]*") if p.is_file())
         return "start\n" * self.starts[self.disk(vmid)]
 
     def _pct(self, a: list[str]) -> lxc_guest.Out:
@@ -126,6 +126,9 @@ class ContractLxcHost(LxcHost):
             with self.ctx.log(vmid).open("a") as log:
                 line = next(x for x in self.conf(vmid).splitlines() if x.startswith("entrypoint: "))
                 words = lxc_words(line.partition(": ")[2])
+                if words[-1] == "--args":  # the starter reads them from its file
+                    (held,) = self.ctx.secrets_dir.rglob("env/.args")
+                    words = held.read_text().split("\0")[:-1]
                 second = words[words.index("-c") + 4]  # after the script: $0, $1, $2
                 log.write(f"{app.STARTED}\nargument: {second}\n")
         return out

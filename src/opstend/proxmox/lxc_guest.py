@@ -119,6 +119,7 @@ CHECK_VALUE = re.compile(r"^[^\x00\n\r]{0,4096}$")  # goes to no line: it is run
 # The configuration of a container holds one line for each value. What does not fit there
 # goes in as a file through the starter, which reads at most this and the newline after it.
 FILED_MAX = 65534
+COMMAND_MAX = 1 << 20  # half of what Linux takes for the arguments and the environment
 PATH = re.compile(r"^/[A-Za-z0-9_./@+=-]{0,254}$")
 DEVICE = re.compile(r"^/dev/[A-Za-z0-9_./-]{1,60}$")
 PROGRAM = re.compile(r"^[A-Za-z0-9_./@+-]{1,200}$")
@@ -556,17 +557,6 @@ class Unit(BaseModel):
     def _user(cls, v: str | None) -> str | None:
         if v is not None and not re.fullmatch(r"[0-9]{1,9}(:[0-9]{1,9})?", v):
             raise ValueError("a user is given as a number (uid or uid:gid)")
-        return v
-
-    @field_validator("command")
-    @classmethod
-    def _argv(cls, v: list[str] | None) -> list[str] | None:
-        for n, word in enumerate(v or []):
-            if not ENV_VALUE.fullmatch(word):
-                raise ValueError(
-                    f"part {n + 1} of the command is too long or holds a control character "
-                    "or a line break"
-                )
         return v
 
     @field_validator("check")
@@ -1471,7 +1461,7 @@ def _take_into_use_again(ctx: Ctx, req: Request) -> dict[str, Any] | None:
         vmid = int(entry["vmid"])
         if missing_secrets(ctx, vmid):
             write_secret_files(ctx, req.workload, unit, int(entry["base"]), int(entry["uid"]),
-                               int(entry["gid"]))  # fmt: skip
+                               int(entry["gid"]), entry.get("words", []))  # fmt: skip
         ctx.run(["pct", "set", str(vmid), "--onboot", "1" if req.restart_on_boot else "0",
                  "--tags", f"{TAG};wl-{req.workload}"])  # fmt: skip
         meta = {k: v for k, v in entry.items() if k not in ("replaced", "kept", "definition")}
@@ -1964,11 +1954,31 @@ def _starter_values(unit: Unit) -> dict[str, str]:
     return values | {k: v.get_secret_value() for k, v in unit.secret_env.items()}
 
 
-def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int, gid: int
-                       ) -> tuple[list[str], list[str]]:  # fmt: skip
-    """The unit's secrets and settings of several lines as files only root can reach on this
-    server. Returns the mount entries and the file targets that need to be there in the
-    guest."""
+def on_a_line(word: str) -> bool:
+    """Whether LXC reads this word of a command as it was written. It takes the line apart
+    itself: a quoted word ends at the next quote of its kind, and nothing escapes one."""
+    return "'" not in word and ENV_VALUE.fullmatch(word) is not None
+
+
+def filed_words(program: list[str]) -> list[str]:
+    """The command, where it goes in as a file: one of its words does not stand on the line
+    of the configuration as it is (`on_a_line`)."""
+    if any("\x00" in word for word in program):
+        raise Refused("the command holds a zero byte; no program can be given one")
+    sizes = [len(word.encode()) for word in program]
+    if max(sizes, default=0) > FILED_MAX or sum(sizes) > COMMAND_MAX:
+        raise Refused(
+            f"the command is too long: {FILED_MAX} bytes are possible for one part, "
+            f"{COMMAND_MAX} for all of them"
+        )
+    return [] if all(on_a_line(word) for word in program) else program
+
+
+def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int, gid: int,
+                       words: list[str]) -> tuple[list[str], list[str]]:  # fmt: skip
+    """The unit's secrets, its settings of several lines and the `words` of its command that
+    do not fit on a line (`filed_words`), as files only root can reach on this server.
+    Returns the mount entries and the file targets that need to be there in the guest."""
     root = secret_dir(ctx, workload, unit.name)
     if root.exists():
         shutil.rmtree(root)
@@ -1979,7 +1989,8 @@ def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int,
         folder.chmod(0o711)
     entries: list[str] = []
     targets: list[str] = []
-    if values := _starter_values(unit):
+    values = _starter_values(unit)
+    if values or words:
         env = root / "env"
         env.mkdir()
         env.chmod(0o755)
@@ -1987,6 +1998,9 @@ def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int,
         for name, value in values.items():
             _write(env / name, value, 0o400)
             ctx.chown(str(env / name), base + uid, base + gid)
+        if words:  # no variable has such a name, and the starter passes over it
+            _write(env / ".args", "".join(f"{word}\0" for word in words), 0o400)
+            ctx.chown(str(env / ".args"), base + uid, base + gid)
         entries.append(f"{env} {ENV_TARGET.lstrip('/')} none bind,ro,create=dir 0 0")
         targets.append(ENV_TARGET)
     for n, f in enumerate(unit.files):
@@ -2021,8 +2035,9 @@ def shipped_starter(ctx: Ctx) -> Path | None:
 
 def ensure_starter(ctx: Ctx) -> Path:
     """The small static program that turns files into environment variables for software
-    that only reads a secret from its environment: the one the release ships (its checksum
-    checked, and checked again on the copy that guests use), else one compiled here."""
+    that only reads a secret from its environment, and that starts a command which does not
+    stand on a line: the one the release ships (its checksum checked, and checked again on
+    the copy that guests use), else one compiled here."""
     binary = ctx.state / "bin" / "opstend-envfile"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.parent.chmod(0o755)
@@ -2050,12 +2065,15 @@ def ensure_starter(ctx: Ctx) -> Path:
             )  # fmt: skip
             if built.code != 0:
                 raise Refused(
-                    "a secret that the software reads from its environment needs a small "
-                    "starter program: this release has none for this machine and the server "
-                    "cannot build it (install gcc and libc6-dev)"
+                    "a secret that the software reads from its environment, or a command "
+                    "with quotes or several lines, needs a small starter program: this "
+                    "release has none for this machine and the server cannot build it "
+                    "(install gcc and libc6-dev)"
                 )
-            shutil.copy(Path(work) / "starter", binary)
-        binary.chmod(0o755)
+            part = binary.with_name(binary.name + ".new")
+            shutil.copy(Path(work) / "starter", part)
+        part.chmod(0o755)
+        os.replace(part, binary)
     stamp.write_text(wanted + "\n")
     return binary
 
@@ -2163,6 +2181,11 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         next(iter(raw_values(text, "lxc.init.uid")), None),
         next(iter(raw_values(text, "lxc.init.gid")), None),
     )
+    program = [*image["entrypoint"], *(unit.command or image["cmd"])]
+    if (_starter_values(unit) or unit.command) and not program:
+        raise Failed(f"{unit.name}: the image names no program to start")
+    words = filed_words(program)
+    starts_with_starter = bool(_starter_values(unit) or words)
     # Mount the root (and the volumes) here, make them the guest's own.
     ctx.run(["pct", "mount", str(vmid)])
     rootfs = ctx.lxc_dir / str(vmid) / "rootfs"
@@ -2185,12 +2208,12 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             entries.append(f"tmpfs {SCRATCH} tmpfs rw,nosuid,nodev,size=64m,create=dir 0 0")
         if unit.read_only:  # before what is mounted inside them
             entries += scratch_entries(ctx, rootfs, base, [v.path for v in unit.volumes])
-        secret_entries, targets = write_secret_files(ctx, workload, unit, base, uid, gid)
+        secret_entries, targets = write_secret_files(ctx, workload, unit, base, uid, gid, words)
         entries += secret_entries
         for target in targets:
             kind: Literal["dir", "file"] = "dir" if target == ENV_TARGET else "file"
             ensure_target(ctx, rootfs, target, kind, base, uid, gid)
-        if _starter_values(unit):
+        if starts_with_starter:
             binary = ensure_starter(ctx)
             ensure_target(ctx, rootfs, STARTER_TARGET, "file", base)
             entries.append(f"{binary} {STARTER_TARGET.lstrip('/')} none bind,ro,create=file 0 0")
@@ -2231,9 +2254,6 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     caps = [*BASE_CAPS, *(c for c in unit.capabilities if c not in BASE_CAPS)]
     hook = ensure_hook(ctx)
     ensure_logrotate(ctx)
-    program = [*image["entrypoint"], *(unit.command or image["cmd"])]
-    if (_starter_values(unit) or unit.command) and not program:
-        raise Failed(f"{unit.name}: the image names no program to start")
     raw: dict[str, list[str]] = {
         "lxc.cap.keep": [" ".join(caps)],
         "lxc.idmap": [f"u 0 {base} {ID_RANGE}", f"g 0 {base} {ID_RANGE}"],
@@ -2249,7 +2269,9 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         raw["lxc.init.uid"] = [str(uid)]
         raw["lxc.init.gid"] = [str(gid)]
     text = read_conf(conf_path)
-    if _starter_values(unit):
+    if words:
+        text = _with_entrypoint(text, [STARTER_TARGET, ENV_TARGET, "--args"])
+    elif starts_with_starter:
         text = _with_entrypoint(text, [STARTER_TARGET, ENV_TARGET, "--", *program])
     elif unit.command:
         text = _with_entrypoint(text, program)
@@ -2280,6 +2302,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         **({"trial": plan.trial} if plan.trial else {}),
         "files": len(unit.files),
         "secret_env": sorted(unit.secret_env),
+        **({"words": words} if words else {}),
         "made": datetime.fromtimestamp(ctx.now(), UTC).isoformat(timespec="seconds"),
     }
     _write(meta_path(ctx, vmid), json.dumps(meta, indent=1), 0o600)
@@ -2986,7 +3009,8 @@ def rewrite_secrets(ctx: Ctx, req: Request) -> dict[str, Any]:
             if not entry or not missing_secrets(ctx, int(entry["vmid"])):
                 continue
             write_secret_files(ctx, str(entry["workload"]), unit, int(entry["base"]),
-                               int(entry["uid"]), int(entry["gid"]))  # fmt: skip
+                               int(entry["uid"]), int(entry["gid"]),
+                               entry.get("words", []))  # fmt: skip
             written.append(unit.name)
     return {"written": written}
 

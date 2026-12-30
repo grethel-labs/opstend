@@ -59,3 +59,12 @@ def test_the_application_is_said_to_need_the_starter_for_such_a_setting():
     reasons = proxmox_lxc.unavailable_reasons(w, HOST, store_with(probe))
     assert any("several lines" in str(r) for r in reasons)
     assert not any("A secret of this application" in str(r) for r in reasons)
+
+
+def test_the_application_is_said_to_need_the_starter_for_such_a_command():
+    w = workload()
+    w.secrets = {}
+    w.services[0].command = ["app", "it's"]
+    assert proxmox_lxc.needs_starter(w)
+    reasons = proxmox_lxc.unavailable_reasons(w, HOST, store_with(GOOD | {"starter": False}))
+    assert any("A command of this application" in str(r) for r in reasons)
