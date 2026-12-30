@@ -125,6 +125,7 @@ async def make(
             replaces=replaces,
             log=log,
             mark=mark,
+            moving=not static,
         )
     else:
         name = str((rt.store.get("node", server) or {}).get("name") or server)

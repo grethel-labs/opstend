@@ -2616,6 +2616,21 @@ def routes(
                 }
             )
             publish, notes = await entry_service.steps_for(rt.entry_ctx(), prod, s.user)
+            # Its machine has taken the address over from the sandbox, fixed or not.
+            theirs = str((w.guest or {}).get("address") or "")
+            own = traits_of(w.runtime).own_machine and not traits_of(w.runtime).behind_server
+            address_stays = (
+                [
+                    tr(
+                        "The application gets a virtual machine of its own and with it another "
+                        "address than the sandbox ({address}), by DHCP. Reserve it in your "
+                        "router.",
+                        address=theirs,
+                    )
+                ]
+                if own and theirs and not prod.address and not prod.guest
+                else []
+            )
             return await job(
                 tr("Take {name} into operation", name=prod.name),
                 f"workload/{prod.id}",
@@ -2636,6 +2651,7 @@ def routes(
                     [
                         tr("All checks passed in the sandbox."),
                         *(line["text"] for line in isolation_summary(prod)),
+                        *address_stays,
                         *notes,
                     ]
                 ),

@@ -21,11 +21,11 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
 from opstend.adapters.linux import ALWAYS_STARTED, parse_always_started
 from opstend.cluster import lent_votes
-from opstend.core.jobs import Kept
+from opstend.core.jobs import Kept, Untouched
 from opstend.core.models import GuestState
-from opstend.i18n import tr, trn
+from opstend.i18n import joined, tr, trn
 from opstend.selfmanage import security_timing
-from opstend.updates import host_security, zfs_boot
+from opstend.updates import host_mode, host_security, zfs_boot
 from opstend.updates import host_way_back as wb
 
 if TYPE_CHECKING:
@@ -337,13 +337,20 @@ class HostUpdates:
         host_id, node = p["host"], p.get("node") or ""
         running = wb.apps_on(self.store, host_id)
         if running:
-            raise RuntimeError(
-                tr(
-                    "Applications run on this machine that this update did not stop "
-                    "({names}). Nothing was changed; prepare the update again.",
-                    names=", ".join(self._app_name(w) for w in running),
-                )
+            names = ", ".join(self._app_name(w) for w in running)
+            came = tr(
+                "Applications run on this machine by now that were not there when this update "
+                "was prepared ({names}). Nothing was changed.",
+                names=names,
             )
+            host = self.store.get("host", host_id)
+            by_hand = host is None or host_mode.effective(self.store, host) == host_mode.Mode.MANUAL
+            then = (
+                tr("Prepare the update again.")
+                if by_hand
+                else tr("OpsTend prepares the update again by itself.")
+            )
+            raise Untouched(joined([came, then], " "))
         if not node:
             return
         if self._votes(node):

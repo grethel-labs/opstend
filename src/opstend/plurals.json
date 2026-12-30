@@ -98,10 +98,6 @@
   "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are. The virtual machine gets its address by DHCP: reserve it in your router, otherwise {name} can no longer be reached after the address changes.",
   "days"
  ],
- "Moved. It was stopped {stop} s; the old copy is kept for {days} days.": [
-  "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
-  "days"
- ],
  "No draft passed within {count} attempts. The last results show what is missing.": [
   "No draft passed within {count} attempt. The last results show what is missing."
  ],
@@ -225,6 +221,10 @@
  ],
  "The notes of {count} releases of {service} in between were not read.": [
   "The notes of {count} release of {service} in between were not read."
+ ],
+ "The old copy is kept for {days} days.": [
+  "The old copy is kept for {days} day.",
+  "days"
  ],
  "The old copy stays stopped for {days} days, and one click brings the application back. Data written meanwhile in the new place comes back with it.": [
   "The old copy stays stopped for {days} day, and one click brings the application back. Data written meanwhile in the new place comes back with it.",

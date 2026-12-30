@@ -391,7 +391,7 @@ def test_the_offer_reads_in_the_language_of_who_looks(monkeypatch):
     store.put(comeback.RUNTIME, "notes", asking)
     [offer] = runtime_resume.wanted(SimpleNamespace(store=store, write=world.write))
     said = i18n.render(offer["reason"].meta(), "de")
-    assert "Laufzeit wurde abgebrochen" in said and "cut off" not in said
+    assert "Umzug wurde unterbrochen" in said and "cut off" not in said
 
 
 def test_the_offer_stays_good_while_the_application_says_new_things(monkeypatch):

@@ -21,12 +21,16 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.core import inflight
+from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
+from opstend.workloads.backends import Can, backend_for
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.backups import images
+from opstend.workloads.models import Workload
 from opstend.workloads.plan import OPSTEND
 
 log = logging.getLogger("opstend.comeback")
@@ -166,15 +170,85 @@ def half_said() -> str:
 
 
 def held(store: Store, workload_id: str) -> str:
-    """Why nothing of it is started by hand ("" when it may be): a change of its runtime
-    was cut off, and either copy may be the wrong one to start."""
-    if not store.get(RUNTIME, workload_id):
+    """Why nothing of it is started by hand ("" when it may be): it is being moved, or a
+    move was cut off, and either copy may be the wrong one to start."""
+    if not (found := store.get(RUNTIME, workload_id)):
         return ""
+    if found.get("asks"):
+        return check_both()
+    job = store.get("job", str(found.get("job") or "")) or {}
+    if job.get("state") in ("running", "verifying"):
+        return _moving(Mark.model_validate(found))
     return tr(
-        "A change of its runtime was cut off. The data it had before is untouched. It is "
-        "not started, and its runtime is not changed again: a second copy of it may exist. "
-        "Check both places."
+        "A move was cut off. The data it had before is untouched. OpsTend puts the "
+        "application right by itself as soon as its computers answer; you need not do "
+        "anything."
     )
+
+
+def _moving(mark: Mark) -> str:
+    """What is said while the move is under way, as it should be."""
+    if mark.back or not mark.was_running:
+        return tr("The application is being moved right now. The job shows how far it is.")
+    before = Workload.model_validate(mark.before)
+    if backend_for(before).why_not(Can.READ_WHILE_RUNNING, before.name):
+        return tr(
+            "The application is being moved right now. It stands still until its data is "
+            "copied. The job shows how far it is."
+        )
+    return tr(
+        "The application is being moved right now. It goes on running and stands still only "
+        "briefly at the end. The job shows how far it is."
+    )
+
+
+def check_both() -> str:
+    """Said where OpsTend cannot settle it by itself."""
+    return tr(
+        "A move was cut off. The data it had before is untouched. It is not started, and "
+        "not moved again: a second copy of it may exist. Check both places."
+    )
+
+
+# So long the job of a cut-off move says that OpsTend is still looking.
+LOOKS = timedelta(minutes=15)
+
+
+def _stopped() -> str:
+    return tr("The node that ran this job stopped before it finished.")
+
+
+async def job_says(ops: Any, mark: Mark, *result: str) -> None:
+    """What became of a move, on the job whose leader ended; without `result`: that it is
+    looked at. Only over what was said of that end, never over the outcome of a job that
+    ended in another way. The log gets an entry of its own, with its time."""
+    found = ops.store.get("job", mark.job) if mark.job else None
+    if found is None:
+        return
+    job = Job.model_validate(found)
+    if job.state != JobState.FAILED or job.ended_by or not _about_the_end(job):
+        return
+    if result:
+        said = joined([_stopped(), *result], " ")
+    elif datetime.now(UTC) - job.updated_at < LOOKS:
+        looks = tr("OpsTend is looking what became of it and writes it here.")
+        said = joined([_stopped(), looks], " ")
+    else:
+        said = tr("The node that ran this job stopped before it finished. Check the target.")
+    if job.message == said:
+        return
+    job.message = said  # `updated_at` stays: it is when the job ended
+    job.remember_texts("message")
+    data = job.model_dump(mode="json")
+    await ops.write({"op": "put", "kind": "job", "id": job.id, "data": data})
+    if result and (audit := getattr(ops, "audit", None)) is not None:
+        audit("opstend", "job.settled", job.target, "ok", job.id)
+
+
+def _about_the_end(job: Job) -> bool:
+    meta = job.i18n.get("message")
+    shown = i18n.render(meta, i18n.DEFAULT) if meta else job.message
+    return shown.startswith("The node that ran this job stopped before it finished.")
 
 
 def refused(store: Store, action: str, params: dict[str, Any]) -> str:

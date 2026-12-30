@@ -154,10 +154,9 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
         notes.append(said)
     await _start(ops, before, running=mark.was_running)
     state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
-    why = tr(
-        "A change of its runtime was cut off. The application is in its old place again, "
-        "with the data it had there."
-    )
+    cut = tr("A move was cut off.")
+    there = tr("The application is in its old place again, with the data it had there.")
+    why = joined([cut, there], " ")
     before.state = state
     before.message = joined([why, *notes], " ")
     before.i18n.pop("message", None)
@@ -180,6 +179,13 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
             record = _relocation(mark, relocate.State.LEFT, left)
     if record is not None:  # the leftover has its "Clean up"
         await _keep(ops, record)
+        again = tr("First remove what is left with “Clean up”; then you can start the move again.")
+        await comeback.job_says(ops, mark, there, again)
+    elif notes:  # it says where to look first
+        await comeback.job_says(ops, mark, there, *notes)
+    else:
+        again = tr("You can start the move again.")
+        await comeback.job_says(ops, mark, there, again)
 
 
 async def _begun(
@@ -247,6 +253,7 @@ async def stay(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     new.i18n.pop("message", None)
     new.remember_texts("message")
     await ops._put(new)
+    await comeback.job_says(ops, mark, new.message)
 
 
 async def _back_done(ops: Any, mark: comeback.Mark) -> None:
@@ -258,6 +265,8 @@ async def _back_done(ops: Any, mark: comeback.Mark) -> None:
         record.guest = dict(mark.before.get("guest") or record.guest)
         record.message = tr("What is left of the new place is removed with “Clean up”.")
         await _keep(ops, record)
+    there = tr("The application is in its old place again.")
+    await comeback.job_says(ops, mark, there)
 
 
 def _relocation(mark: comeback.Mark, state: str, message: str = "") -> relocate.Relocation:
@@ -282,6 +291,8 @@ def _relocation(mark: comeback.Mark, state: str, message: str = "") -> relocate.
 
 async def _record(ops: Any, mark: comeback.Mark) -> None:
     """Switched, but the note of the old copy is missing: without it nothing knows of it."""
+    there = tr("The move was finished: the application is in its new place.")
+    await comeback.job_says(ops, mark, there)
     found = ops.store.get(relocate.KIND, mark.id)
     if found and found.get("started_at", "") >= mark.since:
         return
@@ -333,6 +344,8 @@ async def finish(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     await ops._put(after)
     state = relocate.State.HELD if mark.hold_days > 0 else relocate.State.DONE
     await _keep(ops, _relocation(mark, state))
+    there = tr("The move was finished: the application is in its new place.")
+    await comeback.job_says(ops, mark, there)
 
 
 # -- the click --------------------------------------------------------------------------
@@ -365,7 +378,7 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
         )
     told = [
         tr(
-            "A change of its runtime was cut off. The place it was not meant to stay in is "
+            "A move was cut off. The place it was not meant to stay in is "
             "stopped first; a virtual machine that does not answer is switched off."
         )
     ]
@@ -455,7 +468,7 @@ class Resume:
         found = self.rt.store.get(comeback.RUNTIME, str(params.get("workload", "")))
         mark = comeback.Mark.model_validate(found) if found is not None else None
         if mark is None or params.get("keep") not in _places(mark):
-            raise JobError(tr("No change of its runtime is waiting to be settled."))
+            raise JobError(tr("No cut-off move is waiting to be settled."))
         return mark
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:

@@ -1,0 +1,158 @@
+{
+ "A move was cut off, so it is not started on another host: a second copy of it may exist. Bring its host back.": {
+  "de": "Ein Umzug wurde unterbrochen, deshalb wird sie nicht auf einem anderen Rechner gestartet: Es kann eine zweite Kopie von ihr geben. Bringe ihren Rechner zurück.",
+  "es": "Se interrumpió un traslado, por eso no se inicia en otro host: puede haber una segunda copia. Recupera su host.",
+  "fr": "Un déplacement a été interrompu, elle n'est donc pas démarrée sur un autre hôte : une deuxième copie peut exister. Remettez son hôte en service.",
+  "it": "Uno spostamento è stato interrotto, perciò non viene avviata su un altro host: potrebbe esistere una seconda copia. Riporta in funzione il suo host."
+ },
+ "A move was cut off.": {
+  "de": "Ein Umzug wurde unterbrochen.",
+  "es": "Se interrumpió un traslado.",
+  "fr": "Un déplacement a été interrompu.",
+  "it": "Uno spostamento è stato interrotto."
+ },
+ "A move was cut off. It still runs as before, with its data. It is not moved again: a copy of it may exist at the other place. Check it there.": {
+  "de": "Ein Umzug wurde unterbrochen. Die Anwendung läuft weiter wie vorher, mit ihren Daten. Sie wird nicht erneut umgezogen: Am anderen Ort kann es eine Kopie von ihr geben. Prüfe das dort.",
+  "es": "Se interrumpió un traslado. La aplicación sigue funcionando como antes, con sus datos. No se traslada de nuevo: puede haber una copia en el otro lugar. Compruébalo allí.",
+  "fr": "Un déplacement a été interrompu. L'application fonctionne toujours comme avant, avec ses données. Elle n'est pas déplacée à nouveau : une copie peut exister à l'autre emplacement. Vérifiez-le là-bas.",
+  "it": "Uno spostamento è stato interrotto. L'applicazione continua a funzionare come prima, con i suoi dati. Non viene spostata di nuovo: nell'altro posto potrebbe esisterne una copia. Controlla lì."
+ },
+ "A move was cut off. The data it had before is untouched. It is not started, and not moved again: a second copy of it may exist. Check both places.": {
+  "de": "Ein Umzug wurde unterbrochen. Die bisherigen Daten sind unversehrt. Die Anwendung wird nicht gestartet und nicht erneut umgezogen: Es kann eine zweite Kopie von ihr geben. Prüfe beide Orte.",
+  "es": "Se interrumpió un traslado. Los datos de antes están intactos. La aplicación no se inicia ni se traslada de nuevo: puede existir una segunda copia. Comprueba ambos lugares.",
+  "fr": "Un déplacement a été interrompu. Les données d'avant sont intactes. L'application n'est ni démarrée ni déplacée à nouveau : une seconde copie peut exister. Vérifiez les deux emplacements.",
+  "it": "Uno spostamento è stato interrotto. I dati di prima sono intatti. L'applicazione non viene avviata né spostata di nuovo: potrebbe esisterne una seconda copia. Controlla entrambi i posti."
+ },
+ "A move was cut off. The data it had before is untouched. OpsTend puts the application right by itself as soon as its computers answer; you need not do anything.": {
+  "de": "Ein Umzug wurde unterbrochen. Die bisherigen Daten sind unversehrt. OpsTend bringt die Anwendung selbst in Ordnung, sobald ihre Rechner antworten; du musst nichts tun.",
+  "es": "Se interrumpió un traslado. Los datos de antes están intactos. OpsTend arregla la aplicación por sí solo en cuanto respondan sus equipos; no tienes que hacer nada.",
+  "fr": "Un déplacement a été interrompu. Les données d'avant sont intactes. OpsTend remet lui-même l'application en ordre dès que ses ordinateurs répondent ; vous n'avez rien à faire.",
+  "it": "Uno spostamento è stato interrotto. I dati di prima sono intatti. OpsTend sistema da solo l'applicazione appena i suoi computer rispondono; non devi fare nulla."
+ },
+ "A move was cut off. The place it was not meant to stay in is stopped first; a virtual machine that does not answer is switched off.": {
+  "de": "Ein Umzug wurde unterbrochen. Zuerst wird der Ort angehalten, an dem sie nicht bleiben soll; eine virtuelle Maschine, die nicht antwortet, wird ausgeschaltet.",
+  "es": "Se interrumpió un traslado. Primero se detiene el lugar en el que no debe quedarse; una máquina virtual que no responde se apaga.",
+  "fr": "Un déplacement a été interrompu. L'emplacement où elle ne doit pas rester est d'abord arrêté ; une machine virtuelle qui ne répond pas est éteinte.",
+  "it": "Uno spostamento è stato interrotto. Prima viene fermato il posto in cui non deve restare; una macchina virtuale che non risponde viene spenta."
+ },
+ "Applications run on this machine by now that were not there when this update was prepared ({names}). Nothing was changed.": {
+  "de": "Auf diesem Rechner laufen inzwischen Anwendungen, die bei der Vorbereitung dieses Updates noch nicht da waren ({names}). Nichts wurde verändert.",
+  "es": "En esta máquina se ejecutan ahora aplicaciones que no estaban cuando se preparó esta actualización ({names}). No se cambió nada.",
+  "fr": "Des applications tournent maintenant sur cette machine alors qu'elles n'y étaient pas quand cette mise à jour a été préparée ({names}). Rien n'a été modifié.",
+  "it": "Su questa macchina ora girano applicazioni che non c'erano quando questo aggiornamento è stato preparato ({names}). Non è stato cambiato nulla."
+ },
+ "First remove what is left with “Clean up”; then you can start the move again.": {
+  "de": "Entferne zuerst mit „Aufräumen“, was übrig ist; dann kannst du den Umzug neu starten.",
+  "es": "Quita primero con «Limpiar» lo que queda; después puedes volver a iniciar el traslado.",
+  "fr": "Supprimez d'abord ce qui reste avec « Nettoyer » ; vous pourrez ensuite relancer le déplacement.",
+  "it": "Prima rimuovi con «Ripulisci» ciò che è rimasto; poi puoi riavviare lo spostamento."
+ },
+ "No cut-off move is waiting to be settled.": {
+  "de": "Es wartet kein unterbrochener Umzug darauf, geklärt zu werden.",
+  "es": "No hay ningún traslado interrumpido pendiente de resolver.",
+  "fr": "Aucun déplacement interrompu n'attend d'être réglé.",
+  "it": "Nessuno spostamento interrotto è in attesa di essere risolto."
+ },
+ "OpsTend is looking what became of it and writes it here.": {
+  "de": "OpsTend sieht gerade selbst nach, was daraus geworden ist, und schreibt es hierher.",
+  "es": "OpsTend está comprobando por sí solo en qué quedó y lo escribe aquí.",
+  "fr": "OpsTend vérifie lui-même ce qu'il en est advenu et l'écrit ici.",
+  "it": "OpsTend sta verificando da solo che cosa ne è stato e lo scrive qui."
+ },
+ "OpsTend prepares the update again by itself.": {
+  "de": "OpsTend bereitet das Update von selbst neu vor.",
+  "es": "OpsTend vuelve a preparar la actualización por sí solo.",
+  "fr": "OpsTend prépare de nouveau la mise à jour de lui-même.",
+  "it": "OpsTend prepara di nuovo l'aggiornamento da solo."
+ },
+ "Prepare the update again.": {
+  "de": "Bereite das Update neu vor.",
+  "es": "Prepara la actualización de nuevo.",
+  "fr": "Préparez de nouveau la mise à jour.",
+  "it": "Prepara di nuovo l'aggiornamento."
+ },
+ "The VM has no address yet. Common reasons: nobody hands out addresses in this network (DHCP), or the VM cannot reach the package sources. You can cancel; the application stays in its old place.": {
+  "de": "Die VM hat noch keine Adresse. Häufige Gründe: In diesem Netz verteilt niemand Adressen (DHCP), oder die VM erreicht die Paketquellen nicht. Du kannst abbrechen; die Anwendung bleibt an ihrem alten Ort.",
+  "es": "La VM todavía no tiene dirección. Motivos habituales: nadie reparte direcciones en esta red (DHCP) o la VM no llega a los repositorios de paquetes. Puedes cancelar; la aplicación se queda en su lugar anterior.",
+  "fr": "La VM n'a pas encore d'adresse. Raisons fréquentes : personne ne distribue d'adresses dans ce réseau (DHCP), ou la VM n'atteint pas les dépôts de paquets. Vous pouvez annuler ; l'application reste à son ancien emplacement.",
+  "it": "La VM non ha ancora un indirizzo. Motivi frequenti: nessuno assegna indirizzi in questa rete (DHCP), oppure la VM non raggiunge le fonti dei pacchetti. Puoi annullare; l'applicazione resta nel vecchio posto."
+ },
+ "The application gets a virtual machine of its own and with it another address than the sandbox ({address}), by DHCP. Reserve it in your router.": {
+  "de": "Die Anwendung bekommt eine eigene virtuelle Maschine und damit eine andere Adresse als die Sandbox ({address}), per DHCP. Reserviere sie in deinem Router.",
+  "es": "La aplicación recibe su propia máquina virtual y con ella otra dirección que la sandbox ({address}), por DHCP. Resérvala en tu router.",
+  "fr": "L'application reçoit sa propre machine virtuelle et donc une autre adresse que le bac à sable ({address}), par DHCP. Réservez-la dans votre routeur.",
+  "it": "L'applicazione riceve una propria macchina virtuale e quindi un indirizzo diverso da quello della sandbox ({address}), via DHCP. Riservalo nel tuo router."
+ },
+ "The application is being moved right now. It goes on running and stands still only briefly at the end. The job shows how far it is.": {
+  "de": "Die Anwendung wird gerade umgezogen. Sie läuft dabei weiter und steht nur am Ende kurz still. Den Stand zeigt der Auftrag.",
+  "es": "La aplicación se está trasladando ahora. Sigue funcionando y solo se detiene un momento al final. La tarea muestra cómo va.",
+  "fr": "L'application est en cours de déplacement. Elle continue de fonctionner et ne s'arrête que brièvement à la fin. La tâche montre où elle en est.",
+  "it": "L'applicazione viene spostata in questo momento. Continua a funzionare e si ferma solo brevemente alla fine. L'operazione mostra a che punto è."
+ },
+ "The application is being moved right now. It stands still until its data is copied. The job shows how far it is.": {
+  "de": "Die Anwendung wird gerade umgezogen. Sie steht dabei still, bis ihre Daten kopiert sind. Den Stand zeigt der Auftrag.",
+  "es": "La aplicación se está trasladando ahora. Está detenida hasta que se copien sus datos. La tarea muestra cómo va.",
+  "fr": "L'application est en cours de déplacement. Elle est arrêtée jusqu'à ce que ses données soient copiées. La tâche montre où elle en est.",
+  "it": "L'applicazione viene spostata in questo momento. Resta ferma finché i suoi dati non sono copiati. L'operazione mostra a che punto è."
+ },
+ "The application is being moved right now. The job shows how far it is.": {
+  "de": "Die Anwendung wird gerade umgezogen. Den Stand zeigt der Auftrag.",
+  "es": "La aplicación se está trasladando ahora. La tarea muestra cómo va.",
+  "fr": "L'application est en cours de déplacement. La tâche montre où elle en est.",
+  "it": "L'applicazione viene spostata in questo momento. L'operazione mostra a che punto è."
+ },
+ "The application is in its old place again, with the data it had there.": {
+  "de": "Die Anwendung ist wieder an ihrem alten Ort, mit den Daten, die sie dort hatte.",
+  "es": "La aplicación está de nuevo en su lugar anterior, con los datos que tenía allí.",
+  "fr": "L'application est de nouveau à son ancien emplacement, avec les données qu'elle y avait.",
+  "it": "L'applicazione è di nuovo nel vecchio posto, con i dati che aveva lì."
+ },
+ "The application is in its old place again.": {
+  "de": "Die Anwendung ist wieder an ihrem alten Ort.",
+  "es": "La aplicación está de nuevo en su lugar anterior.",
+  "fr": "L'application est de nouveau à son ancien emplacement.",
+  "it": "L'applicazione è di nuovo nel vecchio posto."
+ },
+ "The application was down for about {stop} s.": {
+  "de": "Die Anwendung war etwa {stop} s nicht erreichbar.",
+  "es": "La aplicación no estuvo disponible durante unos {stop} s.",
+  "fr": "L'application a été indisponible environ {stop} s.",
+  "it": "L'applicazione non è stata raggiungibile per circa {stop} s."
+ },
+ "The move was finished: the application is in its new place.": {
+  "de": "Der Umzug wurde fertig: Die Anwendung ist an ihrem neuen Ort.",
+  "es": "El traslado terminó: la aplicación está en su lugar nuevo.",
+  "fr": "Le déplacement a été terminé : l'application est à son nouvel emplacement.",
+  "it": "Lo spostamento è stato completato: l'applicazione è nel nuovo posto."
+ },
+ "The new VM reported no address and is removed again. The application stays in its old place. Common reasons: nobody hands out addresses in this network (DHCP), or the VM cannot reach the package sources. Check that, then start the move again.": {
+  "de": "Die neue VM hat keine Adresse gemeldet und wird wieder entfernt. Die Anwendung bleibt an ihrem alten Ort. Häufige Gründe: In diesem Netz verteilt niemand Adressen (DHCP), oder die VM erreicht die Paketquellen nicht. Prüfe das und starte den Umzug dann neu.",
+  "es": "La VM nueva no comunicó ninguna dirección y se vuelve a quitar. La aplicación se queda en su lugar anterior. Motivos habituales: nadie reparte direcciones en esta red (DHCP) o la VM no llega a los repositorios de paquetes. Compruébalo y vuelve a iniciar el traslado.",
+  "fr": "La nouvelle VM n'a signalé aucune adresse et est de nouveau supprimée. L'application reste à son ancien emplacement. Raisons fréquentes : personne ne distribue d'adresses dans ce réseau (DHCP), ou la VM n'atteint pas les dépôts de paquets. Vérifiez cela, puis relancez le déplacement.",
+  "it": "La nuova VM non ha comunicato alcun indirizzo e viene rimossa di nuovo. L'applicazione resta nel vecchio posto. Motivi frequenti: nessuno assegna indirizzi in questa rete (DHCP), oppure la VM non raggiunge le fonti dei pacchetti. Controlla, poi riavvia lo spostamento."
+ },
+ "The node that ran this job stopped before it finished.": {
+  "de": "Der Knoten, der diesen Auftrag ausgeführt hat, wurde vorher beendet.",
+  "es": "El nodo que ejecutaba esta tarea se detuvo antes de terminar.",
+  "fr": "Le nœud qui exécutait cette tâche s'est arrêté avant la fin.",
+  "it": "Il nodo che eseguiva questa operazione si è fermato prima della fine."
+ },
+ "The old copy is kept for {days} day.": {
+  "de": "Die alte Kopie bleibt {days} Tag erhalten.",
+  "es": "La copia antigua se conserva {days} día.",
+  "fr": "L'ancienne copie est conservée {days} jour.",
+  "it": "La vecchia copia viene conservata per {days} giorno."
+ },
+ "The old copy is kept for {days} days.": {
+  "de": "Die alte Kopie bleibt {days} Tage erhalten.",
+  "es": "La copia antigua se conserva {days} días.",
+  "fr": "L'ancienne copie est conservée {days} jours.",
+  "it": "La vecchia copia viene conservata per {days} giorni."
+ },
+ "You can start the move again.": {
+  "de": "Du kannst den Umzug neu starten.",
+  "es": "Puedes volver a iniciar el traslado.",
+  "fr": "Vous pouvez relancer le déplacement.",
+  "it": "Puoi riavviare lo spostamento."
+ }
+}
