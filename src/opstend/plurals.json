@@ -311,6 +311,9 @@
  "{count} checks failed": [
   "{count} check failed"
  ],
+ "{count} copies of its data kept from before a restore go too.": [
+  "{count} copy of its data kept from before a restore goes too."
+ ],
  "{count} entries of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind}).": [
   "{count} entry of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind})."
  ],
