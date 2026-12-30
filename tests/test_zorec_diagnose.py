@@ -802,3 +802,60 @@ def test_a_model_that_does_not_answer_leaves_the_diagnosis(client, monkeypatch):
     with_model(client, monkeypatch, ProviderError("gone"))
     said = asked(client, "Why is Uptime Kuma broken and how do I prevent that?")
     assert said["source"] == "rules" and "Next step:" in said["text"]
+
+
+def apps(client, *names):
+    doc = client.rt.store.get("workload", "kuma")
+    for n, name in enumerate(names):
+        client.rt.store.put("workload", f"a{n}", {**doc, "id": f"a{n}", "name": name})
+
+
+def meant(client, question):
+    why = client.rt.zorec()._why(question.lower())
+    return [t.name for t in why.targets] if why else []
+
+
+@pytest.mark.parametrize(
+    "question, names",
+    [
+        ("Why is Go broken?", ["Go"]),
+        ("Why is Home Assistant down?", ["Home Assistant"]),  # not also "Home"
+        ("Why is Paper-less broken?", ["Paper-less"]),
+        ("Why is the going so slow, is something broken?", []),
+        ("Why is the homepage down?", []),
+        ("Why is my mood broken-hearted today?", ["Mood"]),
+        ("Why is the moodboard broken?", []),
+        ("Warum ist Homes Dienst kaputt?", ["Home"]),
+        ("Was stimmt nicht mit Moods Anzeige?", ["Mood"]),
+        ("Warum ist die Homepage kaputt?", []),
+        ("Warum ist Go ausgefallen?", ["Go"]),
+        ("Pourquoi Mood est en panne ?", ["Mood"]),
+        ("Pourquoi Google est en panne ?", []),
+        ("Perché Home non funziona?", ["Home"]),
+        ("Perché gomma non funziona?", []),
+        ("¿Por qué falla Go?", ["Go"]),
+        ("¿Por qué Go no funciona?", ["Go"]),
+        ("¿Por qué algo no funciona?", []),
+        ("Why can't Mood reach Home?", ["Mood", "Home"]),
+        ("Warum erreicht Mood die Go nicht?", ["Go", "Mood"]),
+    ],
+)
+def test_which_questions_name_what(client, question, names):
+    apps(client, "Go", "Home", "Home Assistant", "Mood", "Paper-less")
+    assert sorted(meant(client, question)) == sorted(names)
+
+
+def test_two_things_named_are_both_looked_at_for_the_model(client, monkeypatch):
+    units_say(client, monkeypatch, "bind: address already in use")
+    apps(client, "Mood", "Home")
+    model = with_model(client, monkeypatch, Reply("Because.", "m"))
+    said = asked(client, "Why can't Mood reach Home?")
+    assert said["source"] == "model"
+    assert "Mood" in sent(model) and sent(model).count('"summary"') == 2
+
+
+def test_two_applications_of_one_name_are_both_named(client, monkeypatch):
+    units_say(client, monkeypatch, "bind: address already in use")
+    apps(client, "Twin", "Twin")
+    said = asked(client, "Why is Twin broken?")
+    assert len(said["links"]) == 2

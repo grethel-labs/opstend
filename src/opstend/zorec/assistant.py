@@ -138,6 +138,7 @@ class Why:
     targets: list[Target]
     plain: bool  # the question asks that and nothing else
     shared: str  # the application's name, when something else bears it too
+    broken: bool  # it asks what failed, not only why two things do something
 
 
 def _diagnosed(looked: list[tuple[str, dict[str, Any]]]) -> str:
@@ -898,57 +899,64 @@ class Zorec:
 
     def _targets(self, ql: str) -> list[Target]:
         """What a diagnosis can be asked for that the question names: a job by its id, an
-        application, a machine or a plain service by its id or name."""
+        application, a machine or a plain service by its id or name. Names count as whole
+        words, also with a genitive "s"; a longer name wins over one inside it."""
         store = self.fleet.store
+        spans: dict[int, list[tuple[int, int]]] = {}
+        found: list[Target] = []
 
-        def named(*names: str) -> str:
-            for name in (n.lower() for n in names if n):
-                if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", ql):
-                    return name
-            return ""
+        def add(tool: str, kind: str, ident: str, name: str, *words: str) -> None:
+            for word in (w.lower() for w in words if w):
+                pattern = rf"(?<![\w-]){re.escape(word)}(?:'?s)?(?![\w-])"
+                if at := [m.span() for m in re.finditer(pattern, ql)]:
+                    spans[len(found)] = at
+                    found.append(Target(tool, kind, ident, name, word))
+                    return
 
-        found = [
-            Target("diagnose_job", "job", str(doc["id"]), "", word)
-            for doc in store.list("job")
-            if (word := named(str(doc.get("id"))))
-        ]
-        found += [
-            Target("diagnose_object", "application", str(doc["id"]), str(doc.get("name")), word)
-            for doc in store.list("workload")
-            if doc.get("state") != "removed"
-            and (word := named(str(doc.get("name") or ""), str(doc.get("id"))))
-        ]
-        found += [
-            Target("diagnose_object", "host", host.id, host.name, word)
-            for host in self.fleet.hosts()
-            if (word := named(host.name, host.id))
-        ]
-        found += [
-            Target("diagnose_object", "service", str(doc["id"]), str(doc.get("name")), word)
-            for doc in store.list("service")
-            if not doc.get("workload_id")
-            and (word := named(str(doc.get("name") or ""), str(doc.get("id"))))
-        ]
-        return found
+        for doc in store.list("job"):
+            add("diagnose_job", "job", str(doc["id"]), "", str(doc["id"]))
+        for doc in store.list("workload"):
+            if doc.get("state") != "removed":
+                name = str(doc.get("name") or "")
+                add("diagnose_object", "application", str(doc["id"]), name, name, str(doc["id"]))
+        for host in self.fleet.hosts():
+            add("diagnose_object", "host", host.id, host.name, host.name, host.id)
+        for doc in store.list("service"):
+            if not doc.get("workload_id"):
+                name = str(doc.get("name") or "")
+                add("diagnose_object", "service", str(doc["id"]), name, name, str(doc["id"]))
+
+        def inside(span: tuple[int, int]) -> bool:
+            return any(
+                a <= span[0] and span[1] <= b and b - a > span[1] - span[0]
+                for at in spans.values()
+                for a, b in at
+            )
+
+        return [t for n, t in enumerate(found) if not all(inside(x) for x in spans[n])]
 
     def _why(self, ql: str) -> Why | None:
-        """Whether the question asks why something failed or is wrong, and of what."""
-        asked = re.search(_any("why") + ".*?" + _any("broken"), ql) or re.search(_any("wrong"), ql)
+        """Whether the question asks why something failed or is wrong, and of what. Why
+        with two things named ("why can't A reach B?") counts as well, for a model."""
+        broken = re.search(_any("why") + ".*?" + _any("broken"), ql) or re.search(_any("wrong"), ql)
+        asked = broken or re.search(_any("why"), ql)
         if not asked or not (targets := self._targets(ql)):
             return None
         # An application and something else of the same name: the application is meant.
-        first = targets[0]
-        shared = [t for t in targets[1:] if t.word == first.word]
-        targets = [first, *(t for t in targets[1:] if t.word != first.word)]
+        apps = {t.word for t in targets if t.kind == "application"}
+        kept = [t for t in targets if t.kind == "application" or t.word not in apps]
+        shared = next((t.name for t in kept if len(kept) < len(targets) and t.word in apps), "")
+        if not broken and len(kept) < 2:
+            return None
         rest = ql[asked.end() :]
-        for target in targets:
+        for target in kept:
             rest = rest.replace(target.word, "")
         plain = (
-            len(targets) == 1
+            len(kept) == 1
             and not re.search(r"[.?!;]\s+\S", ql)
             and len(re.findall(r"\w+", rest)) <= 2
         )
-        return Why(targets[:2], plain, first.name if shared else "")
+        return Why(kept[:2], plain, shared, bool(broken))
 
     async def _looked(self, why: Why, toolbox: Toolbox) -> list[tuple[str, dict[str, Any]]]:
         """What the diagnosis finds, asked with the person's own rights: the tool's title
@@ -972,19 +980,16 @@ class Zorec:
     @staticmethod
     def _told(why: Why, looked: list[tuple[str, dict[str, Any]]]) -> Answer:
         """The diagnosis as the answer."""
-        found = looked[0][1]
         said = [tr("I mean the application {name}.", name=why.shared)] if why.shared else []
-        said.append(found["summary"])
-        if found["causes"]:
-            said.append(tr("Next step: {step}", step=found["causes"][0]["next_step"]))
-            said += [tr("Also possible: {cause}", cause=c["text"]) for c in found["causes"][1:3]]
-        target = found["target"]
-        return Answer(
-            "\n".join(said),
-            "rules",
-            [Link(target["title"], target["href"])],
-            used=[looked[0][0]],
-        )
+        for _title, found in looked:
+            said.append(found["summary"])
+            if found["causes"]:
+                said.append(tr("Next step: {step}", step=found["causes"][0]["next_step"]))
+                said += [
+                    tr("Also possible: {cause}", cause=c["text"]) for c in found["causes"][1:3]
+                ]
+        links = [Link(f["target"]["title"], f["target"]["href"]) for _, f in looked]
+        return Answer("\n".join(said), "rules", links, used=[looked[0][0]])
 
     def _diagnose(self, q: str, ql: str, mode: Mode) -> Answer | None:
         """Without a model: 'why did X fail?' -> the commands that show status and log."""
@@ -1144,7 +1149,7 @@ class Zorec:
         why = self._why(question.lower()) if toolbox is not None else None
         looked = await self._looked(why, toolbox) if why and toolbox is not None else []
         direct = None
-        if why and looked:
+        if why and looked and (why.broken or self.provider is not None):
             direct = self._told(why, looked)
             clear = any(c["certainty"] != "open" for c in looked[0][1]["causes"])
             if self.provider is None:
