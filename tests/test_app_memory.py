@@ -112,6 +112,24 @@ def test_an_adapter_update_keeps_the_choice_and_says_a_higher_suggestion(known):
     assert limits(w) == before
 
 
+def test_a_restore_leaves_the_limits_nobody_chose_as_they_were_then():
+    w, adapter = installed()
+    today = sizing.sized(w, adapter, {"web": 3072})
+    then = w.model_copy(deep=True)  # of an older version, which suggested less for broker
+    next(s for s in then.services if s.name == "broker").memory_mb = 111
+    record = Backup(
+        id="d" * 12,
+        workload_id="docs",
+        name="Docs",
+        host_id="linux:a",
+        stored_on="linux:b",
+        node_id="n",
+        workload=then.model_dump(),
+    )
+    back = restored(today, record)
+    assert limits(back) == limits(then) | {"web": 3072} and back.memory == {"web": 3072}
+
+
 @pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "the adapter's"])
 def test_running_out_of_memory_names_the_chosen_limit_and_offers_the_suggested_one(chosen):
     w, adapter = installed()
@@ -229,9 +247,14 @@ def test_an_older_node_holds_it_back(client, monkeypatch):
 def test_no_room_to_try_it_beside_the_running_one_is_said_before(client):
     host = next(h for h in client.rt.fleet().hosts() if h.id == "linux:nuc-c")
     free = int(host.capacity.memory_mb * 0.85) - 6100
-    wanted = 384 + free * 2 // 3  # fits in place of the old limit, not beside it
+    # The copy runs beside the application as it is now: the new limit has to be free.
+    fits = ask(client, memory={"app": 384 + free * 2 // 3})
+    assert fits.status_code == 200 and "untried" not in fits.json()["steps"][0]["params"]
+    client.post(f"/api/jobs/{fits.json()['id']}/reject", json={})
+    wanted = free + 100  # fits in place of the old limit, its copy does not fit beside it
     said = ask(client, memory={"app": wanted})
     assert said.status_code == 409 and "without" in said.text, said.text
+    assert said.json()["no_room"] is True
     alone = ask(client, memory={"app": wanted}, allow_without_trial=True)
     assert alone.status_code == 200, alone.text
     params = alone.json()["steps"][0]["params"]

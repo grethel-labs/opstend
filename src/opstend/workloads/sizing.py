@@ -72,7 +72,7 @@ def put_on(target: Workload, chosen: dict[str, int]) -> None:
 
 def carried(then: Workload, today: Workload) -> Workload:
     """`then`, an earlier state of the application, with the limits chosen today."""
-    if today.memory or then.memory:
-        _set(then, {s.name: s.memory_mb for s in today.services})
+    names = today.memory.keys() | then.memory.keys()
+    _set(then, {s.name: s.memory_mb for s in today.services if s.name in names})
     then.memory = dict(today.memory)
     return then

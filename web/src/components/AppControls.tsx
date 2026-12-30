@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Job } from "../api";
+import { api, ApiError, type Job } from "../api";
 import { Button, Link, List, Section, Setting, Text, type ActionResult } from "../elements";
 import { useT } from "../lib";
 import "./appcontrols.css";
@@ -83,6 +83,7 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [memory, setMemory] = useState<Record<string, string | null>>({}); // null: the adapter's own again
   const [untried, setUntried] = useState(false);
+  const [noRoom, setNoRoom] = useState(false); // the server said a copy does not fit
   const value = (s: SettingSpec) => (s.name in changed ? changed[s.name] : (values[s.name] ?? s.default ?? ""));
   const isOn = (v: unknown) => v === true || v === "true";
   const sizes = Object.fromEntries(Object.entries(memory)
@@ -90,7 +91,14 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
     .map(([name, v]) => [name, v === null ? null : Number(v)]));
   const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length + Object.keys(sizes).length;
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
-  const apply = () => onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)), memory: sizes, allow_without_trial: untried }));
+  const apply = () => onStart(async () => {
+    try {
+      return await api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)), memory: sizes, allow_without_trial: noRoom && untried });
+    } catch (e) {
+      if (e instanceof ApiError && e.body?.no_room) setNoRoom(true);
+      throw e;
+    }
+  });
   return (
     <Section id="app/settings" name={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
       {engine && (
@@ -133,7 +141,7 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
               </Setting>
             );
           })}
-          {Object.keys(sizes).length > 0 && (
+          {noRoom && Object.keys(sizes).length > 0 && (
             <Setting id="app/settings/memory/untried" name={t("Change it without trying it on a copy first")} type="yes-no" value={untried} onChange={setUntried}
               help={t("For a server with no room to run a second copy. The backup made right before stays the way back.")} />
           )}

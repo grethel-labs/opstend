@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import actions, appaccess, secrets_carry, vulndata
@@ -128,6 +129,10 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.api.workloads")
+
+
+class NoRoom(HTTPException):
+    """A change that could be made without its trial: the page offers that only then."""
 
 
 def made_on(w: Any, host: str) -> list[str]:
@@ -1418,9 +1423,10 @@ def routes(
                 tr("{host} has {free} MB free for applications; this needs {more} MB more.",
                    host=host.name, free=max(0, free), more=more),
             )  # fmt: skip
-        if total > free - more and w.state == WorkloadState.RUNNING:
+        # The copy runs beside the application, which keeps its old limit until then.
+        if total > free and w.state == WorkloadState.RUNNING:
             if not body.allow_without_trial:
-                raise HTTPException(
+                raise NoRoom(
                     409,
                     tr("{host} has no room to try this on a copy beside the running "
                        "application. It can be changed without that trial; the backup made "
@@ -2227,7 +2233,10 @@ def routes(
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        sizes = sized_by_a_person(w, adapter, body, s, request) if body.memory else {}
+        try:
+            sizes = sized_by_a_person(w, adapter, body, s, request) if body.memory else {}
+        except NoRoom as exc:
+            return JSONResponse({"detail": exc.detail, "no_room": True}, status_code=409)
         if sizes:
             sizes |= await used_above(w, adapter, sizes["memory"])
         if not plain and not secret_names and not rebound and not sizes:
