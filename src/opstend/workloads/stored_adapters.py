@@ -61,6 +61,7 @@ ALWAYS = frozenset(
         "delete_backup",
         "delete_set_aside",
         "delete_aside",
+        "put_back_aside",
         "disk_checked",
         "offsite_push",
         "offsite_verify",

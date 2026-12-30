@@ -179,6 +179,7 @@ BACKUP_ACTIONS = (
     "workload.delete_backup",
     "workload.delete_set_aside",
     "workload.delete_aside",
+    "workload.put_back_aside",
     "workload.disk_checked",
     "workload.update",
     "workload.configure",
@@ -479,6 +480,7 @@ OWN_ENDPOINT = frozenset(
         "workload.delete_backup",
         "workload.delete_set_aside",
         "workload.delete_aside",
+        "workload.put_back_aside",
         "workload.disk_checked",
         "workload.deploy",
         "workload.first_start",
@@ -1561,6 +1563,42 @@ def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
     )
 
 
+def _put_back_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    entry = aside.entry(store, str(p.get("workload")), str(p.get("aside")))
+    if entry is None:
+        raise JobError(tr("This copy no longer exists."))
+    first = tr(
+        "Put the data of {workload} from before a restore back ({name}, {size}, kept until "
+        "{until}). The application is stopped for it and started again if it ran",
+        workload=workload,
+        name=str(entry["name"]),
+        size=size_text(int(entry["bytes"])),
+        until=str(entry["until"])[:10],
+    )
+    if p.get("keep_old"):
+        rest = tr(
+            "What it holds now is kept for 7 days on the server it runs on. If that cannot be "
+            "done when the job runs, nothing is changed"
+        )
+    else:
+        why = p.get("keep_why") or {}
+        lost = tr("What it holds now is lost")
+        because = (
+            tr(
+                "for lack of room: a copy needs {size}, {free} are free in {where} and {keep} "
+                "must stay free",
+                size=size_text(int(why["bytes"])),
+                free=size_text(int(why["free"])),
+                keep=size_text(int(why["keep"])),
+                where=str(why.get("where") or ""),
+            )
+            if why.get("why") == "room"
+            else tr("its server cannot keep a copy of it")
+        )
+        rest = tr("{first}: {why}", first=lost, why=because)
+    return tr("{first}. {rest}", first=first, rest=rest)
+
+
 def _delete_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:
     entry = aside.entry(store, str(p.get("workload")), str(p.get("aside")))
     if entry is None:
@@ -2309,6 +2347,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.delete_set_aside": (
             Category.BACKUP,
             lambda p: _delete_set_aside_said(store, p, w(p)),
+        ),
+        "workload.put_back_aside": (
+            Category.DEPLOY,
+            lambda p: _put_back_said(store, p, w(p)),
         ),
         "workload.delete_aside": (
             Category.BACKUP,
@@ -3316,6 +3358,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         s, p["workload"], p["node"], p["aside"]
     ),
     "workload.delete_aside": lambda p, s: aside.entry(s, p["workload"], p["aside"]),
+    "workload.put_back_aside": lambda p, s: [
+        aside.entry(s, p["workload"], p["aside"]),
+        _backup_facts(p, s)[1:],
+    ],
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
@@ -5741,6 +5787,11 @@ class LiveBackend:
             )
         if action == "workload.delete_aside":
             return dict(await ops.delete_aside(p["workload"], p["aside"]))
+        if action == "workload.put_back_aside":
+            job, progress = str(p.get("job") or ""), self.progress
+            heard = {"said": partial(progress, job)} if job and progress is not None else {}
+            kept_too = bool(p.get("keep_old"))
+            return dict(await ops.put_back(p["workload"], p["aside"], keep_old=kept_too, **heard))
         if action == "workload.delete_set_aside":
             return dict(await ops.delete_set_aside(p["workload"], p["node"], p["aside"]))
         if action == "workload.disk_checked":

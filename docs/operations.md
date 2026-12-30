@@ -402,9 +402,9 @@ passwords can belong to it, and only when a person asks for it.
 
 ## Data a restore without saving overwrote
 
-**Restore without saving first** (on the application's page, under **Backups**) makes no backup of what is there now. OpsTend still keeps a copy of it for 7 days, on the server the application runs on. The job says before you approve it whether there is room for that copy; if it promised the copy and cannot make it when it runs, it changes nothing. The page lists the copies, with **Delete now**. They are in no backup, trial copy or move: after a move, a copy stays on the old server until its week is over. For applications in Proxmox containers or virtual machines of their own, no copy is kept.
+**Restore without saving first** (on the application's page, under **Backups**) makes no backup of what is there now. OpsTend still keeps a copy of it for 7 days, on the server the application runs on. The job says before you approve it whether there is room for that copy; if it promised the copy and cannot make it when it runs, it changes nothing. The page lists the copies, with **Put back** and **Delete now**. They are in no backup, trial copy or move: after a move, a copy stays on the old server until its week is over. For applications in Proxmox containers or virtual machines of their own, no copy is kept.
 
-To put a copy back: stop the application in OpsTend, then on its server, with the application's id as `APP` and the data's name (the page shows it) as `NAME`:
+**Put back** asks for a job that you approve like any other. It stops the application, keeps what it holds now for 7 days if there is room (the job says which), puts the copy back and starts the application again if it was running. If it does not start, the job says so and names both copies. The same by hand: stop the application in OpsTend, then on its server, with the application's id as `APP` and the data's name (the page shows it) as `NAME`:
 
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies

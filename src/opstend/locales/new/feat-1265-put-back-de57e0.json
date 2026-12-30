@@ -1,0 +1,92 @@
+{
+ "A copy cannot be put back into this kind of application.": {
+  "de": "In diese Art von Anwendung kann keine Kopie zurückgelegt werden.",
+  "es": "No se puede devolver una copia a este tipo de aplicación.",
+  "fr": "Une copie ne peut pas être remise dans ce genre d'application.",
+  "it": "In questo tipo di applicazione non si può rimettere una copia."
+ },
+ "Kept: the data ({name}, {size}) from before, on {host} until {until}. To put it back or delete it earlier: “Put back” and “Delete now” on the Backups page. By hand: Stop the application, run on that server “{command}”, start it again.": {
+  "de": "Behalten: die vorherigen Daten ({name}, {size}) auf {host} bis {until}. Zum Zurücklegen oder früheren Löschen: „Zurücklegen“ und „Jetzt löschen“ auf der Seite mit den Sicherungen. Von Hand: die Anwendung anhalten, auf diesem Server „{command}“ ausführen und sie wieder starten.",
+  "es": "Conservado: los datos de antes ({name}, {size}) en {host} hasta el {until}. Para devolverlos o eliminarlos antes: «Devolver» y «Eliminar ahora» en la página de copias de seguridad. A mano: detén la aplicación, ejecuta «{command}» en ese servidor y vuelve a iniciarla.",
+  "fr": "Conservé : les données d'avant ({name}, {size}) sur {host} jusqu'au {until}. Pour les remettre ou les supprimer plus tôt : « Remettre » et « Supprimer maintenant » sur la page des sauvegardes. À la main : arrêtez l'application, exécutez « {command} » sur ce serveur, puis redémarrez-la.",
+  "it": "Conservati: i dati di prima ({name}, {size}) su {host} fino al {until}. Per rimetterli o eliminarli prima: «Rimetti» ed «Elimina ora» nella pagina dei backup. A mano: fermare l'applicazione, eseguire «{command}» su quel server e riavviarla."
+ },
+ "Put back": {
+  "de": "Zurücklegen",
+  "es": "Devolver",
+  "fr": "Remettre",
+  "it": "Rimetti"
+ },
+ "Put the data of {workload} from before a restore back ({name}, {size}, kept until {until}). The application is stopped for it and started again if it ran": {
+  "de": "Die Daten von {workload} von vor einer Wiederherstellung zurücklegen ({name}, {size}, behalten bis {until}). Die Anwendung wird dafür angehalten und wieder gestartet, wenn sie lief",
+  "es": "Devolver los datos de {workload} de antes de una restauración ({name}, {size}, conservados hasta el {until}). La aplicación se detiene para ello y se vuelve a iniciar si estaba en marcha",
+  "fr": "Remettre les données de {workload} d'avant une restauration ({name}, {size}, conservées jusqu'au {until}). L'application est arrêtée pour cela et redémarrée si elle tournait",
+  "it": "Rimettere i dati di {workload} di prima di un ripristino ({name}, {size}, conservati fino al {until}). L'applicazione viene fermata e riavviata se era in esecuzione"
+ },
+ "Putting the copy back did not finish: {error} The application stays stopped and the copy is kept until {when}. Put it back again.": {
+  "de": "Das Zurücklegen wurde nicht fertig: {error} Die Anwendung bleibt angehalten und die Kopie bleibt bis {when}. Noch einmal zurücklegen.",
+  "es": "No se terminó de devolver la copia: {error} La aplicación sigue detenida y la copia se conserva hasta el {when}. Devuélvela otra vez.",
+  "fr": "La remise de la copie n'a pas abouti : {error} L'application reste arrêtée et la copie est conservée jusqu'au {when}. Remettez-la encore.",
+  "it": "Il ripristino della copia non è terminato: {error} L'applicazione resta ferma e la copia è conservata fino al {when}. Rimetterla di nuovo."
+ },
+ "Stopping the application and putting the copy back.": {
+  "de": "Die Anwendung wird angehalten und die Kopie zurückgelegt.",
+  "es": "Se detiene la aplicación y se devuelve la copia.",
+  "fr": "L'application est arrêtée et la copie remise.",
+  "it": "L'applicazione viene fermata e la copia rimessa."
+ },
+ "The application has no data of the name “{name}” any more.": {
+  "de": "Die Anwendung hat keine Daten namens „{name}“ mehr.",
+  "es": "La aplicación ya no tiene datos con el nombre «{name}».",
+  "fr": "L'application n'a plus de données nommées « {name} ».",
+  "it": "L'applicazione non ha più dati di nome «{name}»."
+ },
+ "The copy was put back, but the application does not start with it: {error} Both stay: the one just put back ({put}) until {when}.": {
+  "de": "Die Kopie wurde zurückgelegt, aber die Anwendung startet damit nicht: {error} Beide Stände bleiben: der eben zurückgelegte ({put}) bis {when}.",
+  "es": "La copia se ha devuelto, pero la aplicación no arranca con ella: {error} Ambos estados se conservan: el recién devuelto ({put}) hasta el {when}.",
+  "fr": "La copie a été remise, mais l'application ne démarre pas avec elle : {error} Les deux états restent : celui qui vient d'être remis ({put}) jusqu'au {when}.",
+  "it": "La copia è stata rimessa, ma l'applicazione non si avvia con essa: {error} Restano entrambi gli stati: quello appena rimesso ({put}) fino al {when}."
+ },
+ "The data from before the restore is back in “{name}”. The copy of it is kept until {when}.": {
+  "de": "Die Daten von vor der Wiederherstellung sind wieder in „{name}“. Die Kopie davon bleibt bis {when}.",
+  "es": "Los datos de antes de la restauración vuelven a estar en «{name}». La copia se conserva hasta el {when}.",
+  "fr": "Les données d'avant la restauration sont de retour dans « {name} ». Leur copie est conservée jusqu'au {when}.",
+  "it": "I dati di prima del ripristino sono di nuovo in «{name}». La loro copia è conservata fino al {when}."
+ },
+ "This copy is on {machine}, and the application no longer runs there.": {
+  "de": "Diese Kopie liegt auf {machine}, und die Anwendung läuft nicht mehr dort.",
+  "es": "Esta copia está en {machine} y la aplicación ya no se ejecuta allí.",
+  "fr": "Cette copie est sur {machine}, et l'application n'y tourne plus.",
+  "it": "Questa copia è su {machine} e l'applicazione non viene più eseguita lì."
+ },
+ "What it holds now is kept for 7 days on the server it runs on. If that cannot be done when the job runs, nothing is changed": {
+  "de": "Was sie jetzt enthält, bleibt 7 Tage auf dem Server, auf dem sie läuft. Geht das beim Ausführen nicht, wird nichts geändert",
+  "es": "Lo que contiene ahora se conserva 7 días en el servidor en el que se ejecuta. Si no es posible al ejecutar la tarea, no se cambia nada",
+  "fr": "Ce qu'elle contient maintenant est conservé 7 jours sur le serveur où elle tourne. Si ce n'est pas possible à l'exécution, rien n'est modifié",
+  "it": "Ciò che contiene ora viene conservato 7 giorni sul server su cui è in esecuzione. Se all'esecuzione non è possibile, non si cambia nulla"
+ },
+ "What it holds now is lost": {
+  "de": "Was sie jetzt enthält, geht verloren",
+  "es": "Lo que contiene ahora se pierde",
+  "fr": "Ce qu'elle contient maintenant est perdu",
+  "it": "Ciò che contiene ora va perso"
+ },
+ "for lack of room: a copy needs {size}, {free} are free in {where} and {keep} must stay free": {
+  "de": "weil der Platz fehlt: eine Kopie bräuchte {size}, in {where} sind {free} frei, {keep} müssen frei bleiben",
+  "es": "por falta de espacio: una copia necesita {size}, hay {free} libres en {where} y deben quedar libres {keep}",
+  "fr": "faute de place : une copie demande {size}, {free} sont libres dans {where} et {keep} doivent le rester",
+  "it": "per mancanza di spazio: una copia richiede {size}, sono liberi {free} in {where} e {keep} devono restare liberi"
+ },
+ "its server cannot keep a copy of it": {
+  "de": "ihr Server kann keine Kopie davon behalten",
+  "es": "su servidor no puede conservar una copia",
+  "fr": "son serveur ne peut pas en garder de copie",
+  "it": "il suo server non può conservarne una copia"
+ },
+ "{first}: {why}": {
+  "de": "{first}: {why}",
+  "es": "{first}: {why}",
+  "fr": "{first} : {why}",
+  "it": "{first}: {why}"
+ }
+}

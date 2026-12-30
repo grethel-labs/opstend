@@ -242,14 +242,17 @@ def _container(volume: str, application: str) -> tuple[str, volume_owner.Maps, b
     raise ValueError(f"no container of {application} uses {volume}")
 
 
-def put_back(source: str, target: str) -> None:
-    """A person puts a copy back (`opstend volume-aside-back`, never through the agent):
-    what is in the volume `target` now is replaced by the copy, and its files move to
-    the range of the application's container. The copy stays."""
+def put_back(source: str, target: str, asked_for: str = "") -> None:
+    """Put a copy back: what is in the volume `target` now is replaced by the copy, and its
+    files move to the range of the application's container. The copy stays. For a person
+    (`opstend volume-aside-back`) and for the job “Put back”, which names the application
+    (`asked_for`) and waits for a person too."""
     found = _labelled(source)
     if found is None:
         raise ValueError(f"there is no copy {source} on this server")
     application, ids = found
+    if asked_for and asked_for != application:
+        raise ValueError("the copy is of another application")
     if not target.startswith(f"opstend-{application}-"):
         raise ValueError(f"{target} belongs to another application than the copy")
     folder = _source(target)
@@ -301,7 +304,8 @@ def cli_back(source: str, target: str, replace: bool = False) -> int:
 
 
 def cli() -> int:
-    """`opstend volume-aside`: {"op": "room"|"copy"|"remove", ...} on standard input."""
+    """`opstend volume-aside`: {"op": "room"|"copy"|"remove"|"back", ...} on standard
+    input. Every name is checked by its own function; none is a path."""
     try:
         asked: dict[str, Any] = json.loads(sys.stdin.readline())
         out: dict[str, Any] = {}
@@ -311,6 +315,8 @@ def cli() -> int:
             out = dict(copy(str(asked["source"]), str(asked["target"]), str(asked["application"])))
         elif asked["op"] == "remove":
             remove(str(asked["target"]))
+        elif asked["op"] == "back":
+            put_back(str(asked["copy"]), str(asked["volume"]), str(asked["application"]))
         else:
             raise ValueError("unknown operation")
     except Refused as exc:

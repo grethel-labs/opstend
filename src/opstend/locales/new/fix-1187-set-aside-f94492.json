@@ -29,12 +29,6 @@
   "fr": "Une copie des données actuelles est conservée avant qu'elles ne soient écrasées.",
   "it": "Si conserva una copia dei dati attuali prima di sovrascriverli."
  },
- "Kept: the data ({name}, {size}) from before, on {host} until {until}. Delete it earlier with “Delete now” on the Backups page. To put it back: Stop the application, run on that server “{command}”, start it again.": {
-  "de": "Aufbewahrt: die Daten von vorher ({name}, {size}) auf {host} bis {until}. Früher löschen mit „Jetzt löschen“ auf der Sicherungsseite. Zurücklegen: die Anwendung stoppen, auf diesem Server „{command}“ ausführen, sie wieder starten.",
-  "es": "Conservado: los datos de antes ({name}, {size}) en {host} hasta el {until}. Para eliminarlos antes, «Eliminar ahora» en la página de copias de seguridad. Para devolverlos: detén la aplicación, ejecuta en ese servidor «{command}» y vuelve a iniciarla.",
-  "fr": "Conservé : les données d'avant ({name}, {size}) sur {host} jusqu'au {until}. Pour les supprimer plus tôt, « Supprimer maintenant » sur la page des sauvegardes. Pour les remettre : arrêtez l'application, exécutez sur ce serveur « {command} », puis redémarrez-la.",
-  "it": "Conservati: i dati di prima ({name}, {size}) su {host} fino al {until}. Per eliminarli prima, «Elimina ora» nella pagina dei backup. Per rimetterli: fermare l'applicazione, eseguire su quel server «{command}» e riavviarla."
- },
  "No copy of it can be kept: there is no room on its server, or the server cannot keep one": {
   "de": "Eine Kopie davon kann nicht behalten werden: Auf dem Server ist kein Platz, oder der Server kann keine anlegen",
   "es": "No se puede conservar ninguna copia: no hay espacio en su servidor o el servidor no puede guardarla",

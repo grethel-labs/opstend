@@ -46,7 +46,7 @@ CHANGES = frozenset(
     for name in (
         "update", "configure", "egress", "rewire", "network", "close", "reopen", "deploy",
         "first_start", "move", "restore", "recover", "own_data", "relocate",
-        "relocate_back", "relocate_clean",
+        "relocate_back", "relocate_clean", "put_back_aside",
     )
 )  # fmt: skip
 DISK_RESERVE = 1024**3  # bytes that stay free where images are kept

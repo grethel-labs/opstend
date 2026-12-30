@@ -363,9 +363,9 @@ Mensch das verlangt.
 
 ## Daten, die eine Wiederherstellung ohne Sichern überschrieben hat
 
-**Ohne vorheriges Sichern wiederherstellen** (auf der Seite der Anwendung unter **Sicherungen**) sichert das Vorhandene nicht. OpsTend behält trotzdem 7 Tage lang eine Kopie davon auf dem Server, auf dem die Anwendung läuft. Der Auftrag sagt vor der Freigabe, ob dafür Platz ist; hat er die Kopie zugesagt und kann sie beim Lauf nicht anlegen, ändert er nichts. Die Seite führt die Kopien auf, mit **Jetzt löschen**. Sie sind in keiner Sicherung, Probekopie und keinem Umzug: Nach einem Umzug bleibt eine Kopie bis zum Ablauf der Woche auf dem alten Server. Für Anwendungen in Proxmox-Containern oder eigenen virtuellen Maschinen wird keine Kopie behalten.
+**Ohne vorheriges Sichern wiederherstellen** (auf der Seite der Anwendung unter **Sicherungen**) sichert das Vorhandene nicht. OpsTend behält trotzdem 7 Tage lang eine Kopie davon auf dem Server, auf dem die Anwendung läuft. Der Auftrag sagt vor der Freigabe, ob dafür Platz ist; hat er die Kopie zugesagt und kann sie beim Lauf nicht anlegen, ändert er nichts. Die Seite führt die Kopien auf, mit **Zurücklegen** und **Jetzt löschen**. Sie sind in keiner Sicherung, Probekopie und keinem Umzug: Nach einem Umzug bleibt eine Kopie bis zum Ablauf der Woche auf dem alten Server. Für Anwendungen in Proxmox-Containern oder eigenen virtuellen Maschinen wird keine Kopie behalten.
 
-Eine Kopie zurücklegen: die Anwendung in OpsTend stoppen, dann auf ihrem Server, mit der Kennung der Anwendung als `APP` und dem Namen der Daten (er steht auf der Seite) als `NAME`:
+**Zurücklegen** legt einen Auftrag an, den du wie jeden anderen freigibst. Er hält die Anwendung an, behält das jetzt Vorhandene 7 Tage lang, wenn Platz ist (der Auftrag sagt, ob), legt die Kopie zurück und startet die Anwendung wieder, wenn sie lief. Startet sie nicht, sagt der Auftrag das und nennt beide Kopien. Dasselbe von Hand: die Anwendung in OpsTend stoppen, dann auf ihrem Server, mit der Kennung der Anwendung als `APP` und dem Namen der Daten (er steht auf der Seite) als `NAME`:
 
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies

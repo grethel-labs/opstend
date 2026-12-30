@@ -155,12 +155,18 @@ async def keep(
     return made
 
 
+async def put_back(runner: Runner, ident: str, volume: str, application: str) -> None:
+    """Replace what `volume` holds with the copy `ident`."""
+    asked = {"op": "back", "copy": PREFIX + ident, "volume": volume, "application": application}
+    await _host(runner, asked, TIMEOUT)
+
+
 def how_to_get_back(db: Store, entry: dict[str, Any]) -> str:
     """What the finished job says of one copy."""
     return tr(
-        "Kept: the data ({name}, {size}) from before, on {host} until {until}. Delete it "
-        "earlier with “Delete now” on the Backups page. To put it back: Stop the "
-        "application, run on that server “{command}”, start it again.",
+        "Kept: the data ({name}, {size}) from before, on {host} until {until}. To put it "
+        "back or delete it earlier: “Put back” and “Delete now” on the Backups page. By "
+        "hand: Stop the application, run on that server “{command}”, start it again.",
         name=str(entry["name"]),
         size=size_text(int(entry["bytes"])),
         host=name_of(db, str(entry["host"])),

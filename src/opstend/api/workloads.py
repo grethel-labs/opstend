@@ -2521,6 +2521,24 @@ def routes(
             return await job(
                 "", target, [Step(action="workload.delete_aside", params=gone)], s.user
             )
+        if body.action == "put_back_aside":
+            back: dict[str, Any] = {"workload": w.id, "aside": body.aside or ""}
+            if aside.entry(rt.store, w.id, back["aside"]) is None:
+                raise HTTPException(404, tr("This copy no longer exists."))
+            keeps = {"why": ""}
+            if ops_of := getattr(rt.backend, "backup_ops", None):
+                keeps = {"why": "server"}
+                try:
+                    ops_of().copy_to_put_back(w, back["aside"])
+                    with contextlib.suppress(OSError):
+                        keeps = await ops_of().keeps_before_put_back(w.id, back["aside"])
+                except RuntimeError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            back["keep_old"] = not keeps["why"]
+            if keeps["why"]:
+                back["keep_why"] = keeps
+            step = Step(action="workload.put_back_aside", params=back)
+            return await job("", target, [step], s.user)
         if body.action == "delete_set_aside":
             if not set_aside.entry(rt.store, w.id, body.node or "", body.aside or ""):
                 raise HTTPException(404, tr("These damaged backups no longer exist."))

@@ -1,6 +1,8 @@
 """The host's part of a restore without a safety backup (#1187): the data about to be
 overwritten is copied into a volume of its own first."""
 
+import io
+import json
 import os
 import subprocess
 import time
@@ -286,3 +288,22 @@ def test_a_full_data_disk_is_no_reason_to_keep_no_copy(host, monkeypatch):
     assert volume_aside.room([SOURCE])["free"] == 10**12
     volume_aside.copy(SOURCE, TARGET, APP)
     assert (root / TARGET / "a").read_text() == "old data"
+
+
+def asked(monkeypatch, **request):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(request) + "\n"))
+    return volume_aside.cli()
+
+
+def test_the_job_puts_a_copy_back_only_into_its_own_application(host, monkeypatch, capsys):
+    root, _ = host
+    (root / SOURCE / "a").write_text("old data")
+    volume_aside.copy(SOURCE, TARGET, APP)
+    (root / SOURCE / "a").write_text("restored")
+    monkeypatch.setattr(volume_aside, "_container", lambda _volume, _app: ("", None, False))
+    wrong = {"op": "back", "copy": TARGET, "volume": SOURCE, "application": "other"}
+    assert asked(monkeypatch, **wrong) == 1
+    assert "another application" in capsys.readouterr().err
+    assert (root / SOURCE / "a").read_text() == "restored"
+    assert asked(monkeypatch, **(wrong | {"application": APP})) == 0
+    assert (root / SOURCE / "a").read_text() == "old data"

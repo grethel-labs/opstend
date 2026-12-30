@@ -2502,6 +2502,147 @@ class BackupOps:
             return {"why": "none"}
         return await aside.measure(side.runner, list(volumes.values()))
 
+    def copy_to_put_back(self, current: Workload, ident: str) -> dict[str, Any]:
+        """The kept copy `ident`, if it can be put back where the application is now."""
+        found = aside.entry(self.store, current.id, ident)
+        if (
+            found is None
+            or not found["complete"]
+            or datetime.fromisoformat(found["until"]) <= utcnow()
+        ):
+            raise RuntimeError(tr("This copy no longer exists."))
+        if found["host"] != current.host_id:
+            raise RuntimeError(
+                tr(
+                    "This copy is on {machine}, and the application no longer runs there.",
+                    machine=name_of(self.store, str(found["host"])),
+                )
+            )
+        if not backends.traits_of(current.runtime).volumes_on_host:
+            raise RuntimeError(tr("A copy cannot be put back into this kind of application."))
+        return found
+
+    async def keeps_before_put_back(self, workload_id: str, ident: str) -> dict[str, Any]:
+        """Whether what a copy would overwrite can be kept, as `keeps_old` says it."""
+        current = self.workload(workload_id)
+        found = self.copy_to_put_back(current, ident)
+        side = self.side(current.host_id or "")[0]
+        volume = f"opstend-{current.id}-{found['name']}"
+        return await aside.measure(side.runner, [volume])
+
+    async def put_back(
+        self,
+        workload_id: str,
+        ident: str,
+        *,
+        keep_old: bool = False,
+        said: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        """Put a kept copy back (#1265): the application is stopped, what it holds now is
+        kept like before a restore (`keep_old`: and the person was told so), the copy
+        goes into its place, and it is started again if it ran."""
+        current = self.workload(workload_id)
+        found = self.copy_to_put_back(current, ident)
+        if held := comeback.held(self.store, current.id):
+            raise RuntimeError(held)
+        side = self.side(current.host_id or "")[0]
+        backend = backend_for(current)
+        volume = f"opstend-{current.id}-{found['name']}"
+        if not await backend.volume_exists(side.runner, volume):
+            raise RuntimeError(
+                tr("The application has no data of the name “{name}” any more.", name=found["name"])
+            )
+        half = comeback.half_written(self.store, current.id)
+        if half is not None:
+            await self._make_again(current)
+        runs = not current.keep_stopped and current.state not in (
+            WorkloadState.STOPPED,
+            WorkloadState.FAILED,
+        )
+        if half is None:  # cut off before anything is written: it is started again
+            mark = self._restore_mark(current, current, None, was_well=runs)
+            await comeback.put(self.write, mark.model_copy(update={"was_running": runs}))
+        else:
+            now = {"key": inflight.key(), "asks": False, "job": ""}
+            await comeback.put(self.write, half.model_copy(update=now))
+        kept: list[dict[str, Any]] = []
+        try:
+            if said:
+                await said(tr("Stopping the application and putting the copy back."))
+            await self._state(current.id, WorkloadState.RESTORING)
+            units = backend.units(current)
+            ask = getattr(backend, "stop_time", None)
+            grace = await ask(side.runner, units) if ask else 30
+            await backups._stop(side.runner, current, units, grace)
+            if keep_old:
+                there = {found["name"]: volume}
+                kept = await aside.keep(
+                    self.write, self.store, side.runner, current.id, current.host_id or "", there
+                )
+        except BaseException as exc:
+            if isinstance(exc, Exception) or inflight.ended():
+                await inflight.to_the_end(self._untouched(current, side, marked=half is None))
+            raise
+        await comeback.advance(self.write, self.store, current.id, comeback.Phase.WRITING)
+        try:
+            await aside.put_back(side.runner, found["id"], volume, current.id)
+        except BaseException as exc:
+            if not isinstance(exc, Exception) and not inflight.ended():
+                raise  # the service stops: `recover` finds it
+            message = await inflight.to_the_end(self._half_put_back(current, found, exc))
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise RuntimeError(message) from exc
+        await comeback.clear(self.write, current.id)
+        texts = [aside.how_to_get_back(self.store, e) for e in kept]
+        done = tr(
+            "The data from before the restore is back in “{name}”. The copy of it is kept "
+            "until {when}.",
+            name=found["name"],
+            when=str(found["until"])[:10],
+        )
+        if runs:
+            try:
+                await backups._start(side.runner, current)
+                outcome = await trials.observe(current, side.runner, [], trials.SETTLE_SECONDS)
+                if not outcome.ok:
+                    raise RuntimeError(outcome.error)
+            except Exception as exc:
+                failed = tr(
+                    "The copy was put back, but the application does not start with it: "
+                    "{error} Both stay: the one just put back ({put}) until {when}.",
+                    error=i18n.said(exc, 300),
+                    put=aside.PREFIX + found["id"],
+                    when=str(found["until"])[:10],
+                )
+                message = i18n.joined([failed, *texts], " ")
+                await self._state(current.id, WorkloadState.FAILED, message)
+                raise RuntimeError(message) from exc
+            await self._state(current.id, WorkloadState.RUNNING, done)
+        else:
+            state = (
+                WorkloadState.STOPPED if current.state != WorkloadState.FAILED else current.state
+            )
+            await self._state(current.id, state, done)
+        return {NOTE: i18n.joined(texts, " ")} if texts else {}
+
+    async def _half_put_back(
+        self, current: Workload, found: dict[str, Any], exc: BaseException
+    ) -> str:
+        await comeback.left_to_a_person(self.write, self.store, current.id)
+        message = tr(
+            "Putting the copy back did not finish: {error} The application stays stopped and "
+            "the copy is kept until {when}. Put it back again.",
+            error=(
+                tr("The job was ended.")
+                if isinstance(exc, asyncio.CancelledError)
+                else i18n.said(exc, 300)
+            ),
+            when=str(found["until"])[:10],
+        )
+        await self._state(current.id, WorkloadState.FAILED, message)
+        return message
+
     async def delete_aside(self, workload_id: str, ident: str) -> dict[str, Any]:
         """Remove a kept copy before its week is over."""
         found = aside.entry(self.store, workload_id, ident)
