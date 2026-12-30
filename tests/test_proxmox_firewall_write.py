@@ -54,6 +54,8 @@ def test_a_rule_read_and_a_rule_asked_for_are_the_same_rule():
         {"type": "in", "action": "ACCEPT", "colour": "red"},
         {"type": "in", "action": "ACCEPT", "dport": "80"},  # a port needs a protocol
         {"type": "in", "action": "ACCEPT", "comment": "line\nbreak"},
+        {"type": "in", "action": "ACCEPT", "comment": "line\x85break"},
+        {"type": "in", "action": "ACCEPT", "comment": "line\u2028break"},
         {"type": "in", "action": "ACCEPT", "source": "a b"},
     ],
 )

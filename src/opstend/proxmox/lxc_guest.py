@@ -851,7 +851,7 @@ def _listed_members(ctx: Ctx) -> set[int] | None:
     """The containers of this server in the pool, read from the file Proxmox keeps them
     in; None for anything this does not fully understand."""
     try:
-        lines = (ctx.pve / "user.cfg").read_text().splitlines()
+        lines = conf_lines((ctx.pve / "user.cfg").read_bytes().decode())
     except (OSError, UnicodeDecodeError):
         return None
     pools = [
@@ -1066,12 +1066,13 @@ def shared_ranges(ctx: Ctx) -> list[list[str]]:
 
 def add_subid(ctx: Ctx, base: int) -> None:
     """The guest's range is allowed for root in /etc/subuid and /etc/subgid."""
-    entry = f"root:{base}:{ID_RANGE}\n"
+    entry = f"root:{base}:{ID_RANGE}"
     for name in ("subuid", "subgid"):
         path = ctx.etc / name
-        text = path.read_text() if path.exists() else ""
-        if entry not in text.splitlines(keepends=True):
-            _write(path, text + ("" if text.endswith("\n") or not text else "\n") + entry, 0o644)
+        text = read_conf(path) if path.exists() else ""
+        if entry not in conf_lines(text):
+            text += ("" if text.endswith("\n") or not text else "\n") + entry + "\n"
+            _write(path, text.encode(errors="surrogateescape"), 0o644)
 
 
 def drop_subid(ctx: Ctx, base: int) -> None:
@@ -1079,8 +1080,8 @@ def drop_subid(ctx: Ctx, base: int) -> None:
     for name in ("subuid", "subgid"):
         path = ctx.etc / name
         if path.exists():
-            kept = [x for x in path.read_text().splitlines() if x != entry]
-            _write(path, "\n".join(kept) + ("\n" if kept else ""), 0o644)
+            kept = "".join(f"{x}\n" for x in conf_lines(read_conf(path)) if x != entry)
+            _write(path, kept.encode(errors="surrogateescape"), 0o644)
 
 
 def restore_ranges(ctx: Ctx) -> list[int]:
@@ -1090,7 +1091,7 @@ def restore_ranges(ctx: Ctx) -> list[int]:
     for base in sorted({int(m["base"]) for m in all_meta(ctx) if m.get("base")}):
         entry = f"root:{base}:{ID_RANGE}"
         if not all(
-            (ctx.etc / name).exists() and entry in (ctx.etc / name).read_text().splitlines()
+            (ctx.etc / name).exists() and entry in conf_lines(read_conf(ctx.etc / name))
             for name in ("subuid", "subgid")
         ):
             add_subid(ctx, base)

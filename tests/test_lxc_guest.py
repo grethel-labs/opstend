@@ -2207,3 +2207,23 @@ def test_a_container_that_ends_right_after_its_start_says_what_it_wrote_last(hos
     assert text.startswith("The application ended right after its start.")
     assert "config file is missing" in text and "Failed to receive response" in text
     assert proxmox_lxc.readable("pct start 9700: no such thing") == "pct start 9700: no such thing"
+
+
+def test_the_id_ranges_of_others_stay_as_they_are(host: Host) -> None:
+    before = "# a\x0bnote\u2028here\r\nnobody:1:2\n".encode() + b"#\xff\nlast:3:4"
+    entry = f"root:{g.id_base(9700)}:65536"
+    for name in ("subuid", "subgid"):
+        (host.ctx.etc / name).write_bytes(before)
+    g.add_subid(host.ctx, g.id_base(9700))
+    g.add_subid(host.ctx, g.id_base(9700))
+    assert (host.ctx.etc / "subuid").read_bytes() == before + f"\n{entry}\n".encode()
+    g.drop_subid(host.ctx, g.id_base(9700))
+    assert (host.ctx.etc / "subgid").read_bytes() == before + b"\n"
+
+
+def test_a_range_counts_only_as_a_line_of_its_own(host: Host) -> None:
+    deploy(host, unit())
+    entry = f"root:{g.id_base(9700)}:65536"
+    (host.ctx.etc / "subuid").write_text(f"# not\x0b{entry}\x0bhere\n")
+    assert g.restore_ranges(host.ctx) == [g.id_base(9700)]
+    assert (host.ctx.etc / "subuid").read_text().split("\n")[-2] == entry
