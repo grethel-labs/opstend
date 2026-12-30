@@ -7,12 +7,12 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import diagnosis as diagnose
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.models import utcnow
 from opstend.runtime import Runtime
-from opstend.zorec import diagnose
 from test_ai_tools import Mcp, access
 
 SENTINEL = "zq-raw-log-line-7731"

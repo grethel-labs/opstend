@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from opstend import diagnosis as diagnose
 from opstend import i18n
 from opstend.core.host_names import name_of
 from opstend.core.jobs import JobError
 from opstend.memory_guard import events as memory_events
-from opstend.zorec import diagnose
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
