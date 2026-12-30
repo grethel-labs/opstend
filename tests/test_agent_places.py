@@ -40,7 +40,8 @@ def test_the_archive_for_the_scanner_is_a_new_file(tmp_path: Path):
         path = command[4].removeprefix("--output=")
         assert re.fullmatch(rf"/proc/{os.getpid()}/fd/[0-9]+", path)
         Path(path).write_text("layers")
-    assert (tmp_path / f"{IMAGE}.tar").read_text() == "layers"
+    held = tmp_path / f"{IMAGE}.tar"
+    assert held.read_text() == "layers" and held.stat().st_mode & 0o777 == 0o600
     assert not os.path.exists(path)  # closed again
 
 

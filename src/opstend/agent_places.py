@@ -39,7 +39,8 @@ def with_own_folders(argv: list[str]) -> list[str]:
 @contextlib.contextmanager
 def ready(argv: list[str]) -> Iterator[list[str]]:
     """`argv`, which the rules accepted, as it is run here. The archive of an image for the
-    scanner is a new file the agent makes, and Podman writes into that file."""
+    scanner is a new file the agent makes, for root alone (the scanner runs as root), and
+    Podman writes into that file."""
     if argv[:3] != ["podman", "image", "save"]:
         yield with_own_folders(argv)
         return
@@ -50,7 +51,7 @@ def ready(argv: list[str]) -> Iterator[list[str]]:
         inside = os.open(folder, _FOLDER)
         try:
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-            made = os.open(name, flags, 0o644, dir_fd=inside)
+            made = os.open(name, flags, 0o600, dir_fd=inside)
         finally:
             os.close(inside)
     except OSError as exc:
