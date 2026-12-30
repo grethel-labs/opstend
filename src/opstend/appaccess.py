@@ -33,7 +33,7 @@ from opstend.i18n import said, tr, trn
 from opstend.logtext import one_line
 from opstend.openbao import MOUNT, Unavailable
 from opstend.workloads import ingress
-from opstend.workloads.backends import VM_RUNTIMES, publishes_on_host
+from opstend.workloads.backends import Can, backend_for, publishes_on_host
 from opstend.workloads.backends.podman import PODMAN, gateways_command, networks_command
 from opstend.workloads.models import Workload
 
@@ -420,7 +420,9 @@ async def network_limit_refusal(rt: Runtime, bao: openbao.Client) -> str:
     if doc is None:
         return unsure
     w = Workload.model_validate(doc)
-    if w.runtime in VM_RUNTIMES:
+    # What the runtime itself says. A forwarder of Podman's is looked at below: it passes
+    # the address on where the OpenBao that runs now takes it.
+    if backend_for(w).why_not(Can.SEE_CALLERS, w.name):
         return tr(
             "A network limit does not work here: OpenBao runs in a guest of its own, where "
             "it does not see the address an application comes from. Make the access without "

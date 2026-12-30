@@ -58,8 +58,8 @@ class Can(StrEnum):
     FIXED_ADDRESS = "fixed_address"  # its ports are at an address a person chose
     OWN_GATEWAY = "own_gateway"  # that address is its machine's own, with a gateway
     PUBLISH_UDP = "publish_udp"  # the public entry passes UDP on to it
-    # It sees the address a request comes from. Of Proxmox containers only read from the
-    # code, not yet tried on a real server.
+    # It sees the address a request comes from. Tried with Podman, in Proxmox containers and
+    # in a virtual machine of libvirt.
     SEE_CALLERS = "see_callers"
     # The public entry itself can run in it. Of virtual machines only read from the code,
     # not yet tried on a real one.
@@ -312,7 +312,12 @@ def traits_of(runtime: str) -> Traits:
 
 def why_not(w: Workload, what: Can) -> str:
     """Why `w` cannot do this where it runs and what to do instead, "" when it can."""
-    return backend_for(w).why_not(what, w.name)
+    backend = backend_for(w)
+    if why := backend.why_not(what, w.name):
+        return why
+    # With Podman this also depends on the application's network, not only on the runtime.
+    forwarder: Callable[[Workload], str] | None = getattr(backend, "behind_forwarder", None)
+    return forwarder(w) if forwarder and what == Can.SEE_CALLERS else ""
 
 
 def publishes_on_host(w: Workload | None) -> bool:

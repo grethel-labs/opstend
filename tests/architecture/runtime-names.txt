@@ -11,7 +11,6 @@ api/containers_api.py | runtimes_for | 1 | stage 1: offered before a host is cho
 api/workloads.py | made_on | 2 | stage 1: the backend says what an installation makes
 api/workloads.py | routes.preview | 1 | stage 1: the backend says what its isolation lacks
 api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished machine
-appaccess.py | network_limit_refusal | 1 | stage 1: sees the address a caller comes from
 cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
 cli.py | main | 1 | stays: the name of a root command, not a runtime
 directory_vm.py | _on_server | 1 | stays: the name of a root command, not a runtime

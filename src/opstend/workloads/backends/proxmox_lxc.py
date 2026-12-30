@@ -511,6 +511,13 @@ class ProxmoxLxcBackend:
                     "yet. To publish one, move {name} to Podman.",
                     name=name,
                 )
+            case Can.SEE_CALLERS:
+                return tr(
+                    "{name} runs in Proxmox containers, whose server passes its ports on: it "
+                    "does not see the address a request comes from. Where it has to see it, "
+                    "install it with Podman.",
+                    name=name,
+                )
             case Can.SERVE_ENTRY:
                 return tr(
                     "A public entry in a Proxmox container never loads its configuration. Move "

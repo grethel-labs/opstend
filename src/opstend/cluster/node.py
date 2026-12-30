@@ -814,6 +814,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 raise HTTPException(409, f"OpenBao: {exc}") from exc
             # Anything sent as stdin comes first (a request on one line), the secret after it.
             data = (data or b"") + value.encode()
+        data = rt.before_exec(argv, data)
         # Storing or unpacking a backup is part of a copy: a restart waits for it too.
         stores = argv[1:] == [backups.STORE]
         kept = backups.kept_by(data) if stores else ""

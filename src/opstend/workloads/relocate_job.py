@@ -23,6 +23,7 @@ from opstend.core import inflight
 from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.store import Store
+from opstend.entry import callers
 from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import joined, said, tr, trn
 from opstend.workloads import backends, comeback, guest_reach, guests, relocate, runtime_resume
@@ -209,6 +210,8 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
     if w.guest:
         return tr("Moving an application out of its own VM is not offered yet.")
     if why := offered.get(runtime, ""):
+        return why
+    if why := callers.move_problem(store, w, runtime):
         return why
     # Where no port can be passed on to a virtual machine (#921, #926).
     if backends.traits_of(runtime).own_machine and _port_would_stop(w, runtime, store):

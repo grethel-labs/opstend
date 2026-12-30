@@ -634,11 +634,13 @@ async def test_a_network_limit_is_taken_where_openbao_sees_the_real_address(rt, 
         ("host does not answer", "could not make sure"),
         ("host not managed", "could not make sure"),
         ("guest of its own", "guest of its own"),
+        ("a Proxmox container", "guest of its own"),
     ],
 )
 async def test_a_network_limit_that_could_lock_the_application_out_is_refused(rt, bao, case, says):
     await in_use(rt, bao)
-    host = behind_forwarder(rt, "proxmox-vm" if case == "guest of its own" else "podman")
+    guests = {"guest of its own": "proxmox-vm", "a Proxmox container": "proxmox-lxc"}
+    host = behind_forwarder(rt, guests.get(case, "podman"))
     if case == "sees the forwarder":
         bao.seen_from = FORWARDER
     if case == "host does not answer":

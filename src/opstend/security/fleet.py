@@ -31,6 +31,7 @@ from opstend import i18n, vulndata
 from opstend.cluster.consensus import Role
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
+from opstend.entry import callers
 from opstend.entry import service as entry_service
 from opstend.i18n import said, tr, trn
 from opstend.network.sources.proxmox_firewall import problem_text
@@ -724,6 +725,8 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
             for n in rt.store.list("node")
         ]
     )
+
+    notices += callers.notices(rt.store, entry_service.entries(rt.store, dict(rt.adapters())))
 
     if done.release:
         names = {str(n.get("host_id") or n["id"]): str(n.get("name") or n["id"])
