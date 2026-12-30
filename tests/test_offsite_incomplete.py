@@ -46,9 +46,13 @@ def only_adding(repo):  # noqa: F811
 
 
 def test_an_incomplete_copy_is_removed_at_once(repo):  # noqa: F811
-    with pytest.raises(offsite.OffsiteError, match="incomplete"):
+    with pytest.raises(offsite.OffsiteError, match="incomplete") as refused:
         push(repo)
     assert all_snapshots(repo) == []
+    # Short enough to be read where a job says why, with the file it was.
+    said = str(refused.value)
+    assert "at least one source file could not be read" in said and "data/b" in said
+    assert "message_type" not in said
 
 
 def test_where_nothing_can_be_removed_the_location_itself_says_which_one_is_incomplete(

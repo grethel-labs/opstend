@@ -831,7 +831,7 @@ def _backup(restic: Restic, tags: str, path: str) -> Any:
     except OffsiteError as exc:
         if exc.code != UNREAD:
             raise
-        said = f"some files could not be read, the copy is incomplete: {exc}"
+        said = f"the copy is incomplete: {_unread(str(exc))}"
         written = ""
         for line in exc.stdout.splitlines():
             if line.startswith("{") and '"summary"' in line:
@@ -839,6 +839,14 @@ def _backup(restic: Restic, tags: str, path: str) -> Any:
         if written and not _taken_out(restic, _full_id(restic, written)):
             said = f"{said}. It stays in the storage, marked, and is never offered"
         raise OffsiteError(said) from exc
+
+
+def _unread(said: str) -> str:
+    """restic's own sentence about it and the first file it names, out of its JSON lines:
+    the whole of them crowds out what a person needs to read."""
+    item = re.search(r'"item":"([^"]+)"', said)
+    named = f" ({item[1]})" if item else ""
+    return f"at least one source file could not be read{named}"
 
 
 def _taken_out(restic: Restic, snapshot: str) -> bool:
