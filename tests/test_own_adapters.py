@@ -121,15 +121,17 @@ def test_a_passed_build_can_be_corrected_with_a_hint_and_the_old_draft_loses_its
 
 def test_reading_a_reply_stays_fast_for_hostile_text():
     """Patterns that backtrack crawl on such text; reading it must grow only with its
-    length, and stay well under a second (CPU time, see growth).
+    length, and stay well under a second (CPU time, see growth). The largest input of the
+    growth measurement stays within the processor's cache: beyond it, neighbours that run
+    tests too make the large inputs slower per byte, which looks like growth.
     """
     from growth import LINEAR_AT_MOST, cpu_seconds, exponent
 
     def hostile(n):
-        return "<think>" * 5_000 * n + "```yaml\n" * 1_250 * n + "id:" + " " * 10_000 * n
+        return "<think>" * 1_250 * n + "```yaml\n" * 312 * n + "id:" + " " * 2_500 * n
 
     assert exponent(draft.split_reply, hostile, 1) < LINEAR_AT_MOST
-    assert cpu_seconds(lambda: draft.split_reply(hostile(4)), repeat=3) < 0.5
+    assert cpu_seconds(lambda: draft.split_reply(hostile(16)), repeat=3) < 0.5
 
 
 def test_a_reply_is_split_as_before():
