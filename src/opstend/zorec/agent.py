@@ -15,7 +15,7 @@ from mcp import types as mcp_types
 from opstend.ai_tools import bridge, server
 from opstend.api.auth import Role
 from opstend.i18n import tr
-from opstend.zorec import answering, calls
+from opstend.zorec import answering, calls, steps
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     Provider,
@@ -201,8 +201,8 @@ async def with_tools(
     gone: Callable[[], Awaitable[bool]] | None = None,
     known: str = "",
 ) -> Answer:
-    """`known`: what was looked up before the model was asked.
-    The model looks things up itself, with Zorec's tools over MCP."""
+    """The model looks things up itself, with Zorec's tools over MCP. `known`: what was
+    looked up before it was asked."""
     found = Collected()
     local: list[server.Local] = []
     rules = [AGENT_RULE] if agent else []
@@ -271,7 +271,9 @@ async def with_tools(
             reading = {t.name for t in offered if t.annotations and t.annotations.read_only_hint}
 
             async def run(call: ToolCall) -> tuple[str, bool]:
+                step = steps.looking(titles.get(call.name) or call.name, call.arguments)
                 result = await mcp.call_tool(call.name, call.arguments)
+                steps.end(step, bool(result.is_error))
                 text = "".join(
                     c.text for c in result.content if isinstance(c, mcp_types.TextContent)
                 )
@@ -291,7 +293,9 @@ async def with_tools(
             looking = calls.Calls(run, reading.__contains__, calls.seconds_for(question), room)
             stop = False
             for turn in range(ROUNDS + 1):
+                asking = steps.asking(turn)
                 reply = await answering.during(gone, provider.chat, system, messages, specs)
+                steps.end(asking)
                 if reply.cut and reply.tool_calls and turn < ROUNDS and not (gone and await gone()):
                     # Never run half a call: it is asked for again, or not at all.
                     seconds += reply.seconds

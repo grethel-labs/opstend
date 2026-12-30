@@ -36,7 +36,7 @@ from opstend.i18n import tr, trn
 from opstend.network.graph import explain
 from opstend.state import Fleet
 from opstend.zorec import agent as agent_loop
-from opstend.zorec import answering
+from opstend.zorec import answering, steps
 from opstend.zorec.agent import (
     AGENT_LOOK_RULE,
     AGENT_RULE,
@@ -57,6 +57,7 @@ from opstend.zorec.page import OUTLINE, Page, Refused
 from opstend.zorec.providers import (
     Provider,
     ProviderError,
+    TooLong,
     ToolsUnsupported,
 )
 from opstend.zorec.settings import Capability
@@ -972,7 +973,9 @@ class Zorec:
         async with toolbox.client([]) as mcp:
             titles = {t.name: t.title for t in (await mcp.list_tools()).tools}
             for target in why.targets:
+                step = steps.looking(titles.get(target.tool) or target.tool, {"id": target.id})
                 result = await mcp.call_tool(target.tool, {"id": target.id})
+                steps.end(step, bool(result.is_error))
                 text = "".join(
                     c.text for c in result.content if isinstance(c, mcp_types.TextContent)
                 )
@@ -1266,6 +1269,15 @@ class Zorec:
                 return direct
             if ruled:
                 return ruled
+            if isinstance(error, TooLong):
+                return Answer(
+                    tr(
+                        "This did not fit into the model's context window. Ask something "
+                        "narrower, or give the model a larger context window."
+                    ),
+                    "rules",
+                    state="limit",
+                )
             return Answer(
                 tr("The language model is not available right now ({exc}).", exc=error),
                 "rules",

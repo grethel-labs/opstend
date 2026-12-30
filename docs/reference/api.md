@@ -5534,6 +5534,11 @@ open: `route`, `params`, `title` and its elements (`index`). Of these the langua
 gets names, states and closed values, never a secret, and of typed text only its length
 unless an administrator allowed more (`POST /api/zorec/share-typed`).
 
+With `Accept: application/x-ndjson` the answer comes as lines of JSON: what Zorec is
+doing (`{"type": "step", "n", "state", "text"}`), `{"type": "keepalive"}` while it is
+silent, then `{"type": "answer", ...}` or `{"type": "error", "detail"}`. Closing the
+connection stops the question; a tool call that began ends.
+
 Role: **viewer**.
 
 Body (`Ask`):
