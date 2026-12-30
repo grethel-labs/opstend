@@ -658,3 +658,11 @@ def test_a_kill_after_which_the_unit_ran_again_explains_nothing_now():
 def test_an_old_kill_is_no_cause_for_an_application_that_runs_well():
     found = of_app(memory=[killed(utcnow() - timedelta(hours=2))])
     assert found["causes"] == []
+
+
+def test_an_object_is_found_by_its_name_too(client):
+    # Seen live: a small model asked for "Advisories", the name the person used.
+    for name, ident in (("Uptime Kuma", "kuma"), ("uptime kuma", "kuma"), ("nuc-c", "linux:nuc-c")):
+        answer = client.get(f"/api/diagnose/objects/{name}")
+        assert answer.status_code == 200, name
+        assert answer.json()["target"]["id"] == ident
