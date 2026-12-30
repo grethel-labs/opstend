@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import math
 import re
 import time
@@ -65,6 +66,7 @@ from opstend.workloads import (
     redefine,
     requirements,
     set_aside,
+    sizing,
     subscribed,
     thinning,
     upstream,
@@ -110,13 +112,22 @@ from opstend.workloads.models import (
     promote,
     sandbox_from,
 )
-from opstend.workloads.plan import candidates, isolation_summary, reservations
+from opstend.workloads.plan import (
+    MEMORY_SHARE,
+    Reserved,
+    candidates,
+    isolation_summary,
+    memory_committed,
+    reservations,
+)
 from opstend.workloads.ports import Listener, read_listeners
 from opstend.workloads.reviews import rules as review_rules
 from opstend.workloads.updates import AppUpdates
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.api.workloads")
 
 
 def made_on(w: Any, host: str) -> list[str]:
@@ -183,6 +194,11 @@ class NewSettings(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)  # setting name -> value (write-only)
     # Per service of a subscription: "household", "person:<name>" or "typed".
     subscriptions: dict[str, str] = Field(default_factory=dict)
+    # Memory limit per service in MB (`workloads.sizing`); null: the adapter's own again.
+    memory: dict[str, int | None] = Field(default_factory=dict)
+    # No room to try the change beside the running application: without that trial. Only a
+    # person signed in to the web app can approve such a job.
+    allow_without_trial: bool = False
 
 
 class Rewire(BaseModel):
@@ -810,6 +826,8 @@ def routes(
             # The services it uses: whether it is connected, and if not, why.
             "uses": dump(uses.status(rt, w)),
             "deploy_blocked": deploy_blocked(w),
+            # A machine of its own: its memory cannot be changed yet.
+            "memory_fixed": traits_of(w.runtime).own_machine,
             "ended": ended(w),
             "clone_address": clone_address.offer(
                 w, next((h.address for h in hosts() if h.id == w.host_id), "")
@@ -1337,6 +1355,79 @@ def routes(
     def by_a_tool(s: Any, request: Request | None) -> bool:
         """A model asks itself, or the values are a model's (a button of Zorec)."""
         return s.ai or (request is not None and bridge.SESSION in request.scope)
+
+    async def used_above(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> dict[str, Any]:
+        """What a service takes just now where that is more than the limit it would get."""
+        runner = rt.host_runner(w.host_id or "")
+        if runner is None:
+            return {}
+        limits = {x.name: x.memory_mb for x in sizing.sized(w, adapter, chosen).services}
+        lower = [x.name for x in w.services if limits[x.name] < x.memory_mb]
+        if not lower:
+            return {}
+        # Not every runtime can say it.
+        ask = getattr(backend_for(w), "memory_used", None)
+        if ask is None:
+            return {}
+        try:
+            used = await asyncio.wait_for(ask(runner, w), 5)
+        except Exception as exc:  # a host that does not answer, however it fails
+            log.info("could not read what %s uses: %s", w.id, exc)
+            return {}
+        over = {n: used[n] for n in lower if used.get(n, 0) > limits[n]}
+        return {"memory_used": over} if over else {}
+
+    def sized_by_a_person(
+        w: Workload, adapter: Adapter, body: NewSettings, s: Any, request: Request | None
+    ) -> dict[str, Any]:
+        """What the step says of the chosen memory limits, when the server can give them."""
+        if by_a_tool(s, request):
+            raise HTTPException(
+                403,
+                tr("A memory limit is chosen by a person on the application's page, never "
+                   "by an AI."),
+            )  # fmt: skip
+        if traits_of(w.runtime).own_machine:
+            raise HTTPException(
+                409,
+                tr("{name} has a machine of its own. Its memory cannot be changed yet.",
+                   name=w.name),
+            )  # fmt: skip
+        if old := holdback.old_nodes(rt, sizing.FEATURE):
+            raise HTTPException(
+                409,
+                tr("Update OpsTend on these nodes first: {names}. An older version would not "
+                   "keep the chosen memory limit.", names=", ".join(old)),
+            )  # fmt: skip
+        try:
+            chosen = sizing.changed(w, adapter, body.memory)
+        except ValueError as exc:
+            status = 409 if exc.args[0] == tr("Nothing would change.") else 422
+            raise HTTPException(status, str(exc)) from exc
+        total = sizing.sized(w, adapter, chosen).resources.memory_mb
+        host = next((h for h in hosts() if h.id == w.host_id), None)
+        step: dict[str, Any] = {"memory": chosen}
+        if host is None or not host.capacity.memory_mb:
+            return step
+        held = reservations(workloads()).get(host.id, Reserved())
+        free = int(host.capacity.memory_mb * MEMORY_SHARE) - memory_committed(host, held)
+        more = max(0, total - w.resources.memory_mb)
+        if more > free:
+            raise HTTPException(
+                409,
+                tr("{host} has {free} MB free for applications; this needs {more} MB more.",
+                   host=host.name, free=max(0, free), more=more),
+            )  # fmt: skip
+        if total > free - more and w.state == WorkloadState.RUNNING:
+            if not body.allow_without_trial:
+                raise HTTPException(
+                    409,
+                    tr("{host} has no room to try this on a copy beside the running "
+                       "application. It can be changed without that trial; the backup made "
+                       "right before stays the way back.", host=host.name),
+                )  # fmt: skip
+            step |= {"untried": True, "no_room": True, PERSON: True}
+        return step
 
     def typed_by_a_person(
         adapter: Adapter, settings: dict[str, Any], secrets: dict[str, str]
@@ -2136,7 +2227,10 @@ def routes(
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        if not plain and not secret_names and not rebound:
+        sizes = sized_by_a_person(w, adapter, body, s, request) if body.memory else {}
+        if sizes:
+            sizes |= await used_above(w, adapter, sizes["memory"])
+        if not plain and not secret_names and not rebound and not sizes:
             raise HTTPException(409, tr("Nothing would change."))
         values: dict[str, str] = {name: secrets_given[name] for name in secret_names}
         composed = configure.recomposed(adapter, {*plain, *secret_names})
@@ -2171,6 +2265,7 @@ def routes(
         if rebound:
             params["subscriptions"] = rebound
             record_bindings(s.user, w.id, rebound)
+        params.update(sizes)
         step = Step(action="workload.configure", params=params)
         steps = await corrected(w, step) if w.state == WorkloadState.FAILED else [step]
         return await job(

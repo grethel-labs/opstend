@@ -33,7 +33,7 @@ from opstend.core.models import Host, Model, Node, NodeState
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import ingress, pending, requirements, stored_adapters, uses
+from opstend.workloads import ingress, pending, requirements, sizing, stored_adapters, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType, sealed
 from opstend.workloads.models import (
     DIRECTORY_SCOPES,
@@ -345,9 +345,12 @@ def rebuilt(
     target.uses = list(new.uses)
     target.tests = built.tests
     target.network = merged_network(current.network, base.network if base else None, new.network)
+    # Without a chosen memory limit: that is put back on the new adapter's services.
+    mine = sizing.sized(current, base, {}) if current.memory and base else current
     target.resources = merged_resources(
-        current.resources, base.resources if base else None, new.resources
+        mine.resources, base.resources if base else None, new.resources
     )
+    sizing.put_on(target, current.memory)
     # Devices come from `devices` and from `requires`; the record of the latter tells a
     # person's own choice from the adapter's.
     before_devices = (
@@ -661,6 +664,17 @@ def describe(
             lines.append(trn('{service}: at most {cpus} CPU and {memory} MB memory', "{service}: at most {cpus} CPUs and {memory} MB memory",
                             service=name, cpus=service.cpus, memory=service.memory_mb, by='cpus'))  # fmt: skip
             fixes = False
+        suggested = next((s.memory_mb for s in new.services if s.name == name), 0)
+        if (chosen := target.memory.get(name)) and suggested > chosen:
+            lines.append(
+                tr(
+                    "{service} stays at the {chosen} MB you chose; the new version suggests "
+                    "{suggested} MB",
+                    service=name,
+                    chosen=chosen,
+                    suggested=suggested,
+                )
+            )
         if prev is not None and (prev.env, prev.command, prev.health, prev.user) != (
             service.env,
             service.command,

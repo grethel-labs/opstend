@@ -335,6 +335,16 @@ Ciò che è approvato sono l'applicazione e le sue porte, non un indirizzo: le r
 
 L'approvazione segue l'applicazione. Quando viene spostata o ripristinata su un altro host con ufw, il job dice che cosa viene aperto lì; un ripristino dopo il guasto di un host apre lì le stesse cose, mai di più, e lo dice. Sull'host lasciato le regole spariscono quando vi viene rimossa la vecchia copia.
 
+## Il limite di memoria di un'applicazione
+
+Nella pagina dell'applicazione, sotto Impostazioni, c'è il limite di memoria di ogni servizio. Una modifica è un lavoro che dice il valore vecchio e quello nuovo, viene prima provata su una copia e riavvia l'applicazione.
+
+- Un limite più alto è accettato solo finché il server ha memoria libera per le applicazioni. Se la copia non sta accanto all'applicazione in funzione, la modifica si può fare senza la prova; la approva una persona, e il backup fatto subito prima è la via di ritorno.
+- Un limite inferiore a quello che il servizio usa adesso è possibile, e il lavoro dice il numero. Se poi l'applicazione resta senza memoria, la sua diagnosi nomina la scelta.
+- Un aggiornamento della descrizione dell'applicazione e un ripristino conservano il limite scelto. «Ripristina il valore proposto» torna al valore che l'applicazione suggerisce.
+- Lo sceglie solo una persona, non un programma di IA. Zorec può compilare il campo; il pulsante lo premi tu.
+- Le applicazioni con una macchina virtuale propria non si possono ancora modificare. Nemmeno la porta.
+
 ## Rimuovere un'applicazione e ritrovare i suoi dati
 
 Rimuovendo un'applicazione i suoi dati restano se non li elimini: le cartelle dei dati, i backup,

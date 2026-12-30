@@ -69,20 +69,28 @@ export function GeneratedSecrets({ workload, specs }: { workload: string; specs:
 }
 
 /** Change what a person set when installing. Generated and composed secrets are not shown. */
-export function AppSettings({ workload, specs, values, onStart, engine = false }: {
+export function AppSettings({ workload, specs, values, onStart, engine = false, services, chosen, suggested, ownMachine = false }: {
   workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => Promise<ActionResult>;
   engine?: boolean; // an AI engine: its model changes through the job Replace the model
+  services: { name: string; memory_mb: number }[];
+  chosen: Record<string, number>; // memory limits a person chose
+  suggested: { name: string; memory_mb: number }[]; // the adapter's own
+  ownMachine?: boolean; // a VM of its own: its memory cannot be changed yet
 }) {
   const t = useT();
   const editable = specs.filter((s) => !s.template && !(s.type === "secret" && s.generate) && !(engine && s.name === "model"));
   const [changed, setChanged] = useState<Record<string, unknown>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
-  if (editable.length === 0) return null;
+  const [memory, setMemory] = useState<Record<string, string | null>>({}); // null: the adapter's own again
+  const [untried, setUntried] = useState(false);
   const value = (s: SettingSpec) => (s.name in changed ? changed[s.name] : (values[s.name] ?? s.default ?? ""));
   const isOn = (v: unknown) => v === true || v === "true";
-  const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length;
+  const sizes = Object.fromEntries(Object.entries(memory)
+    .filter(([name, v]) => v === null || (v !== "" && Number(v) !== services.find((s) => s.name === name)?.memory_mb))
+    .map(([name, v]) => [name, v === null ? null : Number(v)]));
+  const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length + Object.keys(sizes).length;
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
-  const apply = () => onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) }));
+  const apply = () => onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)), memory: sizes, allow_without_trial: untried }));
   return (
     <Section id="app/settings" name={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
       {engine && (
@@ -109,6 +117,28 @@ export function AppSettings({ workload, specs, values, onStart, engine = false }
           return <Setting key={s.name} {...common} type={s.type === "number" ? "number" : "text"} value={String(value(s))} onChange={(v: string) => set(s.name, v)} />;
         })}
       </div>
+      {ownMachine ? (
+        <Text id="app/settings/memory" name={t("Memory")}><p className="small muted">{t("This application has a machine of its own. Its memory cannot be changed yet.")}</p></Text>
+      ) : (
+        <div className="app-settings">
+          {services.map((s) => {
+            const own = suggested.find((x) => x.name === s.name)?.memory_mb;
+            const draft = memory[s.name];
+            return (
+              <Setting key={s.name} id={`app/settings/memory/${s.name}`} name={t("Memory limit of {service} (MB)", { service: s.name })} field={`memory-${s.name}`}
+                type="number" edited={s.name in sizes} value={draft === null ? String(own ?? "") : (draft ?? String(s.memory_mb))}
+                onChange={(v: string) => setMemory({ ...memory, [s.name]: v })}
+                origin={own !== undefined ? t("The application suggests {memory} MB. A change restarts it, so it is away for a moment.", { memory: own }) : undefined}>
+                {s.name in chosen && draft !== null && <Button id={`app/settings/memory/${s.name}/reset`} name={t("Reset to default")} effect="look" look="quiet" small onPress={() => setMemory({ ...memory, [s.name]: null })} />}
+              </Setting>
+            );
+          })}
+          {Object.keys(sizes).length > 0 && (
+            <Setting id="app/settings/memory/untried" name={t("Change it without trying it on a copy first")} type="yes-no" value={untried} onChange={setUntried}
+              help={t("For a server with no room to run a second copy. The backup made right before stays the way back.")} />
+          )}
+        </div>
+      )}
       <div className="row"><Button id="app/settings/apply" name={t("Apply changes")} effect="change" disabled={count === 0 && t("Nothing is changed.")} onPress={apply} /></div>
     </Section>
   );

@@ -1,0 +1,78 @@
+"""The memory limit a person chose for a service of an application (#1225).
+
+The services carry the limit that is in force; `Workload.memory` says which of them a
+person chose, so that an update of the adapter or a restore puts the choice back on. The
+application's own `resources.memory_mb`, which placing it counts, moves by the difference.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from opstend.i18n import tr
+
+if TYPE_CHECKING:
+    from opstend.workloads.catalog import Adapter
+    from opstend.workloads.models import Workload
+
+# In a node's feature list: it keeps a chosen memory limit when it stores an application.
+FEATURE = "app-sizes"
+MINIMUM_MB = 32
+MAXIMUM_MB = 1024 * 1024
+
+
+def _set(w: Workload, limits: dict[str, int]) -> None:
+    for service in w.services:
+        if (mb := limits.get(service.name)) is not None:
+            w.resources.memory_mb = max(1, w.resources.memory_mb + mb - service.memory_mb)
+            service.memory_mb = mb
+
+
+def changed(w: Workload, adapter: Adapter, wanted: dict[str, int | None]) -> dict[str, int]:
+    """What is chosen after `wanted`: a limit in MB per service, None for the adapter's
+    own again. Raises what cannot be chosen, and when nothing would change."""
+    defaults = {s.name: s.memory_mb for s in adapter.services}
+    now = {s.name: s.memory_mb for s in w.services}
+    out = dict(w.memory)
+    differs = False
+    for name, mb in wanted.items():
+        if name not in now or name not in defaults:
+            raise ValueError(tr("The application has no service “{name}”.", name=name))
+        if mb is None:
+            out.pop(name, None)
+        elif MINIMUM_MB <= mb <= MAXIMUM_MB:
+            out[name] = mb
+        else:
+            raise ValueError(
+                tr("A service needs at least {minimum} MB of memory.", minimum=MINIMUM_MB)
+            )
+        differs = differs or now[name] != (defaults[name] if mb is None else mb)
+    if not differs:
+        raise ValueError(tr("Nothing would change."))
+    return out
+
+
+def sized(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> Workload:
+    """A copy of `w` with exactly the limits `chosen`; every other service it chose before
+    goes back to the adapter's."""
+    out = w.model_copy(deep=True)
+    defaults = {s.name: s.memory_mb for s in adapter.services}
+    _set(out, {name: defaults[name] for name in w.memory if name in defaults} | chosen)
+    out.memory = dict(chosen)
+    return out
+
+
+def put_on(target: Workload, chosen: dict[str, int]) -> None:
+    """The person's choice on an application built anew from its adapter, for the services
+    it still has."""
+    names = {s.name for s in target.services}
+    target.memory = {name: mb for name, mb in chosen.items() if name in names}
+    _set(target, target.memory)
+
+
+def carried(then: Workload, today: Workload) -> Workload:
+    """`then`, an earlier state of the application, with the limits chosen today."""
+    if today.memory or then.memory:
+        _set(then, {s.name: s.memory_mb for s in today.services})
+    then.memory = dict(today.memory)
+    return then

@@ -33,6 +33,7 @@ export type Workload = {
   host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
   services: Svc[]; settings: Record<string, unknown>; secrets: Record<string, string>; resources: { cpus: number; memory_mb: number; storage_gb: number };
+  memory?: Record<string, number>; // limits a person chose
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; started_at?: string | null; sandbox_of: string | null;
   tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean; role?: Role;
 };

@@ -423,6 +423,7 @@ def application(
         )
         if len(found.causes) > 1:
             found.causes = [c for c in found.causes if c["kind"] != "failed"]
+    _chosen_memory(found, app, href)
     target = {"kind": "application", "id": app["id"], "title": name, "href": href}
     return _result(
         found,
@@ -499,6 +500,31 @@ def _from_way_out(
             tr("Nothing gets out of {name}: its computer lets nothing through", name=name),
             tr("Look after the connection of its computer"),
             fact,
+        )
+
+
+def _chosen_memory(found: _Found, app: dict[str, Any], href: str) -> None:
+    """Out of memory with a limit a person chose (#1225): that choice, and the way back."""
+    ran_out = [c for c in found.causes if c["kind"] == Kind.OUT_OF_MEMORY]
+    defaults = {
+        str(s.get("name")): s.get("memory_mb")
+        for s in (app.get("definition") or {}).get("services") or []
+    }
+    for service, mb in (app.get("memory") or {}).items():
+        suggested = defaults.get(service)
+        if not ran_out or not suggested or suggested <= mb:
+            continue
+        said = {"service": service, "chosen": mb, "suggested": suggested}
+        ran_out[0]["evidence"].append(
+            found.fact(
+                tr("A person set the memory of {service} to {chosen} MB; the application "
+                   "suggests {suggested} MB", **said),
+                href=href,
+                current=True,
+            )
+        )  # fmt: skip
+        ran_out[0]["next_step"] = tr(
+            "Set the memory of {service} back to {suggested} MB on the application's page", **said
         )
 
 

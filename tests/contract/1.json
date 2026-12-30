@@ -3154,6 +3154,8 @@
     "path:workload_id"
    ],
    "body": [
+    "allow_without_trial",
+    "memory",
     "secrets",
     "settings",
     "subscriptions"

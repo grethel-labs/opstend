@@ -607,8 +607,10 @@ class UpdateOps(BackupOps):
         *,
         way_out: NetworkPolicy | None = None,
         untried: bool = False,
+        skip: str = "",
     ) -> dict[str, Any]:
-        """Switch to new settings, on the same careful path as an update."""
+        """Switch to new settings, on the same careful path as an update. `skip`: why no
+        copy is tried, in a step a person approved."""
 
         async def failed(_reason: str, _no_trial: bool) -> None:
             return None
@@ -628,6 +630,7 @@ class UpdateOps(BackupOps):
             failed=failed,
             way_out=way_out,
             untried=untried,
+            skip=skip,
         )
 
     def running(self, workload_id: str) -> Workload:
@@ -681,6 +684,7 @@ class UpdateOps(BackupOps):
         inspect: trials.Inspect | None = None,
         without_trial: bool = False,
         blocks: bool = False,
+        skip: str = "",
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
@@ -723,7 +727,7 @@ class UpdateOps(BackupOps):
         target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
-        gap = backups.no_sandbox(current)
+        gap = (skip if untried else "") or backups.no_sandbox(current)
         sealed = backups.sealed_copy(current)
         if sealed and without_trial and untried and not only_try:
             gap = tr("It was asked for without a trial.")

@@ -241,6 +241,7 @@ from opstend.workloads import (
     runtime_resume,
     set_aside,
     silent_machine,
+    sizing,
     stored_adapters,
     subscribed,
     transfer,
@@ -304,6 +305,7 @@ FEATURES = [
     emergency.FEATURE,
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
+    sizing.FEATURE,
     secretstore.FEATURE,
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions

@@ -134,6 +134,9 @@ class PodmanHost(Runner):
             return 0, DIGEST, ""
         if what == "logs":
             return 0, "\n".join(self.containers[a[-1]].log), ""
+        if what == "stats":
+            shown = [f"{n}\t12.5MB / 512MB" for n in a if n in self.containers]
+            return 0, "\n".join(shown), ""
         if what == "update":
             return 0, "", ""
         return handler[what](a if what in ("start", "stop", "restart") else a[1:])

@@ -80,6 +80,7 @@ from opstend.workloads import (
     relocate,
     requirements,
     set_aside,
+    sizing,
     stored_adapters,
     subscribed,
     superseded,
@@ -707,6 +708,39 @@ def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> N
             raise JobError(tr("This secret does not belong to the application."))
 
 
+def _sizes_said(store: Store, p: dict[str, Any]) -> str:
+    """Old and new memory limit of each service the step changes."""
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", p["workload"])
+    adapter = running_adapter(store, p["workload"])
+    if p.get("memory") is None or doc is None or adapter is None:
+        return ""
+    now = Workload.model_validate(doc)
+    then = sizing.sized(now, adapter, p["memory"])
+    used = p.get("memory_used") or {}
+    suggested = {s.name: s.memory_mb for s in adapter.services}
+    parts = []
+    for a, b in zip(now.services, then.services, strict=True):
+        if a.memory_mb == b.memory_mb:
+            continue
+        part = tr("{service} {old} MB → {new} MB", service=a.name, old=a.memory_mb, new=b.memory_mb)
+        if a.name in used:
+            part = tr(
+                "{change} (it holds about {used} MB just now and may be ended for lack of memory)",
+                change=part,
+                used=used[a.name],
+            )
+        elif b.memory_mb < min(a.memory_mb, suggested.get(a.name, 0)):
+            part = tr(
+                "{change} (the application suggests {suggested} MB)",
+                change=part,
+                suggested=suggested[a.name],
+            )
+        parts.append(part)
+    return joined(parts)
+
+
 def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     own_secrets(store, p["workload"], p["secrets"])
     changed = [*p["settings"], *p["secrets"], *p.get("subscriptions", {}), *p.get("removed", [])]
@@ -723,6 +757,14 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
             tr(labels[x]) if x in labels else entries.get(x, x) for x in sorted(set(names))
         )
 
+    sizes = _sizes_said(store, p)
+    if sizes and not changed:
+        said = tr(
+            "Change the memory of {workload}: {sizes}",
+            workload=_name(store, "workload", p["workload"]),
+            sizes=sizes,
+        )
+        return _without_trial_said(store, p, said)
     if p.get("failed"):
         return tr(
             "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy",
@@ -736,6 +778,8 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         workload=_name(store, "workload", p["workload"]),
         names=called(changed),
     )
+    if sizes:
+        said = tr("{said}. Memory: {sizes}", said=said, sizes=sizes)
     if p.get("removed"):
         said = tr(
             "{said}. Taken out, because {person} took back their yes: {names}"
@@ -5848,12 +5892,15 @@ class LiveBackend:
                 self.vault, ops.write, current, adapter, p
             )
             target = configure.reconfigured(
-                current, adapter, settings, secret_ids, p.get("subscriptions")
+                current, adapter, settings, secret_ids, p.get("subscriptions"), p.get("memory")
             )
             if p.get("failed"):
                 await self._save_workload(target.model_dump(mode="json"))
                 return {}
-            return dict(await ops.configure(current, target, untried=_untried(p)))
+            room: dict[str, str] = {}
+            if p.get("no_room"):
+                room["skip"] = tr("There is no room to try it beside the running application.")
+            return dict(await ops.configure(current, target, untried=_untried(p), **room))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend
             from opstend.workloads.models import NetworkPolicy
