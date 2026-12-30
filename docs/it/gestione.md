@@ -949,6 +949,7 @@ terminato da un segnale vengono ancora ritentati ogni cinque secondi.
 
 | Sintomo | Dove guardare |
 | --- | --- |
+| Un’applicazione non si avvia: l’intervallo di ID utente è troppo piccolo | l’installazione di un’applicazione su quella macchina propone di ampliare la riga `containers` di `/etc/subuid` e `/etc/subgid`; l’anteprima indica il vecchio e il nuovo intervallo. L’intervallo mantiene il primo ID, resta fuori da ogni altra riga dei due file e dagli ID degli account, e i contenitori in esecuzione mantengono i loro. Dove non è possibile senza rischi (più righe, nessuno spazio, file illeggibile) non viene proposto nulla: ampliarlo a mano |
 | App web non raggiungibile | `systemctl status opstend`, `journalctl -u opstend` |
 | Le azioni falliscono con "not allowed through the agent" | il comando non è nell'elenco consentito – per scelta |
 | Il nodo resta «Sospetto» | il nodo raggiunge la porta del cluster del leader (47471/tcp, TLS reciproco)? |

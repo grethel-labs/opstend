@@ -1001,6 +1001,7 @@ Errors at import and a process ended by a signal are still retried every five se
 
 | Symptom | Look at |
 | --- | --- |
+| An application does not start: the range of user ids is too small | installing an application on that host offers to widen the `containers` line of `/etc/subuid` and `/etc/subgid`; the preview names the old and the new range. The range keeps its first id, stays clear of every other line of both files and of the ids of accounts, and running containers keep the ids they have. Where that is not safely possible (several lines, no room, a file that cannot be read), nothing is offered: widen it by hand |
 | Web app not reachable | `systemctl status opstend`, `journalctl -u opstend` |
 | Actions fail with "not allowed through the agent" | the command is not on the allowlist – by design |
 | Node stays "suspect" | the node can reach the leader's cluster port (47471/tcp, mutual TLS)? |

@@ -209,6 +209,7 @@ from opstend.workloads import (
     guest_reach,
     guests,
     holdback,
+    hostprep,
     ingress,
     kept,
     locations,
@@ -322,6 +323,7 @@ FEATURES = [
     settings_change.PROOF_FEATURE,
     LXC_DATA_FEATURE,
     person_binding.FEATURE,
+    hostprep.WIDEN_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -4493,6 +4495,9 @@ class Runtime:
         )
         for machine in self.integrations.linux.values():
             machine.reach_names = wanted
+        for node in self.store.list("node"):
+            if (able := self.integrations.linux.get(node.get("host_id") or "")) is not None:
+                able.can_widen = hostprep.WIDEN_FEATURE in (node.get("features") or [])
 
     def configured_collectors(self) -> dict[str, str]:
         """Which node reads each Proxmox cluster that is set up in configuration files:

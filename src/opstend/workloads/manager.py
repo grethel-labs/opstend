@@ -383,6 +383,7 @@ def preview(
         w.bind(host_doc.address if host_doc else "0.0.0.0"),  # noqa: S104
         devices,
     )
+    plan = [*backend_for(w).host_steps(host_doc), *plan]
     return {
         "workload": w.model_dump(mode="json"),
         "candidates": [c.__dict__ for c in ranked],
@@ -591,11 +592,12 @@ def _advice(said: str, host: str) -> str:
     if NO_IDS.search(said):
         # Never "remove the line": the files of applications belong to ids of that range.
         return tr(
-            "The range of user ids for application containers on {host} is too small. In "
-            "/etc/subuid and /etc/subgid there, raise only the last number of the line that "
-            "starts with \u201ccontainers:\u201d to at least 65536, without reaching into "
-            "another user's range, then try again. Leave the number before it: the files of "
-            "applications belong to ids of this range.",
+            "The range of user ids for application containers on {host} is too small. Where "
+            "OpsTend can widen it safely, the next installation there does so, and its "
+            "preview names the change. Otherwise raise only the last number of the line that "
+            "starts with \u201ccontainers:\u201d in /etc/subuid and /etc/subgid there to at "
+            "least 65536, without reaching into another user's range, then try again. Leave the number before "
+            "it: the files of applications belong to ids of this range.",
             host=host,
         )
     if DISK_FULL.search(said):

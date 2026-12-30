@@ -263,6 +263,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="the same, only printing what stood in the way (root)",
     )
     sub.add_parser(
+        "id-range-widen",
+        help="widen a too small range of user ids for application containers "
+        "(the approved change as JSON on stdin, root)",
+    )
+    sub.add_parser(
         "router-apply", help="set the blocks between networks of this router (JSON on stdin, root)"
     )
     sub.add_parser(
@@ -614,6 +619,26 @@ def main(argv: list[str] | None = None) -> int:
         except subprocess.CalledProcessError as exc:
             said = (exc.stderr or "").strip() if isinstance(exc.stderr, str) else ""
             print(f"{exc.cmd[0]}: {said[-600:] or exc.returncode}", file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "id-range-widen":
+        import json
+        import socket
+
+        from opstend.i18n import tr
+        from opstend.workloads import hostprep
+
+        try:
+            print("; ".join(hostprep.widen(json.loads(sys.stdin.read(4096)))))
+        except hostprep.RangeChanged:
+            print(
+                tr(
+                    "The range of user ids on {host} is no longer as it was when this was "
+                    "approved, so nothing was changed. Try again.",
+                    host=socket.gethostname(),
+                ),
+                file=sys.stderr,
+            )
             return 1
         return 0
     if args.command == "router-apply":

@@ -404,6 +404,8 @@ class HostFacts:
     podman: bool = False
     podman_version: str = ""
     id_ranges: bool | None = None  # see `core.models.Facts.id_ranges`
+    id_widening: dict[str, list[int]] | None = None
+    id_widening_waits: bool = False
     libvirt: bool = False
     kvm: bool = False  # the processor can virtualise (vmx or svm)
     vm_missing: list[str] | None = None  # see `core.models.Facts.vm_missing`
@@ -708,6 +710,9 @@ class Linux:
         # Names an application requires this machine to reach (set by the runtime), and
         # what it answered for each, with when it was asked.
         self.reach_names: list[str] = []
+        # Whether its OpsTend can widen a range of user ids (set by the runtime).
+        self.can_widen = True
+        self.id_widening_waits = False
         self._reached: dict[str, tuple[bool, float]] = {}
         # zypper on Leap: the waiting updates, and which of them security patches bring
         self._patched: tuple[tuple[tuple[str, str], ...], set[str]] | None = None
@@ -715,22 +720,28 @@ class Linux:
     async def _out(self, argv: list[str], check: bool = True) -> str:
         return (await self.runner.run(argv, check=check)).stdout
 
-    async def _id_ranges(self) -> bool | None:
-        """`hostprep.gives_id_ranges` as the machine has it; None when it cannot be read
-        (also an older agent, which refuses the question)."""
+    async def _id_ranges(self) -> tuple[bool | None, hostprep.Widening | None]:
+        """`hostprep.gives_id_ranges` and `hostprep.widenings` as the machine has it;
+        None when it cannot be read (also an older agent, which refuses the question)."""
         found: list[str] = []
         try:
             for path in ("/proc/self/uid_map", "/proc/self/gid_map", "/etc/subuid", "/etc/subgid"):
                 said = await self.runner.run(["cat", path], check=False)
                 if said.code and path.startswith("/proc/"):
-                    return None
+                    return None, None
                 found.append(said.stdout if not said.code else "")
         except (CommandError, PermissionError, OSError):
-            return None
+            return None, None
         try:
-            return hostprep.gives_id_ranges(*found)
+            uid_map, gid_map, subuid, subgid = found
+            widening = hostprep.widenings(subuid, subgid, uid_map, gid_map) or None
+            self.id_widening_waits = bool(widening) and not self.can_widen
+            return (
+                hostprep.gives_id_ranges(*found),
+                widening if self.can_widen else None,
+            )
         except ValueError:
-            return None
+            return None, None
 
     async def _vm_missing(self) -> list[str]:
         async def there(argv: list[str]) -> bool:
@@ -763,7 +774,8 @@ class Linux:
         f.podman = podman.code == 0
         f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
-        f.id_ranges = await self._id_ranges()
+        f.id_ranges, f.id_widening = await self._id_ranges()
+        f.id_widening_waits = self.id_widening_waits
         if f.libvirt:
             # An older agent refuses the question: not known.
             with contextlib.suppress(CommandError, PermissionError, OSError):
@@ -894,6 +906,8 @@ class Linux:
                     kvm=f.kvm,
                     vm_missing=f.vm_missing,
                     id_ranges=f.id_ranges,
+                    id_widening=f.id_widening,
+                    id_widening_waits=f.id_widening_waits,
                 ),
                 tags=[
                     f"arch={f.arch}",

@@ -54,6 +54,7 @@ IMPORT_LINGER = 10.0  # seconds a failed import waits for its sender to stop
 # Fixed `opstend` subcommands that run as root; their input is validated there.
 OPSTEND_COMMANDS = (
     "prepare-containers",
+    "id-range-widen",  # JSON on stdin, worked out again and compared there
     "ssh-keys-only",
     "proxmox-repositories",
     "vpn-apply",

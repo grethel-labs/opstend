@@ -115,6 +115,11 @@ class PodmanBackend:
 
     # --- create, remove ------------------------------------------------------------
 
+    def host_steps(self, host: Host | None) -> list[Command]:
+        """What `host` needs changed before an application can be set up on it; shown
+        in the preview and run before the create plan."""
+        return podman_plans.widen_steps(host)
+
     def create_plan(
         self,
         w: Workload,

@@ -417,6 +417,13 @@ def candidates(
             for d, outcome, text in missing
         ]
         checks += requirements.memory_advice(workload)
+        if h.facts is not None and h.facts.id_widening_waits:
+            said = tr(
+                "Update OpsTend on {host} first: then it can widen the range of user ids for "
+                "application containers there, which is too small.",
+                host=h.name,
+            )
+            checks.append(requirements.result("", "container", "advice", said, h.name))
         for text in port_conflicts(workload, h, others or [], (listening or {}).get(h.id)):
             lacks("ports", text)
         reasons = [c["text"] for c in checks if c["outcome"] in requirements.BLOCKING]
@@ -980,6 +987,28 @@ def _ufw(w: Workload, action: str, said: str) -> Command:
     return Command(
         [OPSTEND, "guest-forward"], said, stdin_text=json.dumps(request), check=action == "allow"
     )
+
+
+def widen_steps(host: Host | None) -> list[Command]:
+    """The steps that widen a too small range of user ids before an application is set up
+    on `host`; each names the old range and the new one."""
+    if host is None or host.facts is None:
+        return []
+    return [
+        Command(
+            [OPSTEND, "id-range-widen"],
+            tr(
+                "Widen the user ids for application containers in /etc/{file} on {host} "
+                "from {old} to {new}",
+                file=name,
+                host=host.name,
+                old=f"{first}\u2013{first + old - 1}",
+                new=f"{first}\u2013{first + new - 1}",
+            ),
+            stdin_text=json.dumps({name: [first, old, new]}),
+        )
+        for name, (first, old, new) in sorted((host.facts.id_widening or {}).items())
+    ]
 
 
 def podman_plan(
