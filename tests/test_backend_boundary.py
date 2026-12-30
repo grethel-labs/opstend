@@ -45,6 +45,7 @@ ALLOWED_PODMAN = {
     "security/scanner_trust.py",
     # Hosts as integrations, the agent's rules, and what a spec may run.
     "adapters/linux.py",
+    "agent_places.py",
     "agent_rules.py",
     "deploy/spec.py",
 }

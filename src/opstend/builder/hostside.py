@@ -32,7 +32,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from opstend.agent_rules import BUILD_ROOT, BUILT_IMAGE
+from opstend.agent_places import BUILDS, drop_former_builds
+from opstend.agent_rules import BUILT_IMAGE
 from opstend.forge import Repository
 
 MAX_ARCHIVE = 512 * 1024 * 1024  # bytes of a source archive
@@ -121,7 +122,7 @@ def _members(tar: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
 
 
 def fetch(
-    request: dict[str, Any], root: str = BUILD_ROOT, opener: Any = None, token: str = ""
+    request: dict[str, Any], root: str = BUILDS, opener: Any = None, token: str = ""
 ) -> dict[str, Any]:
     build, owner, repo, commit = (
         str(request.get(k, "")) for k in ("build", "owner", "repo", "commit")
@@ -166,7 +167,7 @@ def fetch(
     return {"sha256": digest.hexdigest(), "bytes": size}
 
 
-def read(request: dict[str, Any], root: str = BUILD_ROOT) -> dict[str, Any]:
+def read(request: dict[str, Any], root: str = BUILDS) -> dict[str, Any]:
     """One file of the fetched source (the Containerfile), so a private repository is read
     on this host only, never by the host that leads."""
     build, path = str(request.get("build", "")), str(request.get("path", ""))
@@ -183,7 +184,7 @@ def read(request: dict[str, Any], root: str = BUILD_ROOT) -> dict[str, Any]:
     return {"text": text.decode("utf-8", errors="replace")}
 
 
-def remove(request: dict[str, Any], root: str = BUILD_ROOT) -> dict[str, Any]:
+def remove(request: dict[str, Any], root: str = BUILDS) -> dict[str, Any]:
     build = str(request.get("build", ""))
     if not BUILD.fullmatch(build):
         raise ValueError("invalid build request")
@@ -200,6 +201,7 @@ def cli_source() -> int:
         return 1
     first, _, rest = sys.stdin.buffer.read(64 * 1024).partition(b"\n")
     request = json.loads(first or b"{}")
+    drop_former_builds()
     try:
         if request.get("action") == "fetch":
             answer = fetch(request, token=rest.decode().strip())

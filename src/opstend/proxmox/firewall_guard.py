@@ -29,8 +29,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -45,7 +47,11 @@ from opstend.i18n import said
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import OPTIONS, ChangeError, clean_options
 
-STATE = Path("/var/lib/opstend/firewall-guard")
+log = logging.getLogger(__name__)
+
+STATE = Path("/var/lib/opstend-firewall-guard")
+# Where versions before this one kept it: a way back armed just before the update still counts.
+FORMER_STATE = Path("/var/lib/opstend/firewall-guard")
 LOG = Path("/var/log/pve-firewall.log")
 MAX_DROPS = 20000  # far more than a look apart adds: none may fall out
 LOG_TAIL = 4 * 1024 * 1024  # bytes of the log that are read, from its end
@@ -161,9 +167,11 @@ class Guard:
         state: Path = STATE,
         command: Callable[[], str] = own_command,
         now: Callable[[], float] = time.time,
+        former: Path = FORMER_STATE,
     ) -> None:
         self.run = run
         self.state = state
+        self.former = former
         self.command = command
         self.now = now
         self.log = LOG
@@ -171,11 +179,45 @@ class Guard:
     def _file(self, id_: str, name: str = "armed") -> Path:
         return self.state / f"{id_}.{name}"
 
+    def _bring(self, id_: str) -> None:
+        """What a version before this one armed is kept where this one looks for it. The
+        folder it lies in is the service's: only a file of root's own counts, and nothing
+        in it keeps the way back from working. Only one of the timer, `confirm` and
+        `restore` brings it over."""
+        names = ("armed", "confirmed", "rolled", "restored")
+        if any(self._file(id_, name).exists() for name in names):
+            return
+        for name in names:
+            old = self.former / f"{id_}.{name}"
+            try:
+                with os.fdopen(os.open(old, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as handle:
+                    seen = os.fstat(handle.fileno())
+                    if not (
+                        stat.S_ISREG(seen.st_mode)
+                        and seen.st_uid == os.geteuid()
+                        and seen.st_nlink == 1
+                    ):
+                        raise ValueError("not a file of root's own")
+                    found = json.loads(handle.read(MAX_REQUEST))
+                    if not isinstance(found, dict):
+                        raise ValueError("not a state")
+                mine = self.former / f"{id_}.{name}.{os.getpid()}"
+                old.rename(mine)
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as exc:
+                log.warning("the state %s.%s of an earlier version is left out: %s", id_, name,
+                            type(exc).__name__ if isinstance(exc, OSError) else exc)  # fmt: skip
+                continue
+            self._write(self._file(id_, name), found)
+            mine.unlink(missing_ok=True)
+            return
+
     def _write(self, path: Path, data: dict[str, Any]) -> None:
         self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.state, 0o700)
         temp = path.with_suffix(".tmp")
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as handle:
             json.dump(data, handle)
         temp.replace(path)
@@ -192,6 +234,8 @@ class Guard:
     # -- the operations ------------------------------------------------------------
 
     def handle(self, req: Request) -> dict[str, Any]:
+        if req.op in ("confirm", "restore", "status"):
+            self._bring(req.id)
         if req.op == "arm":
             return self.arm(req)
         if req.op == "confirm":
@@ -322,6 +366,7 @@ def cli(
             if not re.fullmatch(r"[0-9a-f]{12}", rollback):
                 print("not an id", file=sys.stderr)
                 return 2
+            guard._bring(rollback)
             print(json.dumps({"state": guard.rollback(rollback)}))
             return 0
         text = (read or sys.stdin.read)(MAX_REQUEST)

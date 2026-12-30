@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from opstend import agent_rules, distro_profiles, packages
+from opstend import agent_places, agent_rules, distro_profiles, packages
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
@@ -390,9 +390,10 @@ class Agent:
                     out = await self._package_run(argv, env, limit, job, noted, gone)
                     fetched = out.pop("run", "") if out else ""
                 if out is None:
-                    result = await runner.run(
-                        argv, check=False, timeout=limit, env=env, input_data=stdin
-                    )
+                    with agent_places.ready(argv) as command:
+                        result = await runner.run(
+                            command, check=False, timeout=limit, env=env, input_data=stdin
+                        )
                     out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
                     if result.stopped:
                         out["stopped"] = True

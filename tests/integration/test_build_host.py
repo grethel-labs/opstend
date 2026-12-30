@@ -7,7 +7,7 @@ The source is this repository at the commit under test; the Containerfile is
 through the proxy and the allowed host without the proxy, and writes down what it
 reached. Every command goes through the rules of the root agent.
 
-Changes the machine it runs on (containers, images, /var/lib/opstend/builds), so it runs
+Changes the machine it runs on (containers, images, /var/lib/opstend-builds), so it runs
 only where the job asks for it: `ENTRY_HOST=1` and `BUILD_COMMIT`, with Podman and sudo
 without a password, and a way to github.com.
 """
@@ -22,6 +22,7 @@ from test_entry_host import EDGE, OPSTEND, SUDO, sudo
 from test_rehearsal_host import Here
 
 import host_guard
+from opstend import agent_places
 from opstend.builder import image
 from opstend.builder.built import containerfile_path
 
@@ -44,7 +45,7 @@ def commit():
 @pytest.fixture
 def its_build_folder(monkeypatch):
     """This test runs on a real host and looks whether its own build folder is gone."""
-    monkeypatch.setattr(host_guard, "allowed", (image.folder("ci1"),))
+    monkeypatch.setattr(host_guard, "allowed", (f"{agent_places.BUILDS}/ci1",))
 
 
 def leftovers(build_id: str) -> list[str]:
@@ -53,8 +54,9 @@ def leftovers(build_id: str) -> list[str]:
         seen = sudo("podman", *kind.split(), "--format", "{{.Names}}" if kind == "ps -a" else
                     "{{.Name}}", check_=False).stdout.split()  # fmt: skip
         out += [name for name in seen if f"build-{build_id}" in name]
-    if os.path.exists(f"{image.folder(build_id)}"):
-        out.append(image.folder(build_id))
+    kept = f"{agent_places.BUILDS}/{build_id}"
+    if os.path.exists(kept):
+        out.append(kept)
     return out
 
 
