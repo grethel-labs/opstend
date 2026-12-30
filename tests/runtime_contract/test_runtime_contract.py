@@ -8,8 +8,8 @@ that Podman, Proxmox VE or libvirt answer as the stand-in does. The same cases r
 - against real Podman in CI, and
 - against real Podman, Proxmox VE and libvirt in a lab: `scripts/lab/runtime-contract.sh`.
 
-What a runtime cannot do stands in `GAPS` with the reason. A gap that closes fails here
-until its entry is gone.
+What a runtime cannot do stands in `GAPS` with the reason, what it does wrong in `WRONG`
+with its issue. Either fails here once it is no longer so, until its entry is gone.
 """
 
 from __future__ import annotations
@@ -34,6 +34,10 @@ GAPS: dict[tuple[str, str], str] = {
     ("proxmox-lxc", "test_the_published_ports_can_be_listed"): "published_ports is missing",
     ("proxmox-lxc", "test_a_volume_says_whose_it_is"): "volume_application is missing",
 }
+# What a runtime does wrong today: the case, and where that is written down.
+WRONG: dict[tuple[str, str], str] = {
+    ("proxmox-lxc", "test_arguments_arrive_as_they_were_written"): "issue 1207",
+}
 REAL = os.environ.get("OPSTEND_CONTRACT", "").split(",")
 
 
@@ -51,6 +55,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
                     reason=reason, raises=(Unsupported, AttributeError), strict=True
                 )
                 marks.append(gap)
+            if reason := WRONG.get((runtime, case)):
+                marks.append(pytest.mark.xfail(reason=reason, raises=AssertionError, strict=True))
             name = f"{runtime}-real" if real else runtime
             params.append(pytest.param((runtime, real), marks=marks, id=name))
     metafunc.parametrize("stand", params, indirect=True, scope="module")
@@ -149,6 +155,11 @@ def test_every_unit_runs_after_the_plan(running: Application) -> None:
     assert app.UNIT in running.names
     assert set(running.do(running.backend.listed(running.runner, app.ID))) == set(running.names)
     assert running.do(running.backend.exists(running.runner, app.UNIT))
+
+
+def test_arguments_arrive_as_they_were_written(running: Application) -> None:
+    said = running.do(running.backend.log_tail(running.runner, app.UNIT))
+    assert f"argument: {app.AWKWARD}" in said
 
 
 def test_what_is_not_there_is_not_reported(running: Application) -> None:
@@ -304,7 +315,7 @@ def test_every_runtime_has_its_stands() -> None:
 
 
 def test_every_gap_names_a_case_and_a_reason() -> None:
-    for (runtime, case), reason in GAPS.items():
+    for (runtime, case), reason in [*GAPS.items(), *WRONG.items()]:
         assert runtime in backends.RUNTIMES and case in globals() and reason
 
 

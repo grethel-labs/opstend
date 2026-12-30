@@ -130,6 +130,7 @@ What holds in every stage:
     - against the real thing on a throwaway machine: `scripts/lab/runtime-contract.sh`.
 
   What a runtime cannot do yet stands in `GAPS` in `test_runtime_contract.py` with the reason;
-  a gap that closes fails until its entry is gone. Not shown by either: a new virtual machine
+  what it does wrong in `WRONG` with its issue. Either fails once it is no longer so, until its
+  entry is gone. Not shown by either: a new virtual machine
   joining the fleet.
 - Not yet: all of stages 1 to 6.

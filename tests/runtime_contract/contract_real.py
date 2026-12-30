@@ -208,6 +208,14 @@ class SmallFleet(RuntimeFleet):
         package = (wheel.name, wheel.read_bytes(), INSTALLER.read_bytes())
         work, uploaded = await linux._upload_package(session, lambda: package)
         await linux._install(session, work, uploaded, "--no-service")
+        if registry := os.environ.get("OPSTEND_CONTRACT_REGISTRY"):
+            await session.run(
+                "mkdir -p /etc/containers/registries.conf.d"
+                " && cat > /etc/containers/registries.conf.d/100-contract.conf",
+                root=True,
+                stdin=f'[[registry]]\nprefix = "docker.io"\nlocation = "{registry}"\n'
+                "insecure = true\n",
+            )
         return {"node_id": name, "host_id": f"linux:{name}"}
 
     async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:

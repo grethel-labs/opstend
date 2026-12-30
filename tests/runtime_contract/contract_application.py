@@ -34,10 +34,14 @@ _CONFIG = r"\n".join(
         "",
     ]
 )
+# An argument with both kinds of quotes. The script itself gets by without a single one, so
+# that a runtime that takes arguments apart there still starts the application.
+AWKWARD = 'it\'s "so"'
 SCRIPT = (
-    f"echo {STARTED}; echo start >> /data/starts; printf '%b' '{_CONFIG}' > /tmp/h.cfg; "
-    "exec haproxy -db -f /tmp/h.cfg"
+    f'echo "{STARTED}"; echo "argument: $2"; echo start >> /data/starts; '
+    'printf "%b" "$1" > /tmp/h.cfg; exec haproxy -db -f /tmp/h.cfg'
 )
+COMMAND = ["sh", "-c", SCRIPT, "sh", _CONFIG, AWKWARD]
 
 
 class Vault(secrets.Vault):
@@ -64,7 +68,7 @@ def application(runtime: str) -> Workload:
             {
                 "name": SERVICE,
                 "image": ingress.IMAGE,
-                "command": ["sh", "-c", SCRIPT],
+                "command": COMMAND,
                 "user": "0",
                 "memory_mb": 128,
                 "ports": [{"container": PORT, "exposure": "lan"}],

@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -78,6 +79,12 @@ class PodmanStand(Stand):
 # --- Proxmox containers --------------------------------------------------------------------
 
 
+def lxc_words(line: str) -> list[str]:
+    """`lxc.init.cmd` as LXC takes it apart: a quoted word ends at the next quote of its
+    kind, whatever follows, and nothing escapes one."""
+    return [m[1] or m[2] or m[3] or "" for m in re.finditer(r""""([^"]*)"|'([^']*)'|(\S+)""", line)]
+
+
 class ContractLxcHost(LxcHost):
     """The Proxmox VE server of the tests of `lxc-guest`, with the application in it."""
 
@@ -117,7 +124,10 @@ class ContractLxcHost(LxcHost):
         if starting:
             self.starts[self.disk(vmid)] = self.starts.get(self.disk(vmid), 0) + 1
             with self.ctx.log(vmid).open("a") as log:
-                log.write(app.STARTED + "\n")
+                line = next(x for x in self.conf(vmid).splitlines() if x.startswith("entrypoint: "))
+                words = lxc_words(line.partition(": ")[2])
+                second = words[words.index("-c") + 4]  # after the script: $0, $1, $2
+                log.write(f"{app.STARTED}\nargument: {second}\n")
         return out
 
 

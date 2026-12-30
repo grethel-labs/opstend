@@ -93,7 +93,7 @@ class PodmanHost(Runner):
             assert secret.partition(",")[0] in self.secrets, "it does not start without its secret"
         c.running = True
         if c.name == app.UNIT:
-            c.log.append(app.STARTED)
+            c.log += [app.STARTED, f"argument: {c.args[-1]}"]
             self.volumes[c.volumes[0]]["starts"] += 1
 
     def page(self, path: str) -> str:
