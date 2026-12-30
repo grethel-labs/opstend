@@ -22,6 +22,8 @@ RECENT = timedelta(days=7)  # changes this long before the failure are told
 AROUND = 3600  # seconds around the failure in which ended memory belongs to it
 ERROR_CHARS = 300
 TITLE_CHARS = 100  # a step's title is its whole preview text
+FULL = 0.95  # this much of a disk used is nearly full
+ROOM = 0.8  # below this much the disk of the machine is not what ran out
 
 SURE, LIKELY, OPEN = "sure", "likely", "open"
 _ORDER = {SURE: 0, LIKELY: 1, OPEN: 2}
@@ -30,9 +32,19 @@ _FAILED = (JobState.FAILED, JobState.ROLLED_BACK)
 # What a line says, in the order in which one explains another.
 _SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
+        "file_watchers",
+        LIKELY,
+        re.compile(r"(?i)limit for number of file watchers|inotify\w*[^\n]*no space left"),
+    ),
+    # "No space" also comes from a small /tmp or a volume with a limit: a line alone is
+    # not sure, the disk of the machine has to show it as well.
+    (
         "disk_full",
-        SURE,
-        re.compile(r"(?i)no space left on device|\bENOSPC\b|disk (is )?full"),
+        LIKELY,
+        re.compile(
+            r"(?im)^(?![^\n]*(?:inotify|file watchers))[^\n]*"
+            r"(?:no space left on device|\bENOSPC\b|disk (is )?full)"
+        ),
     ),
     ("secrets_sealed", LIKELY, re.compile(r"(?i)(vault|openbao) is sealed")),
     (
@@ -57,8 +69,25 @@ _SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 
 
-def _sentences(kind: str, where: str) -> tuple[str, str]:
-    """What a sign means and what to do about it; `where`: the service or the step."""
+def _sentences(kind: str, where: str, disk: float | None = None) -> tuple[str, str]:
+    """What a sign means and what to do about it; `where`: the service or the step;
+    `disk`: how much of the machine's disk is used today."""
+    if kind == "file_watchers":
+        return (
+            tr(
+                "{where} may not watch more files: the limit of the machine is used up", where=where
+            ),
+            tr("Raise fs.inotify.max_user_watches on the machine, then run the job again"),
+        )
+    if kind == "disk_full" and disk is not None and disk < ROOM:
+        return (
+            tr(
+                "{where} found no space left. The machine's disk has room today, so it may "
+                "be a smaller store of the application, not the disk of the machine",
+                where=where,
+            ),
+            tr("Look at the size of the application's volumes and of /tmp, then run it again"),
+        )
     if kind == "secrets_sealed":
         return (
             tr("The secret store is sealed, so {where} could not read its secrets", where=where),
@@ -163,6 +192,7 @@ def job(
     failed = job.state in _FAILED
     step = _failed_step(job)
     when = (step and step.finished_at) or job.updated_at
+    disk = _disk_share(host)
     if failed and step:
         told = found.fact(
             tr(
@@ -175,16 +205,21 @@ def job(
         )
         trial = step.output.get("trial")
         if isinstance(trial, dict):
-            _from_trial(found, job, trial)
+            _from_trial(found, job, trial, disk)
         else:
             not_checked.append(
                 tr("This job kept no log of the application, so no log was looked at.")
             )
-        _from_error(found, job, step, told, isinstance(trial, dict))
+        _from_error(found, job, step, told, isinstance(trial, dict), disk)
     if failed:
         _earlier(found, job, step, others)
     _changes(found, job, others)
-    _host(found, host, not_checked)
+    disk_fact = _host(found, host, not_checked)
+    if disk is not None and disk >= FULL:
+        for cause in found.causes:
+            if cause["kind"] == "disk_full":
+                cause["certainty"] = SURE
+                cause["evidence"].append(disk_fact)
     _memory(found, memory, when)
     for incident in incidents:
         if incident.get("target") == job.target and incident.get("state") != "resolved":
@@ -211,7 +246,7 @@ def job(
     }
 
 
-def _from_trial(found: _Found, job: Job, trial: dict[str, Any]) -> None:
+def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | None) -> None:
     """The copy a change was tried on: the state of its containers and, unquoted, what
     their logs say."""
     containers = [c for c in trial.get("containers") or [] if isinstance(c, dict)]
@@ -260,7 +295,7 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any]) -> None:
             continue
         for kind, certainty, pattern in _SIGNS:
             if pattern.search(str(c.get("log") or "")):
-                text, next_step = _sentences(kind, service)
+                text, next_step = _sentences(kind, service, disk)
                 found.cause(kind, certainty, text, next_step, states[service])
     stopped = [
         c
@@ -279,11 +314,14 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any]) -> None:
         )
 
 
-def _from_error(found: _Found, job: Job, step: Step, fact: str, tried: bool) -> None:
+def _from_error(
+    found: _Found, job: Job, step: Step, fact: str, tried: bool, disk: float | None
+) -> None:
     error = step.error or ""
     for kind, certainty, pattern in _SIGNS:
         if pattern.search(error):
-            text, next_step = _sentences(kind, _short(job.stored_text("title"), TITLE_CHARS))
+            where = _short(job.stored_text("title"), TITLE_CHARS)
+            text, next_step = _sentences(kind, where, disk)
             found.cause(kind, certainty, text, next_step, fact)
     if tried and not found.causes:
         found.cause(
@@ -344,16 +382,24 @@ def _changes(found: _Found, job: Job, others: Sequence[Job]) -> None:
         )
 
 
-def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) -> None:
-    """The machine as it is now, which need not be as it was then."""
+def _disk_share(host: dict[str, Any] | None) -> float | None:
+    size = ((host or {}).get("capacity") or {}).get("disk_gb")
+    used = ((host or {}).get("usage") or {}).get("disk_gb")
+    return used / size if size and used is not None else None
+
+
+def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) -> str:
+    """The machine as it is now, which need not be as it was then; returns the fact
+    about its disk."""
     if not host:
         not_checked.append(tr("No machine of this job is known, so none was looked at."))
-        return
+        return ""
+    disk_fact = ""
     name = str(host.get("shown_name") or host.get("id") or "")
     href = f"#/infra/host/{host.get('id')}"
     size, used = host.get("capacity") or {}, host.get("usage") or {}
     if size.get("disk_gb") and used.get("disk_gb") is not None:
-        found.fact(
+        disk_fact = found.fact(
             tr(
                 "Disk of {host} today: {used} of {size} GB used",
                 host=name,
@@ -380,6 +426,7 @@ def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) ->
         )
     elif host.get("health") == "unknown":
         not_checked.append(tr("{host} does not report, so its values may be old.", host=name))
+    return disk_fact
 
 
 def _memory(found: _Found, events: Sequence[dict[str, Any]], when: datetime) -> None:

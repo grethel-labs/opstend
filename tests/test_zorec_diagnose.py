@@ -87,7 +87,7 @@ def test_out_of_memory_is_sure_and_names_the_limit():
 @pytest.mark.parametrize(
     "line, kind, certainty",
     [
-        ("write failed: no space left on device", "disk_full", "sure"),
+        ("write failed: no space left on device", "disk_full", "likely"),
         ("listen tcp 0.0.0.0:8080: bind: address already in use", "port_in_use", "likely"),
         ("Temporary failure in name resolution", "name_resolution", "likely"),
         ("connect: no route to host", "unreachable", "likely"),
@@ -101,6 +101,48 @@ def test_a_line_of_a_log_names_the_cause_without_being_quoted(line, kind, certai
     found = checked(run(failed_job(trial=seen)))
     cause = top(found)
     assert (cause["kind"], cause["certainty"]) == (kind, certainty)
+
+
+def machine_with_disk(used):
+    return {
+        "id": "linux:a",
+        "shown_name": "a",
+        "health": "ok",
+        "capacity": {"disk_gb": 100},
+        "usage": {"disk_gb": used},
+    }
+
+
+def no_space(line="write failed: no space left on device", **more):
+    return checked(run(failed_job(trial=trial(container(log=f"{line} {SENTINEL}"))), **more))
+
+
+def test_a_full_disk_is_sure_only_when_the_machine_shows_it_too():
+    found = no_space(host=machine_with_disk(97))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "sure")
+    (disk,) = [f for f in found["facts"] if "97" in f["text"]]
+    assert disk["id"] in cause["evidence"]
+
+
+def test_no_space_on_a_machine_with_room_points_at_a_smaller_store():
+    cause = top(no_space(host=machine_with_disk(30)))
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "likely")
+    assert "smaller store" in cause["text"] and "disk is full" not in cause["text"].lower()
+    assert "/tmp" in cause["next_step"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Error: ENOSPC: System limit for number of file watchers reached, watch '/app'",
+        "inotify_add_watch(3, /data) failed: No space left on device",
+    ],
+)
+def test_the_limit_of_watched_files_is_not_a_full_disk(line):
+    cause = top(no_space(line, host=machine_with_disk(97)))
+    assert (cause["kind"], cause["certainty"]) == ("file_watchers", "likely")
+    assert "max_user_watches" in cause["next_step"]
 
 
 def test_a_host_the_way_out_refused_is_named():

@@ -47,6 +47,12 @@
   "fr": "Regardez les vérifications et le journal dans la tâche",
   "it": "Guarda i controlli e il registro nel lavoro"
  },
+ "Look at the size of the application's volumes and of /tmp, then run it again": {
+  "de": "Prüfe die Größe der Volumes der Anwendung und von /tmp und starte dann erneut",
+  "es": "Comprueba el tamaño de los volúmenes de la aplicación y de /tmp, y vuelve a ejecutarlo",
+  "fr": "Vérifiez la taille des volumes de l'application et de /tmp, puis relancez",
+  "it": "Controlla la dimensione dei volumi dell'applicazione e di /tmp, poi esegui di nuovo"
+ },
  "Memory of {host} today: {used} of {size} MB used": {
   "de": "Arbeitsspeicher von {host} heute: {used} von {size} MB belegt",
   "es": "Memoria de {host} hoy: {used} de {size} MB usados",
@@ -82,6 +88,12 @@
   "es": "OpsTend ve hoy un problema en {host}",
   "fr": "OpsTend voit aujourd'hui un problème sur {host}",
   "it": "OpsTend vede oggi un problema su {host}"
+ },
+ "Raise fs.inotify.max_user_watches on the machine, then run the job again": {
+  "de": "Erhöhe fs.inotify.max_user_watches auf der Maschine und starte den Auftrag dann erneut",
+  "es": "Aumenta fs.inotify.max_user_watches en la máquina y vuelve a ejecutar el trabajo",
+  "fr": "Augmentez fs.inotify.max_user_watches sur la machine, puis relancez la tâche",
+  "it": "Aumenta fs.inotify.max_user_watches sulla macchina, poi esegui di nuovo il lavoro"
  },
  "Stop what holds the port, or give the application another one": {
   "de": "Beende, was den Port belegt, oder gib der Anwendung einen anderen",
@@ -196,5 +208,17 @@
   "es": "{where} no pudo alcanzar otra máquina por la red",
   "fr": "{where} n'a pas pu joindre une autre machine par le réseau",
   "it": "{where} non ha potuto raggiungere un'altra macchina in rete"
+ },
+ "{where} found no space left. The machine's disk has room today, so it may be a smaller store of the application, not the disk of the machine": {
+  "de": "{where} fand keinen freien Platz mehr. Die Platte der Maschine hat heute Platz, also kann es eine kleinere Ablage der Anwendung sein, nicht die Platte der Maschine",
+  "es": "{where} no encontró espacio libre. El disco de la máquina tiene sitio hoy, así que puede ser un almacenamiento más pequeño de la aplicación, no el disco de la máquina",
+  "fr": "{where} n'a plus trouvé de place. Le disque de la machine a de la place aujourd'hui : il peut s'agir d'un stockage plus petit de l'application, pas du disque de la machine",
+  "it": "{where} non ha trovato spazio libero. Il disco della macchina oggi ha spazio, quindi può trattarsi di un archivio più piccolo dell'applicazione, non del disco della macchina"
+ },
+ "{where} may not watch more files: the limit of the machine is used up": {
+  "de": "{where} darf keine weiteren Dateien beobachten: das Limit der Maschine ist ausgeschöpft",
+  "es": "{where} no puede vigilar más archivos: se ha agotado el límite de la máquina",
+  "fr": "{where} ne peut pas surveiller plus de fichiers : la limite de la machine est atteinte",
+  "it": "{where} non può sorvegliare altri file: il limite della macchina è esaurito"
  }
 }
