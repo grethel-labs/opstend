@@ -2020,9 +2020,18 @@ class Runtime:
             ):
                 await self._mend_secrets(Workload.model_validate(doc))
         history: list[Job] | None = None
+        # A sandbox rests in "testing": there only a job under way means it is worked on.
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        touched = {target for j in jobs for target in self._touches(j)}
         for doc in self.store.list("workload"):
             sid = app_health.service_id(str(doc.get("id")))
-            if doc.get("host_id") in mine and doc.get("state") in BUSY:
+            resting = doc.get("state") == WorkloadState.TESTING
+            if (
+                doc.get("host_id") in mine
+                and doc.get("state") in BUSY
+                and (not resting or f"workload/{doc.get('id')}" in touched)
+            ):
                 # A job works on it: nothing to check, and no alarm. What its restarts
                 # said stays.
                 if (kept := self.store.get("service", sid)) and kept.get("restarts"):
