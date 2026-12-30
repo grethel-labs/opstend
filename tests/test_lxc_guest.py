@@ -17,6 +17,7 @@ import sys
 import tarfile
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1369,6 +1370,138 @@ def test_a_link_or_file_in_their_place_is_refused(host: Host, name: str, kind: s
     with pytest.raises(g.Failed, match=f"/{name} in the image is a {kind}"):
         deploy(host, unit())
     assert not outside.exists() and not host.members  # the guest is taken away again
+
+
+# --- the lines of a container's configuration ----------------------------------------------
+
+SEPARATORS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("mark", ["\n", "\r", "\x00", "\x1b", *SEPARATORS])
+def test_a_line_takes_only_what_fits_on_it(mark: str) -> None:
+    value = f"one{mark}two"
+    with pytest.raises(ValidationError):
+        unit(command=["app", value])
+    for make in (
+        lambda: g.conf_line("hostname", value),
+        lambda: g._with_entrypoint("arch: amd64\n", ["app", value]),
+        lambda: g.set_raw("arch: amd64\n", {"lxc.environment.runtime": [f"NAME={value}"]}),
+    ):
+        with pytest.raises(g.Refused) as said:
+            make()
+        assert "one" not in str(said.value) and "two" not in str(said.value)
+    with pytest.raises(g.Refused, match="the setting NAME"):
+        g.set_raw("", {"lxc.environment.runtime": [f"NAME={value}"]})
+    with pytest.raises(g.Refused, match="part 2 of the command"):
+        g._with_entrypoint("", ["app", value])
+
+
+@pytest.mark.parametrize(
+    "value", ["", "  a", "a\tb", 'a"b', "a\\b", "\u00e9 \u2713 \u6f22", "a=b: c"]
+)
+def test_ordinary_values_stand_on_their_line(value: str) -> None:
+    text = g.set_raw("arch: amd64\n", {"lxc.environment.runtime": [f"NAME={value}"]})
+    assert text == f"arch: amd64\nlxc.environment.runtime: NAME={value}\n"
+    unit(command=["app", value])
+
+
+def test_a_setting_that_does_not_fit_on_a_line_arrives_as_a_file(host: Host) -> None:
+    value = "one\x0btwo\u2028three\x1b"
+    deploy(host, unit(env={"ODD": value}))
+    assert "ODD" not in host.conf(9700)
+    (held,) = host.ctx.secrets_dir.rglob("env/ODD")
+    assert held.read_bytes().decode() == value + "\n"  # the starter takes the newline off
+
+
+@pytest.mark.parametrize("mark", ["\n", "\r", "\x0b", "\u2028"])
+@pytest.mark.parametrize("where", ["Entrypoint", "Cmd"])
+def test_what_an_image_says_to_run_is_checked_too(
+    host: Host, monkeypatch: pytest.MonkeyPatch, where: str, mark: str
+) -> None:
+    said = {"entrypoint": ["app"], "cmd": ["serve"]} | {where.lower(): [f"one{mark}two"]}
+    monkeypatch.setattr(g, "archive_config", lambda _archive: said)
+    with pytest.raises(g.Refused, match=r"part \d of the command"):
+        deploy(host, unit(secret_env={"KEY": "value"}))
+    assert not host.members  # the guest is taken away again
+
+
+def test_the_lines_of_others_stay_as_they_are(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "9700.conf"
+    before = (
+        "arch: amd64\r\n#a note\x0bwith more\u2028in it\nhostname: old\nrootfs: local:1,size=1G\n"
+        "\n[snap]\nhostname: ol\x85d\n"
+    ).encode() + b"#\xff\xfe\n"
+    path.write_bytes(before)
+    g.write_conf(path, g.read_conf(path))
+    assert path.read_bytes() == before
+    text = g._with_rootfs_ro(g.set_raw(g.read_conf(path), {"lxc.cap.keep": ["kill"]}), True)
+    g.write_conf(path, text)
+    assert path.read_bytes() == before.replace(b"size=1G\n", b"size=1G,ro=1\n").replace(
+        b"\n[snap]", b"lxc.cap.keep: kill\n[snap]"
+    ).replace(b"ro=1\nlxc", b"ro=1\n\nlxc")
+    assert "stays as it is" in caplog.text and "with more" not in caplog.text
+
+
+def test_nothing_new_that_does_not_fit_is_written(tmp_path: Path) -> None:
+    path = tmp_path / "9700.conf"
+    path.write_text("arch: amd64\n")
+    with pytest.raises(g.Refused, match="hostname") as said:
+        g.write_conf(path, "arch: amd64\nhostname: on\x0be\n")
+    assert "on" not in str(said.value).partition(":")[2].split()
+    assert path.read_text() == "arch: amd64\n"
+
+
+def test_only_one_place_writes_a_configuration() -> None:
+    source = Path(g.__file__).read_text()
+    assert not re.findall(r"(?:conf|conf_path|ctx\.conf\(.*\))\.(?:write|read)_text", source)
+    assert len(re.findall(r"write_bytes\(text\.encode", source)) == 1
+
+
+@pytest.mark.parametrize("name", ["hosts", "resolv.conf"])
+def test_the_names_of_a_guest_are_files_of_its_own(host: Host, name: str) -> None:
+    """A link the image has in their place is not followed."""
+    outside = host.tmp / "outside"
+    outside.write_text("as before")
+    at_mount(host, lambda root: (root / "etc" / name).symlink_to(outside))
+    deploy(host, unit())
+    place = host.ctx.lxc_dir / "9700" / "rootfs" / "etc" / name
+    assert outside.read_text() == "as before"
+    assert place.is_file() and not place.is_symlink()
+
+
+@pytest.mark.parametrize("name", ["hosts", "resolv.conf"])
+def test_a_folder_in_the_place_of_such_a_file_is_refused(host: Host, name: str) -> None:
+    def folder(root: Path) -> None:
+        (root / "etc" / name).unlink(missing_ok=True)
+        (root / "etc" / name).mkdir()
+
+    at_mount(host, folder)
+    with pytest.raises(g.Failed, match=f"/etc/{name} in the image is a folder"):
+        deploy(host, unit())
+    assert not host.members
+
+
+def test_an_etc_that_is_a_link_is_refused(host: Host) -> None:
+    outside = host.tmp / "outside"
+    outside.mkdir()
+    at_mount(host, lambda root: ((root / "etc").rmdir(), (root / "etc").symlink_to(outside)))
+    with pytest.raises(g.Failed, match="/etc in the image is a link"):
+        deploy(host, unit())
+    assert not list(outside.iterdir()) and not host.members
+
+
+def at_mount(host: Host, change: Callable[[Path], Any]) -> None:
+    """`change` is made to the image's root when it is mounted."""
+    run = host.run
+
+    def mounting(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "mount"]:
+            change(host.ctx.lxc_dir / argv[2] / "rootfs")
+        return run(argv, **kw)
+
+    host.ctx.run = mounting
 
 
 # --- the ID range of a guest stays as long as somebody needs it ---------------------------

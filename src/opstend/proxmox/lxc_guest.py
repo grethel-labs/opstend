@@ -110,7 +110,12 @@ IMAGE = re.compile(
 )
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
-ENV_VALUE = re.compile(r"^[^\x00\n\r]{0,4096}$")
+# What stands on a line of a container's configuration: printable characters and tabs. A
+# control character or a line separator is no part of a line (`conf_line`).
+NOT_ON_A_LINE = r"\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029"
+UNFIT = re.compile(f"[{NOT_ON_A_LINE}]")
+ENV_VALUE = re.compile(f"^[^{NOT_ON_A_LINE}]{{0,4096}}$")
+CHECK_VALUE = re.compile(r"^[^\x00\n\r]{0,4096}$")  # goes to no line: it is run
 # The configuration of a container holds one line for each value. What does not fit there
 # goes in as a file through the starter, which reads at most this and the newline after it.
 FILED_MAX = 65534
@@ -553,10 +558,21 @@ class Unit(BaseModel):
             raise ValueError("a user is given as a number (uid or uid:gid)")
         return v
 
-    @field_validator("command", "check")
+    @field_validator("command")
     @classmethod
     def _argv(cls, v: list[str] | None) -> list[str] | None:
-        if v is not None and not all(ENV_VALUE.fullmatch(x) for x in v):
+        for n, word in enumerate(v or []):
+            if not ENV_VALUE.fullmatch(word):
+                raise ValueError(
+                    f"part {n + 1} of the command is too long or holds a control character "
+                    "or a line break"
+                )
+        return v
+
+    @field_validator("check")
+    @classmethod
+    def _check(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and not all(CHECK_VALUE.fullmatch(x) for x in v):
             raise ValueError("not a command")
         return v
 
@@ -889,7 +905,7 @@ def _keeps(ctx: Ctx, entry: dict[str, Any]) -> list[str]:
     if not entry.get("kept") or holder(ctx, str(entry.get("unit"))) != entry:
         return []
     try:
-        text = ctx.conf(vmid).read_text()
+        text = read_conf(ctx.conf(vmid))
     except FileNotFoundError:
         return []  # deleted outside OpsTend; any other error stays one: unknown
     return [str(v["name"]) for v in entry.get("volumes", [])
@@ -922,11 +938,48 @@ MANAGED_RAW = (
 )
 
 
+def read_conf(path: Path) -> str:
+    """A container's configuration as it is on the disk: no line end is translated, and
+    bytes that are no text come back as they were with `write_conf`."""
+    return path.read_bytes().decode(errors="surrogateescape")
+
+
+def conf_lines(text: str) -> list[str]:
+    """The lines of a configuration. Proxmox VE ends one at a newline and nowhere else."""
+    lines = text.split("\n")
+    return lines[:-1] if lines[-1] == "" else lines
+
+
+def conf_line(key: str, value: str, what: str = "") -> str:
+    """One line of a configuration. A value that does not fit on it is refused; the message
+    names it by `what` and never shows it, as it may be secret."""
+    if UNFIT.search(key) or UNFIT.search(value):
+        raise Refused(
+            f"{what or key}: a control character or a line break cannot stand in the settings "
+            "of a Proxmox container"
+        )
+    return f"{key}: {value}"
+
+
+def write_conf(path: Path, text: str) -> None:
+    """The one place that writes a container's configuration. Lines that are there already
+    stay as they are, whatever is in them; a new one holds only what fits on a line."""
+    there = set(conf_lines(read_conf(path)))
+    for line in conf_lines(text):
+        if not UNFIT.search(line):
+            continue
+        key = re.sub(r"[^\w.]", "?", re.split("[:=]", line)[0].strip())[:60]
+        if line not in there:
+            raise Refused(f"{key}: a control character cannot stand in the settings of a container")
+        log.warning("%s: the line %s holds a control character; it stays as it is", path.name, key)
+    path.write_bytes(text.encode(errors="surrogateescape"))
+
+
 def set_raw(text: str, keep: dict[str, list[str]]) -> str:
     """The text of a guest's configuration with the managed raw options replaced by
     `keep` (option -> its lines' values); other lines stay. They go before the first
     section ([pve:pending] or a snapshot), where raw options of the guest belong."""
-    lines = text.splitlines()
+    lines = conf_lines(text)
     cut = next((i for i, line in enumerate(lines) if line.startswith("[")), len(lines))
     head, tail = lines[:cut], lines[cut:]
     head = [
@@ -935,13 +988,21 @@ def set_raw(text: str, keep: dict[str, list[str]]) -> str:
         if not any(line.startswith(f"{key}:") or line.startswith(f"{key} =") for key in keep)
     ]
     for key, values in keep.items():
-        head += [f"{key}: {value}" for value in values]
+        head += [conf_line(key, value, _named(key, value)) for value in values]
     return "\n".join([*head, *tail]) + "\n"
+
+
+def _named(key: str, value: str) -> str:
+    """How a message names a raw option: a setting by its name."""
+    name = value.partition("=")[0]
+    if key == "lxc.environment.runtime" and ENV_NAME.fullmatch(name):
+        return f"the setting {name}"
+    return key
 
 
 def raw_values(text: str, key: str) -> list[str]:
     out = []
-    for line in text.splitlines():
+    for line in conf_lines(text):
         if line.startswith("["):
             break
         for sep in (": ", " = "):
@@ -951,7 +1012,7 @@ def raw_values(text: str, key: str) -> list[str]:
 
 
 def conf_value(text: str, key: str) -> str | None:
-    for line in text.splitlines():
+    for line in conf_lines(text):
         if line.startswith("["):
             break
         if line.startswith(key + ": "):
@@ -975,7 +1036,7 @@ def taken_ranges(ctx: Ctx) -> list[tuple[int, int]]:
     for conf in sorted(ctx.conf_dir.glob("*.conf")):
         with contextlib.suppress(OSError):
             maps = re.findall(
-                r"(?m)^lxc\.idmap\s*[:=]\s*[ug]\s+\d+\s+(\d+)\s+(\d+)", conf.read_text()
+                r"(?m)^lxc\.idmap\s*[:=]\s*[ug]\s+\d+\s+(\d+)\s+(\d+)", read_conf(conf)
             )
             found += [(int(a), int(b)) for a, b in maps]
     return found
@@ -1400,7 +1461,7 @@ def _take_into_use_again(ctx: Ctx, req: Request) -> dict[str, Any] | None:
         if not entries:
             return None
         entry = entries[-1]
-        text = ctx.conf(int(entry["vmid"])).read_text()
+        text = read_conf(ctx.conf(int(entry["vmid"])))
         if any(conf_value(text, str(v["key"])) is None for v in entry.get("volumes", [])):
             return None
         found.append((unit, entry))
@@ -1568,7 +1629,7 @@ def used_addresses(ctx: Ctx) -> set[str]:
     for folder in ("lxc", "qemu-server"):
         for conf in (ctx.pve / folder).glob("*.conf") if (ctx.pve / folder).is_dir() else ():
             with contextlib.suppress(OSError):
-                for match in re.finditer(r"\bip=(\d+\.\d+\.\d+\.\d+)", conf.read_text()):
+                for match in re.finditer(r"\bip=(\d+\.\d+\.\d+\.\d+)", read_conf(conf)):
                     taken.add(match.group(1))
     return taken
 
@@ -2094,7 +2155,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                   ) -> dict[str, Any]:  # fmt: skip
     unit, vmid, address, base = plan.unit, plan.vmid, plan.address, plan.base
     conf_path = ctx.conf(vmid)
-    text = conf_path.read_text()
+    text = read_conf(conf_path)
     add_subid(ctx, base)
     uid, gid = init_ids(
         unit.user,
@@ -2132,14 +2193,22 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             binary = ensure_starter(ctx)
             ensure_target(ctx, rootfs, STARTER_TARGET, "file", base)
             entries.append(f"{binary} {STARTER_TARGET.lstrip('/')} none bind,ro,create=file 0 0")
-        (rootfs / "etc").mkdir(exist_ok=True)
+        etc = rootfs / "etc"
+        if etc.is_symlink():
+            raise Failed("/etc in the image is a link; no file is put there")
+        etc.mkdir(exist_ok=True)
+        for own in (etc / "hosts", etc / "resolv.conf"):
+            if own.is_dir() and not own.is_symlink():
+                raise Failed(f"/etc/{own.name} in the image is a folder; no file is put there")
+            if own.is_symlink() or (own.exists() and not own.is_file()):
+                own.unlink()  # a file of the guest's own takes its place
         lines = [f"{a} {n}" for n, a in sorted(peers.items())]
-        hosts_file = rootfs / "etc" / "hosts"
+        hosts_file = etc / "hosts"
         keep = [x for x in hosts_file.read_text().splitlines() if "# opstend" not in x] \
             if hosts_file.exists() else ["127.0.0.1 localhost"]  # fmt: skip
         hosts_file.write_text("\n".join([*keep, *(f"{x} # opstend" for x in lines)]) + "\n")
         if settings.net.nameservers:
-            (rootfs / "etc" / "resolv.conf").write_text(
+            (etc / "resolv.conf").write_text(
                 "".join(f"nameserver {s}\n" for s in settings.net.nameservers)
             )
         # The data volumes belong to the guest's user, as the image has the directory.
@@ -2178,13 +2247,13 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     if unit.user:
         raw["lxc.init.uid"] = [str(uid)]
         raw["lxc.init.gid"] = [str(gid)]
-    text = conf_path.read_text()
+    text = read_conf(conf_path)
     if _starter_values(unit):
         text = _with_entrypoint(text, [STARTER_TARGET, ENV_TARGET, "--", *program])
     elif unit.command:
         text = _with_entrypoint(text, program)
     text = _with_rootfs_ro(text, unit.read_only)
-    conf_path.write_text(set_raw(text, raw))
+    write_conf(conf_path, set_raw(text, raw))
     for n, device in enumerate(unit.devices):
         ctx.run(["pct", "set", str(vmid), f"--dev{n}", f"{device},uid={uid},gid={gid},mode=0660"])
     firewall = None  # a trial container has no network card: nothing to open or close
@@ -2248,15 +2317,17 @@ def plan_peers(peers: dict[str, str], unit: Unit) -> list[tuple[str, str]]:
 
 
 def _with_entrypoint(text: str, argv: list[str]) -> str:
-    lines = [x for x in text.splitlines() if not x.startswith("entrypoint:")]
+    lines = [x for x in conf_lines(text) if not x.startswith("entrypoint:")]
     cut = next((i for i, line in enumerate(lines) if line.startswith("[")), len(lines))
-    lines.insert(cut, "entrypoint: " + shlex.join(argv))
+    for n, word in enumerate(argv):
+        conf_line("entrypoint", word, f"part {n + 1} of the command")
+    lines.insert(cut, conf_line("entrypoint", shlex.join(argv), "the command"))
     return "\n".join(lines) + "\n"
 
 
 def _with_rootfs_ro(text: str, ro: bool) -> str:
     lines = []
-    for line in text.splitlines():
+    for line in conf_lines(text):
         if line.startswith("rootfs: "):
             parts = [p for p in line.split(",") if not p.startswith("ro=")]
             if ro:
@@ -2402,7 +2473,7 @@ def _start(ctx: Ctx, vmid: int) -> None:
         name = lxc_seal.netns(str(meta["trial"])) if meta.get("trial") else ""
         if name:  # no trial container starts where its seal cannot be shown
             try:
-                config = ctx.conf(vmid).read_text()
+                config = read_conf(ctx.conf(vmid))
                 lxc_seal.check_before(ctx.run, seal_folder(ctx), vmid, name, config)
             except (lxc_seal.Broken, Failed, OSError) as exc:
                 raise Refused(_not_shown(exc)) from exc
@@ -2572,7 +2643,7 @@ def _volume_lines(ctx: Ctx, workload: str) -> dict[str, list[str]]:
     for m in all_meta(ctx):
         if m.get("workload") == workload and not m.get("trial"):
             with contextlib.suppress(OSError):
-                text = ctx.conf(int(m["vmid"])).read_text().split("\n[", 1)[0]
+                text = read_conf(ctx.conf(int(m["vmid"]))).split("\n[", 1)[0]
                 out[str(m["vmid"])] = sorted(re.findall(r"(?m)^mp\d+: .*$", text))
     return out
 
@@ -2704,7 +2775,7 @@ def _carried_paths(ctx: Ctx, p: Plan) -> dict[str, str]:
     if not p.old:
         return {}
     wanted = {v.name for v in p.unit.volumes}
-    text = ctx.conf(int(p.old["vmid"])).read_text()
+    text = read_conf(ctx.conf(int(p.old["vmid"])))
     found = {}
     for entry in p.old.get("volumes", []):
         spec = conf_value(text, entry["key"]) if entry["name"] in wanted else None
@@ -2729,10 +2800,10 @@ def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, st
     for entry in old.get("volumes", []):
         if (
             entry["name"] not in wanted
-            or conf_value(ctx.conf(old_vmid).read_text(), entry["key"]) is None
+            or conf_value(read_conf(ctx.conf(old_vmid)), entry["key"]) is None
         ):
             continue
-        used = _mp_keys(ctx.conf(new_vmid).read_text())
+        used = _mp_keys(read_conf(ctx.conf(new_vmid)))
         n = next(i for i in range(32) if i not in used)
         ctx.run(["pct", "move-volume", str(old_vmid), entry["key"], "--target-vmid", str(new_vmid),
                  "--target-volume", f"mp{n}"], timeout=3600)  # fmt: skip
@@ -2765,7 +2836,7 @@ def _undo_new(ctx: Ctx, plans: list[Plan], made: list[dict[str, Any]]) -> list[i
         vmid = int(m["vmid"])
         try:
             own = {int(str(v["key"])[2:]) for v in m.get("volumes", [])}
-            carries = bool(_mp_keys(ctx.conf(vmid).read_text()) - own)
+            carries = bool(_mp_keys(read_conf(ctx.conf(vmid))) - own)
         except OSError:
             carries = True  # not known: nothing is deleted
         if not carries:
@@ -2788,7 +2859,7 @@ def _drop_old(ctx: Ctx, p: Plan) -> None:
     not use, it stays (stopped) with it."""
     old = p.old or {}
     vmid = int(old["vmid"])
-    if _mp_keys(ctx.conf(vmid).read_text()):
+    if _mp_keys(read_conf(ctx.conf(vmid))):
         destroy_guest(ctx, vmid, purge=False)
         return
     ctx.run(["pct", "destroy", str(vmid), "--purge", "1"], timeout=300)
@@ -2896,7 +2967,7 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
 def missing_secrets(ctx: Ctx, vmid: int) -> list[str]:
     """The files of this server's secrets a guest mounts that are not there any more."""
     try:
-        text = ctx.conf(vmid).read_text()
+        text = read_conf(ctx.conf(vmid))
     except OSError:
         return []
     own = f"{ctx.secrets_dir}/"
@@ -2934,7 +3005,7 @@ def run_in_guest(ctx: Ctx, entry: dict[str, Any], argv: list[str], stdin: bytes 
     vmid = int(entry["vmid"])
     if status_of(ctx, vmid) != "running":
         raise Refused(f"{entry['unit']} is not running")
-    text = ctx.conf(vmid).read_text()
+    text = read_conf(ctx.conf(vmid))
     env = base_env(text)
     args = ["lxc-attach", "-n", str(vmid), "-u", str(entry["uid"]), "-g", str(entry["gid"]),
             "--clear-env"]  # fmt: skip
@@ -3062,12 +3133,12 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
         with pct.open_to_guest(ctx.lxc_dir, vmid):
             ctx.run(argv, timeout=3600)
         conf = ctx.conf(vmid)
-        text = conf.read_text()
+        text = read_conf(conf)
         text = re.sub(r"ip=[0-9.]+/", f"ip={address}/", text)
-        text = re.sub(r"(?m)^hostname: .*$", f"hostname: {req.new_name}", text)
+        text = re.sub(r"(?m)^hostname: .*$", conf_line("hostname", req.new_name), text)
         text = re.sub(r"(?m)^lxc\.console\.logfile: .*$",
                       f"lxc.console.logfile: {ctx.log(vmid)}", text)  # fmt: skip
-        conf.write_text(text)
+        write_conf(conf, text)
         _own_volumes(ctx, vmid, text, int(source["base"]), int(source["uid"]), int(source["gid"]))
         meta = {**source, "vmid": vmid, "unit": req.new_name, "address": address, "replaced": False}
         meta.pop("last_check", None)
@@ -3096,7 +3167,7 @@ def _left_mounted(ctx: Ctx, vmid: int) -> bool:
     """`pct mount` locks a container; a program that is ended in between leaves it so,
     and it does not start any more."""
     try:
-        return re.search(r"(?m)^lock: mounted$", ctx.conf(vmid).read_text()) is not None
+        return re.search(r"(?m)^lock: mounted$", read_conf(ctx.conf(vmid))) is not None
     except OSError:
         return False
 
@@ -3138,7 +3209,7 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
     key = next((str(v["key"]) for v in entry.get("volumes", []) if v["name"] == volume), "")
     if not key:
         raise Refused(f"{unit}: there is no data volume {volume}")
-    found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", ctx.conf(vmid).read_text())
+    found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", read_conf(ctx.conf(vmid)))
     if not found:
         raise Refused(f"{unit}: the data volume {volume} has no place in the container")
     with _volume_lock(ctx, vmid):
