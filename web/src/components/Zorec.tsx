@@ -539,7 +539,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
         // The person's own stop: said quietly, with the question back to change or send again.
         if (!opts.note) setText((now) => now || q);
         setPending(null);
-        setLog((l) => [...l, { id, role: "assistant", text: t("Stopped.") }]);
+        // (A follow-up reads what commands printed: those may have changed something.)
+        setLog((l) => [...l, { id, role: "assistant", text: opts.results?.length ? t("Stopped.") : t("Stopped. Nothing was changed.") }]);
         setGesture("listening");
         return;
       }
@@ -652,16 +653,20 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
             <b>Zorec</b>
             <div className="small muted sub" title={ai?.reason}>{busy ? t("thinking …") : gesture === "executing" ? t("working in the app …") : modelLabel}</div>
           </div>
+          <Button id="zorec/close" name={t("Close")} effect="look" look="quiet" icon="close" iconOnly onPress={close} />
+          {/* The name and what he does have the first line to themselves; the rest stands below. */}
+          <i className="zorec-break" />
           {canEdit && (caps.has("propose") || caps.has("execute")) && (
             <div className="seg">
               <Choice id="zorec/mode" name={t("Mode")} labelHidden look="chips" effect="look" value={mode} onChange={(next) => setMode(next as "read" | "edit")}
                 options={[{ value: "read", name: t("Read") }, { value: "edit", name: t("Change") }]} />
             </div>
           )}
-          {log.length > 0 && <Button id="zorec/new" name={t("New conversation")} effect="look" look="quiet" icon="refresh" iconOnly onPress={() => { setLog([]); setSketches([]); setSketch(null); }} />}
-          <Button id="zorec/sheet" name={t("Your fleet on one sheet")} effect="look" look="quiet" icon="map" iconOnly onPress={() => leaveFor(() => go("/sheet"))} />
-          <Button id="zorec/tour" name={t("Tour with Zorec")} effect="look" look="quiet" icon="play" iconOnly onPress={() => leaveFor(startTour)} />
-          <Button id="zorec/close" name={t("Close")} effect="look" look="quiet" icon="close" iconOnly onPress={close} />
+          <span className="zorec-tools">
+            {log.length > 0 && <Button id="zorec/new" name={t("New conversation")} effect="look" look="quiet" icon="refresh" iconOnly onPress={() => { setLog([]); setSketches([]); setSketch(null); }} />}
+            <Button id="zorec/sheet" name={t("Your fleet on one sheet")} effect="look" look="quiet" icon="map" iconOnly onPress={() => leaveFor(() => go("/sheet"))} />
+            <Button id="zorec/tour" name={t("Tour with Zorec")} effect="look" look="quiet" icon="play" iconOnly onPress={() => leaveFor(startTour)} />
+          </span>
         </header>
         <div className="log" role="log" aria-live="polite" aria-label={t("Conversation")} tabIndex={0}>
           {turns.length === 0 && (
@@ -739,7 +744,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
         </div>
         <footer>
           <div className="chips">
-            {chips.map((s, i) => <Button key={s} id={`zorec/suggestion/${PLACES[i]}`} name={s} effect="look" small onPress={() => ask(s)} />)}
+            {!busy && chips.map((s, i) => <Button key={s} id={`zorec/suggestion/${PLACES[i]}`} name={s} effect="look" small onPress={() => ask(s)} />)}
           </div>
           <form className="ask" onSubmit={(e) => { e.preventDefault(); if (!busy) void ask(text); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); if (!busy) void ask(text); } }}>

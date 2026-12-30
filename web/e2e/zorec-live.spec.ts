@@ -42,6 +42,7 @@ for (const [width, height] of [[1440, 900], [320, 640]])
     await settled(page, "/jobs");
     await ask(page, "What is wrong?");
     await expect(notes(page)).toHaveText(["thinking …"]);
+    await expect(page.getByRole("button", { name: "What is going on?" })).toHaveCount(0); // the room is for the steps
     await say(page, step(1, "running", "Looking up: Jobs"));
     await say(page, { type: "keepalive" });
     await say(page, step(1, "done", "Looking up: Jobs"));
@@ -64,7 +65,8 @@ test("Stop ends the question, by keyboard, and gives it back", async ({ page }) 
   await box(page).press("Tab");
   await expect(stop).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(zorec(page).getByText("Stopped.")).toBeVisible();
+  await expect(zorec(page).getByText("Stopped. Nothing was changed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "What is going on?" })).toBeVisible();
   await expect(box(page)).toHaveValue("What is wrong?");
   await expect(box(page)).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as { stopped?: boolean }).stopped)).toBe(true);
