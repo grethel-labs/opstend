@@ -814,7 +814,9 @@ def test_what_an_earlier_opstend_sends_still_passes_while_the_fleet_updates():
     forwarder = _without(forwarder_command(w, s, s.ports[0], "10.0.0.2"), "--userns=auto")
     w.network.egress_hosts = ["example.org"]
     proxy = next(c.argv for c in egress_proxy_plan(w) if c.argv[1] == "run")
-    # As 1.111.4 sent it: as root, which changed to squid's user by itself.
+    # As 1.111.4 sent it: with volumes for squid's folders, and as root, which changed to
+    # squid's user by itself.
+    proxy = [a for a in proxy if not a.startswith("--tmpfs=")]
     proxy = ["--cap-add=SETUID,SETGID" if a == "--user=proxy" else a for a in proxy]
     proxy = _without(proxy, "--userns=auto")
     probe = ["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL",

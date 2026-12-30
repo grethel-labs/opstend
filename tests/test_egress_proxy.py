@@ -30,6 +30,17 @@ def test_the_proxy_runs_as_its_own_user_with_no_capability_at_all():
     check(argv[0], argv[1:])
 
 
+def test_the_proxy_leaves_no_volume_behind():
+    """Its image declares these two folders as volumes: Podman makes one without a name for
+    each that nothing is mounted at, and removing the container leaves it (#1218)."""
+    argv, _ = planned()
+    kept = dict(a.split("=", 1)[1].split(":") for a in argv if a.startswith("--tmpfs="))
+    assert kept.keys() == {"/var/log/squid", "/var/spool/squid"}
+    # Podman 5.4 gives them to root with the image's 0755: squid's own user writes there.
+    assert all("mode=1777" in options.split(",") for options in kept.values())
+    assert not [a for a in argv if a.startswith(("--volume", "-v", "--mount"))]
+
+
 def test_the_proxy_of_an_lxc_application_keeps_its_configuration():
     """There it is a system service, which keeps its pid file; it writes no log."""
     lines = proxmox_lxc.egress_request(app())["files"][0]["content"].splitlines()

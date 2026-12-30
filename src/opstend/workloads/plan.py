@@ -42,6 +42,7 @@ from opstend.workloads.ports import EVERY_ADDRESS, Listener
 
 PROXY_FILES = 4096
 EGRESS_PROXY_IMAGE = "docker.io/ubuntu/squid:6.6-24.04_edge"
+PROXY_FOLDERS = ("/var/log/squid", "/var/spool/squid")  # what squid writes and nobody keeps
 OPSTEND = "/opt/opstend/current/bin/opstend"  # the agent runs host preparation through it
 # Low ports inside a container without NET_BIND_SERVICE (namespaced sysctl, no capability).
 UNPRIVILEGED_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0"
@@ -962,6 +963,10 @@ def egress_proxy_plan(w: Workload) -> list[Command]:
                 f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
                 "--memory=128m",
                 "--restart=always",
+                # The image declares both as volumes: without this every proxy, that of an
+                # image build too, leaves two volumes without a name behind (#1218). The mode
+                # is said because Podman 5 gives them to root, and squid could not write.
+                *(f"--tmpfs={folder}:rw,size=8m,mode=1777" for folder in PROXY_FOLDERS),
                 # The proxy looks up the names it is asked for: the Directory's, too.
                 *(f"--add-host={h}:{a}" for h, a in w.hosts_entries()),
                 "--secret",
