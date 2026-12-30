@@ -508,3 +508,9 @@ def test_an_application_hit_by_memory_lately_says_so_an_old_end_does_not():
     assert (top(recent)["kind"], top(recent)["certainty"]) == ("out_of_memory", "likely")
     old = of_app(app=app, memory=[{"at": now - 20 * 86400, "name": "java", "of": of}])
     assert "out_of_memory" not in [c["kind"] for c in old["causes"]]
+
+
+def test_a_disk_full_for_everyone_but_root_counts_as_full():
+    # ext4 keeps 5 % back for root: a completely full disk reads as little as 92 % used.
+    cause = top(no_space(host=machine_with_disk(92)))
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "sure")

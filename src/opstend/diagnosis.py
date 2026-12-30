@@ -23,7 +23,7 @@ RECENT = timedelta(days=7)  # changes this long before the failure are told
 AROUND = 3600  # seconds around the failure in which ended memory belongs to it
 ERROR_CHARS = 300
 TITLE_CHARS = 100  # a step's title is its whole preview text
-FULL = 0.95  # this much of a disk used is nearly full
+FULL = 0.9  # nearly full: what is kept back for root never counts as used
 ROOM = 0.8  # below this much the disk of the machine is not what ran out
 
 SURE, LIKELY, OPEN = "sure", "likely", "open"
