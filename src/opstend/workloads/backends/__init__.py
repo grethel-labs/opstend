@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from opstend.adapters.runner import Result, Runner
@@ -40,6 +40,15 @@ class Kind(StrEnum):
     VM = "vm"
 
 
+class Recovered(NamedTuple):
+    """What the node's agent started again after a crash, where the runtime does not."""
+
+    times: int
+    exit_code: int  # of the last one
+    at: int  # when it was last started, seconds since 1970
+    looping: bool  # it keeps crashing
+
+
 @dataclass(frozen=True)
 class UnitState:
     """One unit of an application, as its backend sees it."""
@@ -53,6 +62,7 @@ class UnitState:
     # How a unit that is not running ended; None: it runs, never ran, or nobody knows.
     exit_code: int | None = None
     out_of_memory: bool | None = None  # it reached its memory limit in its last run
+    recovered: Recovered | None = None
 
 
 class Backend(Protocol):

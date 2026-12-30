@@ -2034,7 +2034,8 @@ class Runtime:
             ):
                 # A job works on it: nothing to check, and no alarm. What its restarts
                 # said stays.
-                if (kept := self.store.get("service", sid)) and kept.get("restarts"):
+                kept = self.store.get("service", sid)
+                if kept and (kept.get("restarts") or kept.get("recovered_at")):
                     wanted.add(sid)
                     quiet = {**kept, "health": Health.MAINTENANCE, "checks": [], "detail": ""}
                     if quiet != kept:
@@ -2070,6 +2071,7 @@ class Runtime:
             if history is None:  # read once a round, not once for each application
                 history = self.engine.list()
             data = self._followed(w, app_health.record(w, found, previous), previous, history)
+            self._note_recovered(w, found, previous)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
@@ -2092,6 +2094,18 @@ class Runtime:
                 await self.write({"op": "put", "kind": "workload", "id": w.id, "data": new})
         except Exception as exc:  # the next round tries again
             log.warning("the first setup of %s cannot be looked at: %s", w.id, exc)
+
+    def _note_recovered(
+        self, w: Workload, found: app_health.Check, previous: dict[str, Any] | None
+    ) -> None:
+        """A crash made good is still a crash: written down once."""
+        known = (previous or {}).get("recovered_at", 0)
+        for name, (exit_code, at) in found.recovered.items():
+            if at > known:
+                self.audit.record(
+                    "opstend", "workload.restarted_after_crash", f"workload/{w.id}",
+                    detail={"container": name, "exit_code": exit_code},
+                )  # fmt: skip
 
     def _followed(
         self, w: Workload, entry: Service, previous: dict[str, Any] | None, jobs: list[Job]

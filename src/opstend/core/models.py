@@ -615,6 +615,8 @@ class Service(Localized):
     freed_at: datetime | None = None
     # Since when its checks have passed without a miss; written when that begins.
     healthy_since: datetime | None = None
+    # When the node's agent last started a crashed container of it again.
+    recovered_at: int = 0
 
 
 # --- Security ---------------------------------------------------------------

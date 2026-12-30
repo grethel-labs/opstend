@@ -477,3 +477,81 @@ async def test_a_sandbox_with_a_job_that_only_waits_is_checked(monkeypatch):
     monkeypatch.setattr(rt.engine, "list", lambda **_: [waiting])
     await rt._watch_workloads()
     assert rt.store.get("service", "wl-who")["checks"]
+
+
+class Recovered(Podman):
+    """An agent that started a crashed container again says so in the last column."""
+
+    def __init__(self, w, said):
+        super().__init__(w)
+        self.said = said
+
+    async def run(self, argv, **kw):
+        done = await super().run(argv, **kw)
+        if argv[:2] != ["podman", "inspect"]:
+            return done
+        first = self.w.container(self.w.services[0].name) + "\t"  # the forwarder never crashed
+        lines = []
+        for line in done.stdout.split("\n"):
+            said = self.said if line.startswith(first) else ""
+            lines.append(f"{line}\t2026-12-30 03:00:00\t0\tfalse\t{said}")
+        return Result(argv, 0, "\n".join(lines), "")
+
+
+async def test_a_crash_the_agent_made_good_is_still_told():
+    w = whoami()
+    name = w.container(w.services[0].name)
+    calm, counts = await health.check(w, Recovered(w, ""), {}, ok)
+    assert calm.result == "healthy" and not calm.recovered
+    once, counts = await health.check(w, Recovered(w, "1,137,1000,0"), counts, ok)
+    assert once.result == "unhealthy" and once.recovered == {name: (137, 1000)}
+    assert once.detail == f"{name} ended with exit code 137 and was started again."
+    after, counts = await health.check(w, Recovered(w, "1,137,1000,0"), counts, ok)
+    assert after.result == "healthy"
+    # A program that keeps crashing is not healthy although the round sees it running.
+    looping, _ = await health.check(w, Recovered(w, "3,1,1200,1"), counts, ok)
+    again, _ = await health.check(w, Recovered(w, "3,1,1200,1"), {name: 3}, ok)
+    for found in (looping, again):
+        assert found.result == "unhealthy" and "restarting" in found.detail.lower()
+
+
+async def test_an_agent_that_says_nothing_is_no_error():
+    """An agent of an earlier version leaves the column as it was asked."""
+    w = whoami()
+    found, _ = await health.check(w, Recovered(w, "opstend-recovered"), {}, ok)
+    assert found.result == "healthy" and not found.recovered
+
+
+async def test_each_crash_made_good_is_written_down_once(monkeypatch):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for kind in ("service", "workload"):
+        rt.store.replace_kind(kind, {})
+    w = whoami()
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    podman = Recovered(w, "1,137,1000,0")
+
+    class Machine:
+        runner = podman
+
+    rt.machines = {"linux:a": Machine()}
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+
+    async def write(entry):
+        if entry["op"] == "put":
+            rt.store.put(entry["kind"], entry["id"], entry["data"])
+
+    monkeypatch.setattr(rt, "write", write)
+    said = []
+    monkeypatch.setattr(rt.audit, "record", lambda *a, **kw: said.append((a, kw)))
+    for _ in range(3):
+        await rt._watch_workloads()
+    name = w.container(w.services[0].name)
+    assert said == [
+        (
+            ("opstend", "workload.restarted_after_crash", "workload/who"),
+            {"detail": {"container": name, "exit_code": 137}},
+        )
+    ]
+    podman.said = "2,1,2000,0"
+    await rt._watch_workloads()
+    assert len(said) == 2
