@@ -713,6 +713,11 @@ donde exista una, y la vista previa de la tarea la muestra:
 | Ubuntu 24.04 con una configuración de ZFSBootMenu activada | una copia de la raíz anterior a la actualización | selección de la copia y reinicio |
 | otros hosts | ninguna | ninguna: la vista previa dice «No hay vía de vuelta en este host: …» antes de que nadie apruebe |
 
+Donde un almacenamiento de Proxmox guarda cada disco en un archivo (directorio, NFS o CIFS),
+OpsTend crea los discos de sus máquinas virtuales en el formato `qcow2`, que permite
+instantáneas. Las máquinas que creó allí antes tienen discos `raw` y ninguna vía de vuelta; no
+se convierten.
+
 A la actualización le sigue una comprobación: si la actualización pide un reinicio, la
 máquina se reinicia (salvo que eso dejara demasiado pocos controladores, o que la
 actualización se ejecutara enseguida fuera de la ventana de mantenimiento y el
