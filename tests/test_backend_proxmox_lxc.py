@@ -390,3 +390,28 @@ def test_a_panel_command_sends_its_variables() -> None:
     assert runner.sent[0][1]["env"] == env
     asyncio.run(BACKEND.run_one_off(runner, "notes-web", ["tool"]))
     assert "env" not in runner.sent[1][1]  # an older host reads no unknown field
+
+
+async def test_why_a_container_has_no_proxmox_api_is_told_apart():
+    class Api:
+        def __init__(self, listed=None):
+            self.listed = listed
+
+        async def get(self, _path):
+            if self.listed is None:
+                raise OSError("connection refused")
+            return self.listed
+
+    async def why(*clients):
+        backend = proxmox_lxc.ProxmoxLxcBackend(lambda: list(clients))
+        with pytest.raises(proxmox_lxc.LxcError) as failed:
+            await backend.pve_of("pve1", 104)
+        return str(failed.value)
+
+    other = [{"type": "lxc", "vmid": 100, "node": "pve1"}]
+    assert "no access" in await why()
+    assert "did not answer (connection refused)" in await why(Api(), Api(other))
+    assert "does not list container 104 on pve1" in await why(Api(other))
+    mine = Api([{"type": "lxc", "vmid": 104, "node": "pve1"}])
+    found = await proxmox_lxc.ProxmoxLxcBackend(lambda: [Api(), mine]).pve_of("pve1", 104)
+    assert found is mine

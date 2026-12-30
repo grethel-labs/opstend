@@ -47,7 +47,7 @@ from opstend.workloads import (
     plan,
     volume_owner,
 )
-from opstend.workloads.backends import Backend, runtime_of, traits_of
+from opstend.workloads.backends import Backend, publishes_on_host, runtime_of, traits_of
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import read_only_stopped, volume_owners, volume_ref
@@ -472,6 +472,7 @@ async def relocate(
     undo_reach: Callable[[], Awaitable[None]] | None = None
     made = False
     begun = False  # whether anything of the new units may have been made
+    passed_on = False  # whether forwarders to them may have been made
     # What could not be put back: the job says "taken back" only when this stays empty.
     left: list[str] = []
 
@@ -494,15 +495,34 @@ async def relocate(
             left.append("units")
         elif begun:
             try:
-                await there.remove(moved, target.side.runner, purge=True)
+                if passed_on or publishes_on_host(moved):
+                    await there.remove(moved, target.side.runner, purge=True)
+                else:  # the forwarders are still the old place's, which uses them
+                    gone = there.removal_plan(moved, purge_data=True)
+                    await there.execute(gone, target.side.runner, vault)
             except Exception as exc:
                 left.append("units")
                 log.warning("removing the new units of %s failed: %s", current.id, exc)
         if made and target.discard is not None:
             await target.discard(True)
 
+    async def still_reached() -> None:
+        """After the new place went: on the same host its forwarders have the names of the
+        old ones, and went with them (or replaced them). Made again where one is missing,
+        and measured: only then nothing is left to do."""
+        if not was_running or not ingress.ports(current):
+            return
+        try:
+            await _ways_in_again(backend, current, source, vault, restore_old)
+        except Exception as exc:
+            left.append("forwarders")
+            log.warning("the ports of %s do not answer again: %s", current.id, exc)
+
     def failure(text: str, exc: BaseException) -> RuntimeError:
         clean = not left and not getattr(exc, "left_behind", False)
+        if "forwarders" in left:
+            shut = tr("Its ports do not answer. Start the application again; that opens them.")
+            text = joined([text, shut], " " if text.endswith(".") else ". ")
         return TookBack(text) if clean else RuntimeError(text)
 
     stats = {"bytes": 0, "final_bytes": 0}
@@ -551,7 +571,12 @@ async def relocate(
             passes[volume] = out["manifest"]
             stats["bytes"] += out["bytes"]
     except BaseException as exc:
-        await inflight.to_the_end(clean_target())
+
+        async def as_before() -> None:
+            await clean_target()
+            await still_reached()
+
+        await inflight.to_the_end(as_before())
         if not isinstance(exc, Exception):
             raise  # the job was ended: it says so
         why = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc, 300)
@@ -598,6 +623,7 @@ async def relocate(
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
             await apply_settings.apply_all(moved, target.side.runner, vault)
+        passed_on = True
         if target.reach is not None:
             await tell(tr("Keeping the old address and giving the name"))
             undo_reach = await target.reach()
@@ -645,6 +671,7 @@ async def relocate(
                 except Exception as inner:
                     left.append("not running")
                     log.warning("whether %s runs again is not known: %s", current.id, inner)
+            await still_reached()
 
         await inflight.to_the_end(way_back())
         if isinstance(exc, asyncio.CancelledError):
@@ -706,8 +733,6 @@ async def _free_ports(current: Workload, moved: Workload, source: Side, to: Side
     """A Proxmox container with internet access has forwarders for what is published
     (#1024); Podman on the same host listens there itself. The entry makes them again where
     the move fails."""
-    from opstend.workloads.backends import publishes_on_host
-
     same = to.host_id == source.host_id
     if same and not publishes_on_host(current) and publishes_on_host(moved):
         if not ingress.ports(current):
@@ -718,8 +743,6 @@ async def _free_ports(current: Workload, moved: Workload, source: Side, to: Side
 async def keep_reach(w: Workload, side: Side) -> None:
     """The old copy's forwarders had the names of the new place's: after the old copy went,
     the new place's forwarders are made again (a no-op for what runs with Podman)."""
-    from opstend.workloads.backends import publishes_on_host
-
     if not publishes_on_host(w):
         await manager.forward_ports(w, side.runner, w.bind(side.address))
 
@@ -773,6 +796,25 @@ async def restore_forwarders(
             )
         )
     await backend.execute(steps, side.runner, vault)
+
+
+async def _ways_in_again(
+    backend: Backend,
+    w: Workload,
+    side: Side,
+    vault: Vault,
+    restore: Callable[[], Awaitable[None]] | None,
+) -> None:
+    """The ports of `w`, which runs: its forwarders are there and answer, or are made again
+    and then answer. Raises when they do not."""
+    from opstend.workloads.backends import backend_for
+
+    names = [ingress.container_name(w.id, port.container) for _, port in ingress.ports(w)]
+    found = await backend_for().states(side.runner, names, timeout=60, strict=True)
+    if not all(n in found and found[n].running for n in names):
+        await restore_forwarders(backend, w, side, vault, restore)
+    # Where the units have addresses of their own, this makes the forwarders itself.
+    await manager.verify_ingress(w, side.runner, w.bind(side.address))
 
 
 async def old_ways_in(

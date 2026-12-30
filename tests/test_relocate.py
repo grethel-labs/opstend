@@ -800,6 +800,86 @@ async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_ol
     assert any(x.startswith("a: podman start") and "mqtt-in-1883" in x for x in after), log
 
 
+class Ports(Host):
+    """A host on which the forwarders that were removed are gone until they are made again.
+    `closed`: they are made again, and still nothing answers."""
+
+    def __init__(self, log, closed=False):
+        super().__init__(log, "a")
+        self.gone, self.closed = set(), closed
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "rm"]:
+            self.gone.add(argv[-1])
+        elif "--name" in argv:
+            self.gone.discard(argv[argv.index("--name") + 1])
+        done = await super().run(argv, **kw)
+        if "ingress-probe" in argv and (self.closed or "mqtt-in-1883" in self.gone):
+            return Result(argv, 1, "", "nothing answers")
+        if "State.Running" in " ".join(argv):
+            lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in argv[4:] if n not in self.gone]
+            return Result(argv, 0, "\n".join(lines), "")
+        return done
+
+
+@pytest.mark.parametrize("closed", [False, True])
+async def test_a_new_place_on_the_same_host_that_fails_early_leaves_the_ports_open(
+    monkeypatch, closed
+):
+    """Seen live: the Proxmox container could not be made, and removing it took the
+    forwarder of the same name, which the running application still used."""
+    log: list[str] = []
+    w = workload()
+    old = Side("linux:a", "node-a", "10.0.0.1", Ports(log, closed))
+    there = backends.load("proxmox-lxc", {})
+
+    async def refuse(plan, *_args, **_kwargs):
+        if "destroy" in str(plan):
+            return log.append("new units gone")
+        raise RuntimeError("no access")
+
+    async def at_once(_seconds):
+        return None
+
+    monkeypatch.setattr(there, "execute", refuse)
+    monkeypatch.setattr(relocate.manager.asyncio, "sleep", at_once)
+    moved = w.model_copy(update={"runtime": "proxmox-lxc"})
+    target = relocate.Target(there, old, moved, "proxmox-lxc")
+    with pytest.raises(RuntimeError, match="no access") as failed:
+        await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert "a: podman stop" not in " ".join(log), "it ran all the time"
+    assert "new units gone" in log
+    assert not any("podman rm" in x for x in log), "the running application uses them"
+    assert any("ingress-probe" in x for x in log), "measured, not assumed"
+    assert isinstance(failed.value, TookBack) is not closed
+    assert ("Its ports do not answer" in str(failed.value)) is closed
+
+
+def test_every_place_an_application_can_move_to_has_the_access_it_needs(monkeypatch):
+    """Seen live: the move gave the backend of the new place its own context, without the
+    Proxmox access, and it said there was none."""
+    from types import SimpleNamespace
+
+    from opstend.workloads import relocate_job
+
+    clients = [object()]
+    monkeypatch.setitem(backends.CONTEXT, "proxmox", lambda: clients)
+    w = workload()
+    job = relocate_job.Relocate(SimpleNamespace(store=None))
+    target = job._target(w, "proxmox-lxc", None)
+    assert target.backend.proxmox() is clients
+
+
+async def test_a_forwarder_that_went_with_a_failed_move_is_made_again():
+    log: list[str] = []
+    w = workload()
+    old = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    old.runner.gone.add("mqtt-in-1883")
+    await relocate._ways_in_again(PODMAN, w, old, None, None)
+    assert old.runner.gone == set()
+    assert any("ingress-probe" in x for x in log)
+
+
 # -- what a failed move says (#906): "taken back" only when it really was ------
 
 
