@@ -1,4 +1,4 @@
-"""Why something failed: what OpsTend finds out by itself (see `opstend.zorec.diagnose`)."""
+"""Why something failed: what OpsTend finds out by itself (see `opstend.diagnosis`)."""
 
 from __future__ import annotations
 

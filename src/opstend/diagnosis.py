@@ -389,7 +389,7 @@ def _memory(found: _Found, events: Sequence[dict[str, Any]], when: datetime) -> 
         found.fact(
             tr(
                 "The machine ended {name} around then because memory ran short",
-                name=str(event.get("name") or tr("a process")),
+                name=event.get("name") or tr("a process"),
             ),
             at=datetime.fromtimestamp(event["at"], tz=when.tzinfo),
         )
