@@ -564,6 +564,7 @@ def _squid_config(
     return "\n".join(
         [
             "http_port 3128",
+            "pinger_enable off",  # needs a raw socket: it only logs a FATAL line
             # Squid sizes its tables by this limit; a container's default is huge.
             f"max_filedescriptors {PROXY_FILES}",
             f"acl allowed dstdomain {acl}",
