@@ -1380,8 +1380,6 @@ SEPARATORS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"
 @pytest.mark.parametrize("mark", ["\n", "\r", "\x00", "\x1b", *SEPARATORS])
 def test_a_line_takes_only_what_fits_on_it(mark: str) -> None:
     value = f"one{mark}two"
-    with pytest.raises(ValidationError):
-        unit(command=["app", value])
     for make in (
         lambda: g.conf_line("hostname", value),
         lambda: g._with_entrypoint("arch: amd64\n", ["app", value]),
@@ -1413,16 +1411,77 @@ def test_a_setting_that_does_not_fit_on_a_line_arrives_as_a_file(host: Host) -> 
     assert held.read_bytes().decode() == value + "\n"  # the starter takes the newline off
 
 
-@pytest.mark.parametrize("mark", ["\n", "\r", "\x0b", "\u2028"])
-@pytest.mark.parametrize("where", ["Entrypoint", "Cmd"])
-def test_what_an_image_says_to_run_is_checked_too(
-    host: Host, monkeypatch: pytest.MonkeyPatch, where: str, mark: str
+ODD_WORDS = ['it\'s "so"', "it's", "one\ntwo", "one\x0btwo", "one\u2028two", "a" * 5000]
+
+
+def words_of(host: Host) -> list[str]:
+    (held,) = host.ctx.secrets_dir.rglob("env/.args")
+    assert oct(held.stat().st_mode & 0o777) == "0o400"
+    return held.read_bytes().decode().split("\0")[:-1]
+
+
+@pytest.mark.parametrize("word", ODD_WORDS)
+@pytest.mark.parametrize("secret_env", [{}, {"KEY": "value"}])
+def test_a_command_that_does_not_fit_on_a_line_goes_in_as_a_file(
+    host: Host, word: str, secret_env: dict[str, str]
 ) -> None:
-    said = {"entrypoint": ["app"], "cmd": ["serve"]} | {where.lower(): [f"one{mark}two"]}
+    deploy(host, unit(command=["app", word, ""], secret_env=secret_env))
+    conf = host.conf(9700)
+    assert "entrypoint: /.opstend/starter /.opstend/env --args\n" in conf
+    assert " .opstend/env none bind,ro" in conf and " .opstend/starter none bind,ro" in conf
+    assert word not in conf
+    assert words_of(host)[-3:] == ["app", word, ""]
+
+
+@pytest.mark.parametrize("word", ODD_WORDS)
+@pytest.mark.parametrize("where", ["entrypoint", "cmd"])
+def test_what_an_image_says_to_run_goes_the_same_way(
+    host: Host, monkeypatch: pytest.MonkeyPatch, where: str, word: str
+) -> None:
+    said = {"entrypoint": ["app"], "cmd": ["serve"]} | {where: [word]}
     monkeypatch.setattr(g, "archive_config", lambda _archive: said)
-    with pytest.raises(g.Refused, match=r"part \d of the command"):
-        deploy(host, unit(secret_env={"KEY": "value"}))
+    deploy(host, unit(secret_env={}))
+    assert words_of(host) == [*said["entrypoint"], *said["cmd"]]
+
+
+def test_a_command_with_a_zero_byte_is_refused(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(g.Refused, match="a zero byte"):
+        deploy(host, unit(command=["app", "one\0two"]))
+    monkeypatch.setattr(
+        g, "archive_config", lambda _archive: {"entrypoint": ["one\0two"], "cmd": []}
+    )
+    with pytest.raises(g.Refused, match="a zero byte"):
+        deploy(host, unit())
     assert not host.members  # the guest is taken away again
+
+
+@pytest.mark.parametrize("size, count", [(g.FILED_MAX + 1, 1), (g.FILED_MAX, 17)])
+def test_a_command_that_is_too_long_is_refused_and_not_cut(
+    host: Host, monkeypatch: pytest.MonkeyPatch, size: int, count: int
+) -> None:
+    said = {"entrypoint": ["app"], "cmd": ["a" * size] * count}
+    monkeypatch.setattr(g, "archive_config", lambda _archive: said)
+    with pytest.raises(g.Refused, match="the command is too long"):
+        deploy(host, unit())
+    with pytest.raises(g.Refused, match="the command is too long"):
+        deploy(host, unit(command=["app", *said["cmd"]]))
+    assert not host.members
+
+
+def test_an_ordinary_command_stays_on_its_line(host: Host) -> None:
+    deploy(host, unit(command=["app", "", "  a b", 'say "so"', "a\tb"], secret_env={}))
+    assert "/.opstend" not in host.conf(9700)
+    assert not list(host.ctx.secrets_dir.rglob(".args"))
+
+
+def test_a_lost_command_is_written_again_with_the_secrets(host: Host) -> None:
+    asked = unit(command=["app", "it's"])
+    deploy(host, asked)
+    before = words_of(host)
+    shutil.rmtree(host.ctx.secrets_dir / "app")
+    req = g.Request(action="secrets", workload="app", units=[asked])
+    assert g.handle(req, host.ctx) == {"written": ["app-server"]}
+    assert words_of(host) == before
 
 
 def test_the_lines_of_others_stay_as_they_are(

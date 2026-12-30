@@ -1,0 +1,8 @@
+{
+ "A command of this application with quotes or several lines starts through a small starter, and this server cannot build it (install gcc and libc6-dev).": {
+  "de": "Ein Befehl dieser Anwendung mit Anführungszeichen oder mehreren Zeilen startet über ein kleines Startprogramm, und dieser Server kann es nicht bauen (installiere gcc und libc6-dev).",
+  "es": "Un comando de esta aplicación con comillas o varias líneas se inicia a través de un pequeño lanzador, y este servidor no puede compilarlo (instala gcc y libc6-dev).",
+  "fr": "Une commande de cette application avec des guillemets ou sur plusieurs lignes démarre par un petit lanceur, et ce serveur ne peut pas le compiler (installez gcc et libc6-dev).",
+  "it": "Un comando di questa applicazione con virgolette o su più righe parte tramite un piccolo avviatore, e questo server non può compilarlo (installa gcc e libc6-dev)."
+ }
+}

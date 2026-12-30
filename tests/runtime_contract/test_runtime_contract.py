@@ -35,9 +35,7 @@ GAPS: dict[tuple[str, str], str] = {
     ("proxmox-lxc", "test_a_volume_says_whose_it_is"): "volume_application is missing",
 }
 # What a runtime does wrong today: the case, and where that is written down.
-WRONG: dict[tuple[str, str], str] = {
-    ("proxmox-lxc", "test_arguments_arrive_as_they_were_written"): "issue 1207",
-}
+WRONG: dict[tuple[str, str], str] = {}
 REAL = os.environ.get("OPSTEND_CONTRACT", "").split(",")
 
 

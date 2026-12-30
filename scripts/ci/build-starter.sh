@@ -17,5 +17,10 @@ aarch64-linux-gnu-gcc $flags -o "$out/opstend-envfile-arm64" "$dir/envfile.c"
 tmp=$(mktemp -d)
 printf 'secret-value\n' > "$tmp/A_SECRET"
 test "$("$out/opstend-envfile-amd64" "$tmp" -- /usr/bin/printenv A_SECRET)" = secret-value
+# And words from its file reach the program as they are: quotes, an empty one, two lines.
+printf '%s\0' /usr/bin/printf '[%s]' "it's \"so\"" '' 'two
+lines' > "$tmp/.args"
+test "$("$out/opstend-envfile-amd64" "$tmp" --args)" = "[it's \"so\"][][two
+lines]"
 rm -rf "$tmp"
 file "$out"/opstend-envfile-* | sed 's/^/built: /'

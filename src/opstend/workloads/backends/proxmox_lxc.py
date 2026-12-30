@@ -102,8 +102,17 @@ def firewall_enforces(probe: dict[str, Any]) -> bool:
 
 
 def needs_starter(w: Workload) -> bool:
-    """A secret, or a setting that does not fit on a line of the container's configuration."""
-    return _has_secret_env(w) or any(
+    """A secret, or a command or a setting that does not fit on a line of the container's
+    configuration."""
+    return _has_secret_env(w) or _has_odd_command(w) or _has_long_setting(w)
+
+
+def _has_odd_command(w: Workload) -> bool:
+    return any(not lxc_guest.on_a_line(word) for s in w.services for word in s.command or [])
+
+
+def _has_long_setting(w: Workload) -> bool:
+    return any(
         not e.secret and e.value is not None and not lxc_guest.ENV_VALUE.fullmatch(e.value)
         for s in w.services
         for e in s.env
@@ -158,6 +167,11 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
                 "A setting of this application with several lines goes into the program "
                 "through a small starter, and this server cannot build it (install gcc and "
                 "libc6-dev)."
+            )
+            if _has_long_setting(w)
+            else tr(
+                "A command of this application with quotes or several lines starts through a "
+                "small starter, and this server cannot build it (install gcc and libc6-dev)."
             )
         )
     for s in w.services:
