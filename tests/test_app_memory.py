@@ -335,3 +335,40 @@ def test_an_ai_program_cannot_choose_a_memory_limit(client):
         with pytest.raises(bridge.ToolError):
             asyncio.run(bridge.call(client.app, session, tool, dict(asked), "en"))
     assert len(client.rt.engine.list()) == jobs
+
+
+def test_no_room_and_less_memory_than_it_uses_is_refused_with_the_number(client, monkeypatch):
+    async def used(self, runner, w):
+        return {"app": 300}
+
+    monkeypatch.setattr(type(PODMAN), "memory_used", used)
+    monkeypatch.setattr(client.rt, "host_runner", lambda host_id: _Says(""))
+    host = next(h for h in client.rt.fleet().hosts() if h.id == "linux:nuc-c")
+    free = int(host.capacity.memory_mb * 0.85) - 6100
+    # An application so large that no copy fits, and then given too little.
+    doc = client.rt.store.get("workload", "kuma")
+    doc["services"][0]["memory_mb"] = free * 2
+    doc["resources"]["memory_mb"] = free * 2
+    client.rt.store.put("workload", "kuma", doc)
+    said = ask(client, memory={"app": free + 100}, allow_without_trial=True)
+    assert said.status_code == 200, said.text
+    client.post(f"/api/jobs/{said.json()['id']}/reject", json={})
+
+    async def much(self, runner, w):
+        return {"app": free + 200}
+
+    monkeypatch.setattr(type(PODMAN), "memory_used", much)
+    said = ask(client, memory={"app": free + 100}, allow_without_trial=True)
+    assert said.status_code == 409 and f"{free + 200} MB" in said.text, said.text
+
+
+@pytest.mark.parametrize("mb, lower", [(128, True), (1024, False)])
+def test_the_preview_of_less_memory_does_not_promise_to_go_on_unproven(client, mb, lower):
+    doc = client.rt.store.get("workload", "kuma")
+    doc["runtime"] = "proxmox-lxc"
+    client.rt.store.put("workload", "kuma", doc)
+    asked = ask(client, memory={"app": mb})
+    assert asked.status_code == 200, asked.text
+    said = asked.json()["reason"] + asked.json()["steps"][0]["effect"]
+    assert ("nothing is changed" in said) is lower
+    assert not lower or "also changed if it does not pass" not in said

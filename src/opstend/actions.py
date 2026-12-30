@@ -708,6 +708,18 @@ def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> N
             raise JobError(tr("This secret does not belong to the application."))
 
 
+def _lowers(store: Store, p: dict[str, Any]) -> bool:
+    """Whether the step gives a service less memory."""
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    adapter = running_adapter(store, str(p.get("workload"))) if doc else None
+    if p.get("memory") is None or doc is None or adapter is None:
+        return False
+    now = Workload.model_validate(doc)
+    return sizing.lowers(now, sizing.sized(now, adapter, sizing.merged(now, p["memory"])))
+
+
 def _sizes_said(store: Store, p: dict[str, Any]) -> str:
     """Old and new memory limit of each service the step changes."""
     from opstend.workloads.models import Workload
@@ -1355,6 +1367,13 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
         )
     if p.get("failed") or not _trial_gap(store, p):
         return said
+    if _lowers(store, p):
+        return tr(
+            "{change}. It is tried on a copy that cannot reach the internet first. If it "
+            "does not pass there, nothing is changed. Where no copy can be made, no service "
+            "is given less than it uses now, or than suggested where that cannot be read",
+            change=said,
+        )
     text = tr(
         "{change}. It is tried on a copy that cannot reach the internet first. Where that "
         "is not possible, it is changed without a trial, and the backup made right before "
@@ -5916,11 +5935,17 @@ class LiveBackend:
             if p.get("failed"):
                 await self._save_workload(target.model_dump(mode="json"))
                 return {}
-            room: dict[str, str] = {}
+            room: dict[str, Any] = {}
             if p.get("no_room"):
                 room["skip"] = tr("There is no room to try it beside the running application.")
             if suspect := sizing.suspected(current, target):
                 room["suspect"] = suspect
+            if sizing.lowers(current, target):
+                side, _ = ops.side(current.host_id or "")
+                used = await sizing.used_now(side.runner, current)
+                suggested = {s.name: s.memory_mb for s in adapter.services}
+                room["lowers"] = True
+                room["unshown"] = sizing.unshown(current, target, suggested, used)
             done = dict(await ops.configure(current, target, untried=_untried(p), **room))
             if note := sizing.said(current, target, done.get("note") or ""):
                 done["note"] = note
