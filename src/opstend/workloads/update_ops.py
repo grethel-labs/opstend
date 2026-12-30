@@ -101,6 +101,10 @@ class NoVerdict(Untouched):
         self.reason = reason
 
 
+def _with(first: str, then: str) -> str:
+    return joined([first, then], " ") if first else then
+
+
 def versions(images: dict[str, str]) -> str:
     return ", ".join(f"{name} {updates.reference(image)[1]}" for name, image in images.items())
 
@@ -608,9 +612,11 @@ class UpdateOps(BackupOps):
         way_out: NetworkPolicy | None = None,
         untried: bool = False,
         skip: str = "",
+        suspect: str = "",
     ) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update. `skip`: why no
-        copy is tried, in a step a person approved."""
+        copy is tried, in a step a person approved. `suspect`: what most likely is the
+        reason should it fail."""
 
         async def failed(_reason: str, _no_trial: bool) -> None:
             return None
@@ -619,13 +625,19 @@ class UpdateOps(BackupOps):
             current,
             target,
             done=tr("The new settings are in use."),
-            not_on_copy=lambda reason: tr(
-                "With these settings it did not work on a copy of the data, so nothing was changed: {reason}",
-                reason=reason,
+            not_on_copy=lambda reason: _with(
+                suspect,
+                tr(
+                    "With these settings it did not work on a copy of the data, so nothing was changed: {reason}",
+                    reason=reason,
+                ),
             ),
-            not_for_real=lambda reason: tr(
-                "With these settings it failed for real; it runs as before: {error}",
-                error=reason,
+            not_for_real=lambda reason: _with(
+                suspect,
+                tr(
+                    "With these settings it failed for real; it runs as before: {error}",
+                    error=reason,
+                ),
             ),
             failed=failed,
             way_out=way_out,

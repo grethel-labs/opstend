@@ -149,6 +149,12 @@
   "fr": "{service} reste aux {chosen} Mo choisis ; la nouvelle version propose {suggested} Mo",
   "it": "{service} resta ai {chosen} MB scelti; la nuova versione suggerisce {suggested} MB"
  },
+ "{service} was given at most {mb} MB: it may have run out of memory.": {
+  "de": "{service} bekam höchstens {mb} MB: Vermutlich ging der Speicher aus.",
+  "es": "{service} recibió como máximo {mb} MB: puede que se haya quedado sin memoria.",
+  "fr": "{service} a reçu au plus {mb} Mo : la mémoire a peut-être manqué.",
+  "it": "{service} ha ricevuto al massimo {mb} MB: forse è rimasto senza memoria."
+ },
  "{service} {old} MB → {new} MB": {
   "de": "{service} {old} MB → {new} MB",
   "es": "{service} {old} MB → {new} MB",

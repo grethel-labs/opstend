@@ -149,6 +149,17 @@ def test_the_finished_job_says_the_new_limits_first():
     assert sizing.said(w, w, "The backup stayed here.") == "The backup stayed here."
 
 
+def test_a_change_that_only_lowers_the_memory_names_the_likely_reason_of_its_failure():
+    w, adapter = installed()
+    low = sizing.sized(w, adapter, {"web": 128})
+    assert sizing.suspected(w, low) == (
+        "web was given at most 128 MB: it may have run out of memory."
+    )
+    assert sizing.suspected(low, w) == "", "more memory is not the reason"
+    other = low.model_copy(deep=True, update={"settings": {"PAPERLESS_URL": "x"}})
+    assert sizing.suspected(w, other) == "", "something else changed too"
+
+
 @pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "the adapter's"])
 def test_running_out_of_memory_names_the_chosen_limit_and_offers_the_suggested_one(chosen):
     w, adapter = installed()

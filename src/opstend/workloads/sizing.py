@@ -80,6 +80,28 @@ def said(before: Workload, after: Workload, then: str) -> str:
     return joined([*new, then], " ") if new else then
 
 
+def suspected(before: Workload, after: Workload) -> str:
+    """Why a change that only lowers memory limits most likely failed; "" for any other.
+    A process killed inside a container that keeps running is not told by the container."""
+    same = (before.settings, before.secrets, before.subscriptions) == (
+        after.settings,
+        after.secrets,
+        after.subscriptions,
+    )
+    old = {s.name: s.memory_mb for s in before.services}
+    lower = [s for s in after.services if s.memory_mb < old.get(s.name, 0)]
+    if not same or not lower:
+        return ""
+    return joined(
+        [
+            tr("{service} was given at most {mb} MB: it may have run out of memory.",
+               service=s.name, mb=s.memory_mb)
+            for s in lower
+        ],
+        " ",
+    )  # fmt: skip
+
+
 def put_on(target: Workload, chosen: dict[str, int]) -> None:
     """The person's choice on an application built anew from its adapter, for the services
     it still has."""
