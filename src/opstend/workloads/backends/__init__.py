@@ -88,8 +88,8 @@ class Traits:
     # Its units are held back when the server starts, until it is known they belong there.
     held_at_boot: bool = False
     # A unit that crashes is started again, by Podman or where it does not by the agent
-    # beside it. In a virtual machine that is the machine's own agent: tried in one of
-    # libvirt, of Proxmox only read from the code.
+    # beside it. In a virtual machine that is what runs in the machine itself: tried in one
+    # of libvirt and in one of Proxmox.
     restarts_crashed: bool = False
 
 
