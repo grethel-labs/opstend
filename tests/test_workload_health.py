@@ -6,6 +6,7 @@ import pytest
 
 from opstend.adapters.runner import Result, Runner
 from opstend.config import Config
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Host, Platform, Resources
 from opstend.runtime import Runtime
 from opstend.selfmanage import workloads as health
@@ -402,3 +403,77 @@ async def test_the_forwarders_of_a_container_of_proxmox_are_asked_of_podman():
     from opstend.workloads.plan import container_names
 
     assert set(found) == set(container_names(w)) and all(c.running for c in found.values())
+
+
+def watched_on_a(monkeypatch, w, running=True):
+    """A runtime whose own machine holds `w`."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    for kind in ("service", "workload", "finding", "update", "node", "publication"):
+        rt.store.replace_kind(kind, {})
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    podman = Podman(w, running=running)
+
+    class Machine:
+        runner = podman
+
+    rt.machines = {"linux:a": Machine()}
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+
+    async def write(entry):
+        if entry["op"] == "put":
+            rt.store.put(entry["kind"], entry["id"], entry["data"])
+        else:
+            rt.store.delete(entry["kind"], entry["id"])
+
+    monkeypatch.setattr(rt, "write", write)
+    return rt
+
+
+@pytest.mark.parametrize("state", health.WATCHED)
+async def test_an_application_in_each_watched_state_is_checked(monkeypatch, state):
+    # A sandbox rests in "testing": it was skipped as if a job were working on it (#1222).
+    w = whoami()
+    w.state = state
+    rt = watched_on_a(monkeypatch, w, running=False)
+    await rt._watch_workloads()
+    assert rt.store.get("service", "wl-who")["checks"] == ["unhealthy"]
+
+
+@pytest.mark.parametrize("job_state", [JobState.RUNNING, JobState.VERIFYING])
+async def test_a_sandbox_a_job_works_on_is_not_checked(monkeypatch, job_state):
+    # Taking a sandbox into operation stops it while its state stays "testing".
+    w = whoami()
+    w.state = WorkloadState.TESTING
+    rt = watched_on_a(monkeypatch, w, running=False)
+    await rt._watch_workloads()
+    assert rt.store.get("service", "wl-who")
+    takeover = Job(
+        title="Take Who into operation",
+        category="deploy",
+        target="workload/who-prod",
+        state=job_state,
+        steps=[
+            Step(action="workload.deploy", params={"workload": "who-prod", "from_sandbox": "who"}),
+            Step(action="workload.remove", params={"workload": "who", "purge": True}),
+        ],
+    )
+    monkeypatch.setattr(rt.engine, "list", lambda **_: [takeover])
+    await rt._watch_workloads()
+    # No alarm and nothing for a repair to act on.
+    assert rt.store.get("service", "wl-who") is None
+
+
+async def test_a_sandbox_with_a_job_that_only_waits_is_checked(monkeypatch):
+    w = whoami()
+    w.state = WorkloadState.TESTING
+    rt = watched_on_a(monkeypatch, w)
+    waiting = Job(
+        title="Remove expired sandbox Who",
+        category="sandbox",
+        target="workload/who",
+        state=JobState.AWAITING_APPROVAL,
+        steps=[Step(action="workload.remove", params={"workload": "who", "purge": True})],
+    )
+    monkeypatch.setattr(rt.engine, "list", lambda **_: [waiting])
+    await rt._watch_workloads()
+    assert rt.store.get("service", "wl-who")["checks"]
