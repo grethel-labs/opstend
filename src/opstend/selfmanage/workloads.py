@@ -17,12 +17,13 @@ from typing import Any
 
 import httpx
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.core.models import Health, Service
 from opstend.i18n import tr
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads import ingress, manager
-from opstend.workloads.backends import UnitState, backend_for, publishes_on_host
+from opstend.workloads.backends import Recovered, UnitState, backend_for, publishes_on_host
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import container_names
 
@@ -36,6 +37,7 @@ class Container:
     restarts: int
     addresses: dict[str, str]  # network -> address
     health_every: str = ""  # its health check interval ("0s": never), empty without one
+    recovered: Recovered | None = None  # what the node's agent started again
 
 
 @dataclass
@@ -46,12 +48,21 @@ class Check:
     unchecked: list[str] = field(default_factory=list)
     # Volumes with data of an earlier container's range (see `lost_data`).
     lost: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Units the node's agent started again after a crash: name -> exit code, when.
+    recovered: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def parse_inspect(states: dict[str, UnitState]) -> dict[str, Container]:
     """The units the backend found, as this check reads them."""
     return {
-        name: Container(u.running, u.restarts, dict(u.addresses), u.health_every)
+        # A start by the agent sets Podman's own counter back: both count.
+        name: Container(
+            u.running,
+            u.restarts + (u.recovered.times if u.recovered else 0),
+            dict(u.addresses),
+            u.health_every,
+            u.recovered,
+        )
         for name, u in states.items()
     }
 
@@ -97,6 +108,9 @@ async def check(
     """One round of checks, and the restart counters to compare the next round with."""
     found = await containers(w, runner)
     checked, restarts = await _check(w, found, restarts_before, probe, runner)
+    checked.recovered = {
+        n: (c.recovered.exit_code, c.recovered.at) for n, c in found.items() if c.recovered
+    }
     forwarders = [ingress.container_name(w.id, p.container) for _, p in ingress.ports(w)]
     checked.unchecked = [n for n in forwarders if n in found and found[n].health_every == "0s"]
     checked.lost = await _lost_now(w, runner, failing=checked.result == ProbeResult.UNHEALTHY)
@@ -198,10 +212,23 @@ async def _check(
     if stopped:
         text = tr("Not running: {names}", names=", ".join(stopped))
         return Check(ProbeResult.UNHEALTHY, text), restarts
-    looping = [n for n, c in found.items() if c.restarts > restarts_before.get(n, c.restarts)]
+    more = [n for n, c in found.items() if c.restarts > restarts_before.get(n, c.restarts)]
+    made_good = {n: r for n, c in found.items() if (r := c.recovered) and not r.looping}
+    looping = [n for n in more if n not in made_good]
+    looping += [n for n, c in found.items() if c.recovered and c.recovered.looping]
     if looping:
         text = tr("Keeps restarting: {names}", names=", ".join(looping))
         return Check(ProbeResult.UNHEALTHY, text), restarts
+    if ended := [n for n in more if n in made_good]:
+        said = [
+            tr(
+                "{name} ended with exit code {code} and was started again.",
+                name=n,
+                code=made_good[n].exit_code,
+            )
+            for n in ended
+        ]
+        return Check(ProbeResult.UNHEALTHY, i18n.joined(said, " ")), restarts
     for test in w.tests:
         if test.get("service") in (None, "egress"):
             continue
@@ -245,6 +272,15 @@ def service_id(workload_id: str) -> str:
     return f"wl-{workload_id}"
 
 
+def _latest(previous: dict[str, Any] | None, found: Check) -> dict[str, Any]:
+    """The last crash that was made good: of this round's units or of the entry before."""
+    last: dict[str, Any] = (previous or {}).get("recovered") or {}
+    for name, (exit_code, at) in found.recovered.items():
+        if at > last.get("at", 0):
+            last = {"container": name, "exit_code": exit_code, "at": at}
+    return last
+
+
 def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Service:
     """The application's service entry after this round."""
     history = [*(previous or {}).get("checks", []), str(found.result)][-WINDOW:]
@@ -268,6 +304,7 @@ def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Servic
         detail=found.detail,
         unchecked_forwarders=found.unchecked,
         lost_data=found.lost,
+        recovered=_latest(previous, found),
     )
     service.remember_texts("detail")
     return service

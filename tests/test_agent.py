@@ -142,3 +142,28 @@ async def test_agent_answers_when_a_program_is_missing(tmp_path):
         assert res.code == 127 and "not installed" in res.stderr
     finally:
         server.cancel()
+
+
+async def test_the_agent_says_what_it_runs_and_what_it_started_again(tmp_path):
+    """The watcher of crashed containers hears of each command before it runs, and fills
+    the state query's last column (`backends.podman_restart`)."""
+    heard: list[list[str]] = []
+
+    class Heard:
+        async def saw(self, argv):
+            heard.append(argv)
+
+        def answer(self, argv, stdout):
+            return stdout.replace("?", "1,137,0,0")
+
+    class Fake:
+        async def run(self, argv, **kw):
+            assert heard == [argv]
+            return Result(argv, 0, "shop\t?\n", "")
+
+    path = tmp_path / "a.sock"
+    me = pwd.getpwuid(os.getuid()).pw_name
+    agent = Agent(user=me, path=path, runner=Fake(), restarts=Heard())  # type: ignore[arg-type]
+    async with await asyncio.start_unix_server(agent.handle, path=str(path)):
+        done = await AgentRunner(path).run(["podman", "inspect", "--format", "x", "shop"])
+    assert done.stdout == "shop\t1,137,0,0\n"

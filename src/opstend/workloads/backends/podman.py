@@ -15,7 +15,8 @@ from opstend.adapters.runner import CommandError
 from opstend.core import inflight
 from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
-from opstend.workloads.backends import Kind, UnitState
+from opstend.workloads.backends import Kind, Recovered, UnitState
+from opstend.workloads.backends.podman_restart import COLUMN
 
 if TYPE_CHECKING:
     from opstend.adapters.runner import Result, Runner
@@ -37,6 +38,7 @@ STATES = (
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
     "\t{{.State.StartedAt}}"
     "\t{{.State.ExitCode}}\t{{.State.OOMKilled}}"
+    "\t" + COLUMN  # the agent says here what it started again
 )
 ENDED = ("exited", "stopped", "dead")  # what Podman calls a container that ran and ended
 INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
@@ -84,20 +86,29 @@ def gateways_command(network: str) -> list[str]:
     return ["podman", "network", "inspect", "--format", shown, network]
 
 
+def _recovered(said: str) -> Recovered | None:
+    """The agent's column; None where nothing was, or an earlier agent left it as asked."""
+    values = said.strip().split(",")
+    if len(values) != 4 or not all(v.isdigit() for v in values):
+        return None
+    times, exit_code, at, looping = map(int, values)
+    return Recovered(times, exit_code, at, bool(looping))
+
+
 def parse_states(text: str) -> dict[str, UnitState]:
     """The lines of `podman inspect --format STATES`; lines it cannot read are left out
     (a missing container gives none, the others still do)."""
     out: dict[str, UnitState] = {}
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) not in (5, 6, 7, 9):
+        if len(parts) not in (5, 6, 7, 9, 10):
             continue
         try:
             networks = json.loads(parts[4]) or {}
         except ValueError:
             networks = {}
         restarts = parts[3].strip()
-        ended = parts[7:] if parts[2].strip() in ENDED else []
+        ended = parts[7:9] if parts[2].strip() in ENDED else []
         out[parts[0].lstrip("/")] = UnitState(
             running=parts[1] == "true",
             status=parts[2].strip(),
@@ -107,6 +118,7 @@ def parse_states(text: str) -> dict[str, UnitState]:
             started=parts[6].strip() if len(parts) > 6 else "",
             exit_code=int(ended[0]) if ended else None,
             out_of_memory=ended[1].strip() == "true" if ended else None,
+            recovered=_recovered(parts[9]) if len(parts) > 9 else None,
         )
     return out
 

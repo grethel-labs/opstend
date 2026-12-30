@@ -615,6 +615,9 @@ class Service(Localized):
     freed_at: datetime | None = None
     # Since when its checks have passed without a miss; written when that begins.
     healthy_since: datetime | None = None
+    # The last crashed container of it the node's agent started again: "container",
+    # "exit_code" and "at" (seconds since 1970).
+    recovered: dict[str, Any] = Field(default_factory=dict)
 
 
 # --- Security ---------------------------------------------------------------

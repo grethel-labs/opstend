@@ -32,6 +32,7 @@ from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
 from opstend.core.inflight import counted
+from opstend.workloads.backends.podman_restart import Restarts, start_command
 
 
 class _Copying(Exception):
@@ -221,6 +222,8 @@ class Agent:
     # By volume: the key of the job writing into it now, and the task that does. Held only
     # while an import runs; a restart of the agent ends its writing processes too.
     imports: dict[str, tuple[str, asyncio.Task[Any]]] = field(default_factory=dict)
+    # Starts crashed containers again where Podman does not; made by `serve`.
+    restarts: Restarts | None = None
     # None: found out. False: there is no systemd (as in the tests).
     systemd: bool | None = None
     # So that two requests never both find nothing running and start side by side.
@@ -389,12 +392,17 @@ class Agent:
                     gone = functools.partial(_left, reader, writer)
                     out = await self._package_run(argv, env, limit, job, noted, gone)
                     fetched = out.pop("run", "") if out else ""
+                if self.restarts:
+                    await self.restarts.saw(argv)
                 if out is None:
                     with agent_places.ready(argv) as command:
                         result = await runner.run(
                             command, check=False, timeout=limit, env=env, input_data=stdin
                         )
-                    out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+                    stdout = result.stdout
+                    if self.restarts:
+                        stdout = self.restarts.answer(argv, stdout)
+                    out = {"code": result.code, "stdout": stdout, "stderr": result.stderr}
                     if result.stopped:
                         out["stopped"] = True
                 log.info("agent ran %s -> %s", argv[:3], out["code"])
@@ -690,12 +698,30 @@ class Agent:
             if os.geteuid() == 0
             else []
         )
+        if os.geteuid() == 0:
+            self.restarts = self._restarter()
+            watchers.append(asyncio.create_task(self.restarts.watch()))
         async with server:
             try:
                 await server.serve_forever()
             finally:
                 for watcher in watchers:
                     watcher.cancel()
+
+    def _restarter(self) -> Restarts:
+        """What the watcher of crashed containers runs: its own fixed commands, not a
+        request's. A start on data a copy writes into is refused as everybody else's is."""
+        runner = self.runner or Runner()
+
+        async def run(argv: list[str]) -> Result:
+            return await runner.run(argv, check=False, timeout=120)
+
+        async def writes(name: str) -> bool:
+            if not self.imports:
+                return False
+            return await self._starts_on_a_copy(start_command(name), None, runner)
+
+        return Restarts(run, writes)
 
     async def _isolation_watchdog(self, every: float = 30.0) -> None:
         """Build the workload firewall anew once the agent runs, then put it back if
