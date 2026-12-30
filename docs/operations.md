@@ -381,6 +381,16 @@ The approval goes with the application. Where it is moved or restored to another
 the job says what opens there; a recovery after a host failed opens the same there, never more,
 and says so. On the host it left, the rules go when its old copy is removed there.
 
+## The memory limit of an application
+
+On the application's page, under Settings, each service has its memory limit. A change is a job that says the old and the new value, is first tried on a copy and restarts the application.
+
+- A higher limit is taken only as far as the server still has memory free for applications. Where the copy does not fit beside the running application, the change can be made without the trial; a person approves it, and the backup made right before is the way back.
+- A limit below what the service uses just now is possible, and the job says the number. An application that runs out of memory afterwards names the choice in its diagnosis.
+- An update of the application's description and a restore keep the chosen limit. "Reset to default" goes back to the value the application suggests.
+- Only a person chooses it, not an AI program. Zorec can fill in the field; you press the button.
+- Applications with a virtual machine of their own cannot be changed yet. Nor can the port.
+
 ## Remove an application and get back to its data
 
 Removing an application keeps its data unless you delete it: its data folders, its backups,

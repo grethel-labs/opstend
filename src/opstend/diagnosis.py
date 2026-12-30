@@ -423,6 +423,7 @@ def application(
         )
         if len(found.causes) > 1:
             found.causes = [c for c in found.causes if c["kind"] != "failed"]
+    _chosen_memory(found, app, memory, href)
     target = {"kind": "application", "id": app["id"], "title": name, "href": href}
     return _result(
         found,
@@ -499,6 +500,50 @@ def _from_way_out(
             tr("Nothing gets out of {name}: its computer lets nothing through", name=name),
             tr("Look after the connection of its computer"),
             fact,
+        )
+
+
+def _chosen_memory(
+    found: _Found, app: dict[str, Any], events: Sequence[dict[str, Any]], href: str
+) -> None:
+    """Out of memory with a limit a person chose (#1225): that choice, and the way back."""
+    defaults = {
+        str(s.get("name")): s.get("memory_mb")
+        for s in (app.get("definition") or {}).get("services") or []
+    }
+    for service, mb in (app.get("memory") or {}).items():
+        suggested = defaults.get(service)
+        if not suggested or suggested <= mb:
+            continue
+        # A process killed inside a container that was started again says nothing of it;
+        # the machine's record of what it ended does.
+        unit = f"{app['id']}-{service}"
+        since = datetime.now(UTC) - timedelta(days=1)
+        if any(
+            (e.get("of") or {}).get("name") == unit and e.get("at", 0) >= since.timestamp()
+            for e in events
+        ):
+            found.cause(
+                Kind.OUT_OF_MEMORY,
+                LIKELY,
+                tr("{unit} reached its memory limit in its last run", unit=unit),
+                _free_memory(),
+                found.fact(tr("The machine ended a program of {unit}", unit=unit), current=True),
+            )
+        ran_out = [c for c in found.causes if c["kind"] == Kind.OUT_OF_MEMORY]
+        if not ran_out:
+            continue
+        said = {"service": service, "chosen": mb, "suggested": suggested}
+        ran_out[0]["evidence"].append(
+            found.fact(
+                tr("A person set the memory of {service} to {chosen} MB; the application "
+                   "suggests {suggested} MB", **said),
+                href=href,
+                current=True,
+            )
+        )  # fmt: skip
+        ran_out[0]["next_step"] = tr(
+            "Set the memory of {service} back to {suggested} MB on the application's page", **said
         )
 
 

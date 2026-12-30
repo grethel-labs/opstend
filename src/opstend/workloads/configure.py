@@ -14,6 +14,7 @@ from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.subscriptions import services
+from opstend.workloads import sizing
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -125,6 +126,7 @@ def reconfigured(
     plain: dict[str, Any],
     secret_ids: dict[str, str],
     subscriptions: dict[str, str] | None = None,
+    memory: dict[str, int | None] | None = None,
 ) -> Workload:
     """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
     `subscriptions` the services bound anew (`workloads.subscribed`). A plain value that is
@@ -164,6 +166,8 @@ def reconfigured(
         for file in out.files:
             if file["service"] == spec.service and file["path"] == spec.path:
                 file["content"] = fill(spec.content, known)
+    if memory is not None:
+        out = sizing.sized(out, adapter, sizing.merged(out, memory))
     return Workload.model_validate(out.model_dump())
 
 

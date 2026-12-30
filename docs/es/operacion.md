@@ -330,6 +330,16 @@ Lo aprobado es la aplicación y sus puertos, no una dirección: las reglas sigue
 
 La aprobación acompaña a la aplicación. Cuando se mueve o se restaura en otro host con ufw, el trabajo dice qué se abre allí; una recuperación tras el fallo de un host abre allí lo mismo, nunca más, y lo dice. En el host que dejó, las reglas desaparecen cuando allí se elimina la copia antigua.
 
+## El límite de memoria de una aplicación
+
+En la página de la aplicación, en Ajustes, está el límite de memoria de cada servicio. Un cambio es un trabajo que dice el valor antiguo y el nuevo, se prueba primero en una copia y reinicia la aplicación.
+
+- Un límite más alto solo se admite mientras el servidor tenga memoria libre para aplicaciones. Si la copia no cabe junto a la aplicación en marcha, el cambio se puede hacer sin la prueba; lo aprueba una persona, y la copia de seguridad hecha justo antes es la vuelta atrás.
+- Un límite por debajo de lo que el servicio usa ahora es posible, y el trabajo dice la cifra. Si después la aplicación se queda sin memoria, su diagnóstico nombra la elección.
+- Una actualización de la descripción de la aplicación y una restauración conservan el límite elegido. «Restablecer el valor propuesto» vuelve al valor que la aplicación sugiere.
+- Solo lo elige una persona, no un programa de IA. Zorec puede rellenar el campo; el botón lo pulsas tú.
+- Las aplicaciones con máquina virtual propia todavía no se pueden cambiar. El puerto tampoco.
+
 ## Quitar una aplicación y recuperar sus datos
 
 Al quitar una aplicación sus datos se conservan si no los borras: sus carpetas de datos, sus

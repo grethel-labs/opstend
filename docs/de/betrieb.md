@@ -338,6 +338,16 @@ Freigegeben sind die Anwendung und ihre Ports, keine Adresse: Die Regeln folgen 
 
 Die Freigabe wandert mit der Anwendung. Wird sie auf einen anderen Host mit ufw verschoben oder dort wiederhergestellt, sagt der Auftrag, was dort geöffnet wird; eine Wiederherstellung nach dem Ausfall eines Hosts öffnet dort dasselbe, nie mehr, und sagt es. Auf dem verlassenen Host verschwinden die Regeln, wenn die alte Kopie dort entfernt wird.
 
+## Die Speichergrenze einer Anwendung
+
+Auf der Seite der Anwendung steht unter Einstellungen die Speichergrenze jedes Dienstes. Eine Änderung ist ein Auftrag, der alten und neuen Wert nennt, sie zuerst auf einer Kopie probiert und die Anwendung neu startet.
+
+- Höher geht es nur, soweit der Server noch Speicher für Anwendungen frei hat. Passt die Kopie nicht neben die laufende Anwendung, geht die Änderung ohne Probe; ein Mensch gibt sie frei, und die unmittelbar davor gemachte Sicherung ist der Rückweg.
+- Eine Grenze unter dem, was der Dienst gerade braucht, ist möglich, und der Auftrag nennt die Zahl. Geht der Anwendung danach der Speicher aus, nennt ihre Diagnose die Wahl.
+- Ein Update der Anwendungsbeschreibung und eine Wiederherstellung behalten die gewählte Grenze. „Auf Vorgabe zurücksetzen“ geht zum vorgeschlagenen Wert der Anwendung zurück.
+- Das wählt nur ein Mensch, kein KI-Programm. Zorec kann das Feld ausfüllen; den Knopf drückst du.
+- Anwendungen mit eigener virtueller Maschine lassen sich noch nicht ändern. Der Port ebenfalls noch nicht.
+
 ## Eine Anwendung entfernen und wieder an ihre Daten kommen
 
 Beim Entfernen bleiben die Daten einer Anwendung erhalten, wenn du sie nicht löschst: ihre

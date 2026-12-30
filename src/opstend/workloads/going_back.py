@@ -22,7 +22,16 @@ from opstend.core.jobs import ASKS
 from opstend.entry import guard, paths, trust
 from opstend.i18n import joined, tr
 from opstend.updates.selfupdate import newer
-from opstend.workloads import engines, holdback, ingress, panel, pending, requirements, uses
+from opstend.workloads import (
+    engines,
+    holdback,
+    ingress,
+    panel,
+    pending,
+    requirements,
+    sizing,
+    uses,
+)
 from opstend.workloads.catalog import (
     APPLY_FEATURE,
     HASH_FEATURE,
@@ -57,6 +66,7 @@ SINCE: dict[str, str] = {
     "closed-off": "0.30.0",
     "name-access": "0.41.0",
     "name-sign-in": "1.50.0",
+    sizing.FEATURE: "1.215.0",
 }
 
 
@@ -70,6 +80,7 @@ CODES = (
     "second-factor",
     "unreadable",
     "proof",
+    "memory",
 )
 
 
@@ -85,6 +96,7 @@ def what(code: str) -> str:
         "second-factor": tr("sign-in would no longer ask for the second factor"),
         "unreadable": tr("that version cannot read it or run it as it is meant"),
         "proof": tr("the waiting change would be approved without the proof it asks for"),
+        "memory": tr("the chosen memory limit would be forgotten at its next update"),
     }[code]
 
 
@@ -145,6 +157,8 @@ def lost(store: Reader, target: str) -> list[tuple[str, str]]:
         name = str(doc.get("name") or doc.get("id"))
         if doc.get("closed_off") and _lacking(target, "closed-off"):
             found.append((name, "closed-off"))
+        if doc.get("memory") and _lacking(target, sizing.FEATURE):
+            found.append((name, "memory"))
         # Allowed applications keep what they have; the others were never kept away before.
         if not (doc.get("network") or {}).get("lan") and _lacking(target, "local-network"):
             found.append((name, "local-network"))

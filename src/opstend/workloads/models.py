@@ -413,6 +413,8 @@ class Workload(Localized):
     # 20000): on the host of the public entry, which holds 80 and 443 itself. Chosen once
     # and kept (see `plan.host_ports_on`); inside, the application keeps its own port.
     host_ports: dict[str, int] = Field(default_factory=dict)
+    # Memory limits a person chose, by service (`workloads.sizing`).
+    memory: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     # Sandboxes only. A draft is cleaned up then; a sandbox that started runs until then.
     expires_at: datetime | None = None
     # How long a sandbox runs, counted from its start (None: its end was fixed when asked).

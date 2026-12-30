@@ -36,6 +36,9 @@ GAPS: dict[tuple[str, str], str] = {
     ("proxmox-lxc", "test_the_published_ports_can_be_listed"): "published_ports is missing",
     ("proxmox-lxc", "test_a_volume_says_whose_it_is"): "volume_application is missing",
     ("proxmox-lxc", "test_the_exit_code_of_a_stopped_unit_is_known"): "LXC does not keep it",
+    # Only the warning before a lower memory limit asks; without it, it names the
+    # adapter's suggestion alone. (VMs run Podman inside and can say it.)
+    ("proxmox-lxc", "test_what_a_unit_holds_is_said_in_mb"): "memory_used is missing",
 }
 # What a runtime does wrong today: the case, and where that is written down.
 WRONG: dict[tuple[str, str], str] = {}
@@ -200,6 +203,12 @@ def test_a_stopped_unit_did_not_run_out_of_memory(running: Application) -> None:
 def test_the_exit_code_of_a_stopped_unit_is_known(running: Application) -> None:
     if ended(running).exit_code is None:
         raise Unsupported("the exit code is not known")
+
+
+def test_what_a_unit_holds_is_said_in_mb(running: Application) -> None:
+    used = running.do(running.backend.memory_used(running.runner, running.w))
+    assert set(used) == {s.name for s in running.w.services}
+    assert all(0 < mb < 100_000 for mb in used.values()), used
 
 
 def test_a_restart_starts_the_program_again(running: Application) -> None:

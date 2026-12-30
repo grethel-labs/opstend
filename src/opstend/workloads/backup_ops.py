@@ -47,6 +47,7 @@ from opstend.workloads import (
     outside_damage,
     requirements,
     set_aside,
+    sizing,
     thinning,
     transfer,
     updates,
@@ -3143,7 +3144,7 @@ def restored(current: Workload, record: Backup) -> Workload:
     """The application as it was in the backup, in its present place and with the access
     it has today."""
     then = record.snapshot()
-    data = access_today.keep(then, current).model_dump()
+    data = sizing.carried(access_today.keep(then, current), current).model_dump()
     for key in (
         "host_id",
         "address",

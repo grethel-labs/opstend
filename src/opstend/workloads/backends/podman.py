@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -648,6 +649,26 @@ class PodmanBackend:
 
     async def discard_secret(self, runner: Runner, name: str) -> None:
         await runner.run(["podman", "secret", "rm", name], check=False)
+
+    # --- memory --------------------------------------------------------------------
+
+    async def memory_used(self, runner: Runner, w: Workload) -> dict[str, int]:
+        """What each service's container holds just now, in MB, as `podman stats` counts it
+        (which may include part of the file cache); a service it does not say is left out."""
+        names = {f"{w.id}-{s.name}": s.name for s in w.services}
+        show = "{{.Name}}\t{{.MemUsage}}"
+        seen = await runner.run(
+            ["podman", "stats", "--no-stream", "--format", show, *names], check=False, timeout=5
+        )
+        units = {"B": 1, "kB": 1000, "MB": 1000**2, "GB": 1000**3,
+                 "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}  # fmt: skip
+        out = {}
+        for line in seen.stdout.splitlines():
+            name, _, said = line.partition("\t")
+            found = re.match(r"\s*([\d.]+)\s*([A-Za-z]+)", said)
+            if name in names and found and found[2] in units:
+                out[names[name]] = round(float(found[1]) * units[found[2]] / 1024**2)
+        return out
 
 
 PODMAN = PodmanBackend()

@@ -1,0 +1,170 @@
+{
+ "A backup first. If the change fails, it goes back.": {
+  "de": "Zuerst ein Backup. Scheitert die Änderung, wird zurückgesetzt.",
+  "es": "Primero una copia de seguridad. Si el cambio falla, se vuelve atrás.",
+  "fr": "D'abord une sauvegarde. Si le changement échoue, on revient en arrière.",
+  "it": "Prima un backup. Se la modifica fallisce, si torna indietro."
+ },
+ "A memory limit is chosen by a person on the application's page, never by an AI.": {
+  "de": "Eine Speichergrenze wählt ein Mensch auf der Seite der Anwendung, nie eine KI.",
+  "es": "Un límite de memoria lo elige una persona en la página de la aplicación, nunca una IA.",
+  "fr": "Une limite de mémoire est choisie par une personne sur la page de l'application, jamais par une IA.",
+  "it": "Un limite di memoria lo sceglie una persona nella pagina dell'applicazione, mai un'IA."
+ },
+ "A person set the memory of {service} to {chosen} MB; the application suggests {suggested} MB": {
+  "de": "Ein Mensch hat den Speicher von {service} auf {chosen} MB gesetzt; die Anwendung schlägt {suggested} MB vor",
+  "es": "Una persona fijó la memoria de {service} en {chosen} MB; la aplicación sugiere {suggested} MB",
+  "fr": "Une personne a fixé la mémoire de {service} à {chosen} Mo ; l'application propose {suggested} Mo",
+  "it": "Una persona ha impostato la memoria di {service} a {chosen} MB; l'applicazione suggerisce {suggested} MB"
+ },
+ "A service needs at least {minimum} MB of memory.": {
+  "de": "Ein Dienst braucht mindestens {minimum} MB Speicher.",
+  "es": "Un servicio necesita al menos {minimum} MB de memoria.",
+  "fr": "Un service a besoin d'au moins {minimum} Mo de mémoire.",
+  "it": "Un servizio ha bisogno di almeno {minimum} MB di memoria."
+ },
+ "Change it without trying it on a copy first": {
+  "de": "Ohne vorherige Probe auf einer Kopie ändern",
+  "es": "Cambiarlo sin probarlo antes en una copia",
+  "fr": "Le changer sans l'essayer d'abord sur une copie",
+  "it": "Cambiarlo senza provarlo prima su una copia"
+ },
+ "Change the memory of {workload}: {sizes}": {
+  "de": "{workload}: Speicher ändern: {sizes}",
+  "es": "Cambiar la memoria de {workload}: {sizes}",
+  "fr": "Changer la mémoire de {workload} : {sizes}",
+  "it": "Cambiare la memoria di {workload}: {sizes}"
+ },
+ "For a server with no room to run a second copy. The backup made right before stays the way back.": {
+  "de": "Für einen Server ohne Platz für eine zweite Kopie. Die unmittelbar davor gemachte Sicherung bleibt der Rückweg.",
+  "es": "Para un servidor sin sitio para una segunda copia. La copia de seguridad hecha justo antes sigue siendo la vuelta atrás.",
+  "fr": "Pour un serveur sans place pour une seconde copie. La sauvegarde faite juste avant reste le moyen de revenir.",
+  "it": "Per un server senza spazio per una seconda copia. Il backup fatto subito prima resta la via di ritorno."
+ },
+ "Memory limit of {service} (MB)": {
+  "de": "Speichergrenze von {service} (MB)",
+  "es": "Límite de memoria de {service} (MB)",
+  "fr": "Limite de mémoire de {service} (Mo)",
+  "it": "Limite di memoria di {service} (MB)"
+ },
+ "Reset to default": {
+  "de": "Auf Vorgabe zurücksetzen",
+  "es": "Restablecer el valor propuesto",
+  "fr": "Revenir à la valeur proposée",
+  "it": "Ripristina il valore proposto"
+ },
+ "Set the memory of {service} back to {suggested} MB on the application's page": {
+  "de": "Den Speicher von {service} auf der Seite der Anwendung wieder auf {suggested} MB setzen",
+  "es": "Vuelve a poner la memoria de {service} en {suggested} MB en la página de la aplicación",
+  "fr": "Remettez la mémoire de {service} à {suggested} Mo sur la page de l'application",
+  "it": "Riportare la memoria di {service} a {suggested} MB nella pagina dell'applicazione"
+ },
+ "The application has no service “{name}”.": {
+  "de": "Die Anwendung hat keinen Dienst „{name}“.",
+  "es": "La aplicación no tiene el servicio «{name}».",
+  "fr": "L'application n'a pas de service « {name} ».",
+  "it": "L'applicazione non ha il servizio «{name}»."
+ },
+ "The application suggests {memory} MB. A change restarts it, so it is away for a moment.": {
+  "de": "Die Anwendung schlägt {memory} MB vor. Eine Änderung startet sie neu, sie ist dann kurz weg.",
+  "es": "La aplicación sugiere {memory} MB. Un cambio la reinicia, así que no estará disponible un momento.",
+  "fr": "L'application propose {memory} Mo. Un changement la redémarre, elle est donc absente un instant.",
+  "it": "L'applicazione suggerisce {memory} MB. Una modifica la riavvia, quindi per un momento non è disponibile."
+ },
+ "The machine ended a program of {unit}": {
+  "de": "Die Maschine hat ein Programm von {unit} beendet",
+  "es": "La máquina terminó un programa de {unit}",
+  "fr": "La machine a arrêté un programme de {unit}",
+  "it": "La macchina ha terminato un programma di {unit}"
+ },
+ "There is no room to try it beside the running application.": {
+  "de": "Neben der laufenden Anwendung ist kein Platz für eine Probe.",
+  "es": "No hay sitio para probarlo junto a la aplicación en marcha.",
+  "fr": "Il n'y a pas de place pour l'essayer à côté de l'application en marche.",
+  "it": "Non c'è spazio per provarlo accanto all'applicazione in funzione."
+ },
+ "This application has a machine of its own. Its memory cannot be changed yet.": {
+  "de": "Diese Anwendung hat eine eigene Maschine. Ihr Speicher lässt sich noch nicht ändern.",
+  "es": "Esta aplicación tiene su propia máquina. Su memoria todavía no se puede cambiar.",
+  "fr": "Cette application a sa propre machine. Sa mémoire ne peut pas encore être changée.",
+  "it": "Questa applicazione ha una macchina propria. La sua memoria non si può ancora modificare."
+ },
+ "Update OpsTend on these nodes first: {names}. An older version would not keep the chosen memory limit.": {
+  "de": "Zuerst OpsTend auf diesen Knoten aktualisieren: {names}. Eine ältere Version würde die gewählte Speichergrenze nicht behalten.",
+  "es": "Actualiza primero OpsTend en estos nodos: {names}. Una versión anterior no conservaría el límite de memoria elegido.",
+  "fr": "Mettez d'abord à jour OpsTend sur ces nœuds : {names}. Une version plus ancienne ne garderait pas la limite de mémoire choisie.",
+  "it": "Aggiornare prima OpsTend su questi nodi: {names}. Una versione precedente non conserverebbe il limite di memoria scelto."
+ },
+ "the chosen memory limit would be forgotten at its next update": {
+  "de": "die gewählte Speichergrenze ginge beim nächsten Update der Anwendung verloren",
+  "es": "el límite de memoria elegido se olvidaría en su próxima actualización",
+  "fr": "la limite de mémoire choisie serait oubliée à sa prochaine mise à jour",
+  "it": "il limite di memoria scelto verrebbe dimenticato al prossimo aggiornamento"
+ },
+ "{change} (it holds about {used} MB just now and may be ended for lack of memory)": {
+  "de": "{change} (er belegt gerade etwa {used} MB und kann wegen Speichermangel beendet werden)",
+  "es": "{change} (ahora mismo ocupa unos {used} MB y puede terminarse por falta de memoria)",
+  "fr": "{change} (il occupe environ {used} Mo en ce moment et peut être arrêté faute de mémoire)",
+  "it": "{change} (adesso occupa circa {used} MB e può essere terminato per mancanza di memoria)"
+ },
+ "{change} (the application suggests {suggested} MB)": {
+  "de": "{change} (die Anwendung schlägt {suggested} MB vor)",
+  "es": "{change} (la aplicación sugiere {suggested} MB)",
+  "fr": "{change} (l'application propose {suggested} Mo)",
+  "it": "{change} (l'applicazione suggerisce {suggested} MB)"
+ },
+ "{change}. There is no room to try it on a copy, so it is changed without a trial, and the backup made right before stays the way back": {
+  "de": "{change}. Für eine Probe auf einer Kopie ist kein Platz, die Änderung geschieht ohne Probe, und die unmittelbar davor gemachte Sicherung bleibt der Rückweg",
+  "es": "{change}. No hay sitio para probarlo en una copia, así que se cambia sin prueba, y la copia de seguridad hecha justo antes sigue siendo la vuelta atrás",
+  "fr": "{change}. Il n'y a pas de place pour l'essayer sur une copie, il est donc changé sans essai, et la sauvegarde faite juste avant reste le moyen de revenir",
+  "it": "{change}. Non c'è spazio per provarlo su una copia, quindi viene modificato senza prova, e il backup fatto subito prima resta la via di ritorno"
+ },
+ "{host} has no room to try this on a copy beside the running application. It can be changed without that trial; the backup made right before stays the way back.": {
+  "de": "{host} hat keinen Platz, um das neben der laufenden Anwendung auf einer Kopie zu probieren. Die Änderung geht auch ohne diese Probe; die unmittelbar davor gemachte Sicherung bleibt der Rückweg.",
+  "es": "{host} no tiene sitio para probarlo en una copia junto a la aplicación en marcha. Se puede cambiar sin esa prueba; la copia de seguridad hecha justo antes sigue siendo la vuelta atrás.",
+  "fr": "{host} n'a pas de place pour l'essayer sur une copie à côté de l'application en marche. Le changement est possible sans cet essai ; la sauvegarde faite juste avant reste le moyen de revenir.",
+  "it": "{host} non ha spazio per provarlo su una copia accanto all'applicazione in funzione. Si può modificare senza quella prova; il backup fatto subito prima resta la via di ritorno."
+ },
+ "{host} has {free} MB free for applications; this needs {more} MB more.": {
+  "de": "{host} hat {free} MB frei für Anwendungen; dafür braucht es {more} MB mehr.",
+  "es": "{host} tiene {free} MB libres para aplicaciones; esto necesita {more} MB más.",
+  "fr": "{host} a {free} Mo libres pour les applications ; il en faut {more} Mo de plus.",
+  "it": "{host} ha {free} MB liberi per le applicazioni; servono {more} MB in più."
+ },
+ "{name} has a machine of its own. Its memory cannot be changed yet.": {
+  "de": "{name} hat eine eigene Maschine. Ihr Speicher lässt sich noch nicht ändern.",
+  "es": "{name} tiene su propia máquina. Su memoria todavía no se puede cambiar.",
+  "fr": "{name} a sa propre machine. Sa mémoire ne peut pas encore être changée.",
+  "it": "{name} ha una macchina propria. La sua memoria non si può ancora modificare."
+ },
+ "{said}. Memory: {sizes}": {
+  "de": "{said}. Speicher: {sizes}",
+  "es": "{said}. Memoria: {sizes}",
+  "fr": "{said}. Mémoire : {sizes}",
+  "it": "{said}. Memoria: {sizes}"
+ },
+ "{service} now has at most {mb} MB.": {
+  "de": "{service} hat jetzt höchstens {mb} MB.",
+  "es": "{service} tiene ahora como máximo {mb} MB.",
+  "fr": "{service} a maintenant au plus {mb} Mo.",
+  "it": "{service} ha ora al massimo {mb} MB."
+ },
+ "{service} stays at the {chosen} MB you chose; the new version suggests {suggested} MB": {
+  "de": "{service} bleibt bei den gewählten {chosen} MB; die neue Version schlägt {suggested} MB vor",
+  "es": "{service} se queda en los {chosen} MB elegidos; la versión nueva sugiere {suggested} MB",
+  "fr": "{service} reste aux {chosen} Mo choisis ; la nouvelle version propose {suggested} Mo",
+  "it": "{service} resta ai {chosen} MB scelti; la nuova versione suggerisce {suggested} MB"
+ },
+ "{service} was given at most {mb} MB: it may have run out of memory.": {
+  "de": "{service} bekam höchstens {mb} MB: Vermutlich ging der Speicher aus.",
+  "es": "{service} recibió como máximo {mb} MB: puede que se haya quedado sin memoria.",
+  "fr": "{service} a reçu au plus {mb} Mo : la mémoire a peut-être manqué.",
+  "it": "{service} ha ricevuto al massimo {mb} MB: forse è rimasto senza memoria."
+ },
+ "{service} {old} MB → {new} MB": {
+  "de": "{service} {old} MB → {new} MB",
+  "es": "{service} {old} MB → {new} MB",
+  "fr": "{service} {old} Mo → {new} Mo",
+  "it": "{service} {old} MB → {new} MB"
+ }
+}
