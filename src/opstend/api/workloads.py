@@ -2563,7 +2563,8 @@ def routes(
                         params["keep_old"] = await live().keeps_old(record["id"])
                 if found:
                     params["fetched"] = True
-                    steps = [Step(action="workload.restore", params=params)]
+                # A step holds its own copy of the parameters: made of the final ones.
+                steps = [Step(action="workload.restore", params=params)]
                 if found and "snapshot" in found:
                     fetch = {"workload": w.id, **found}
                     steps.insert(0, Step(action="workload.offsite_fetch", params=fetch))

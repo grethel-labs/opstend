@@ -5,11 +5,15 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 from opstend import actions
 from opstend.adapters.runner import Result
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.runtime import Runtime
 from opstend.workloads import aside
-from test_backups import Machine, lab, operations, puller, sides
+from test_backups import Machine, app, lab, new_record, operations, puller, sides
 
 GB = 1_000_000_000
 
@@ -212,3 +216,30 @@ async def test_a_copy_that_cannot_be_deleted_now_is_tried_again(monkeypatch):
     busy[0] = False
     await ops.recover(set())
     assert aside.entries(store) == []
+
+
+@pytest.mark.parametrize(("keeps", "said"), [(True, "kept for 7 days"), (False, "No copy")])
+def test_the_api_puts_it_into_the_job(monkeypatch, keeps, said):
+    class Live:  # what the running service asks its backups for the preview
+        async def data_gone(self, _workload):
+            return False
+
+        async def way_back(self, _record, _location):
+            return None
+
+        async def keeps_old(self, _backup):
+            return keeps
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    monkeypatch.setattr(rt.backend, "backup_ops", Live, raising=False)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        w = app(id="station", host_id=rt.fleet().hosts()[0].id)
+        rt.store.put("workload", w.id, w)
+        record = new_record(w)
+        record.state = "complete"
+        rt.store.put("backup", record.id, record)
+        body = {"action": "restore", "backup": record.id, "unsaved": True}
+        job = client.post("/api/workloads/station/actions", json=body).json()
+    assert job["steps"][0]["params"]["keep_old"] is keeps
+    assert said in job["title"] and said in job["steps"][0]["title"]
