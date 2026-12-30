@@ -1411,7 +1411,7 @@ def routes(
             raise HTTPException(status, str(exc)) from exc
         total = sizing.sized(w, adapter, chosen).resources.memory_mb
         host = next((h for h in hosts() if h.id == w.host_id), None)
-        step: dict[str, Any] = {"memory": chosen}
+        step: dict[str, Any] = {"memory": dict(body.memory)}
         if host is None or not host.capacity.memory_mb:
             return step
         held = reservations(workloads()).get(host.id, Reserved())
@@ -2238,7 +2238,7 @@ def routes(
         except NoRoom as exc:
             return JSONResponse({"detail": exc.detail, "no_room": True}, status_code=409)
         if sizes:
-            sizes |= await used_above(w, adapter, sizes["memory"])
+            sizes |= await used_above(w, adapter, sizing.merged(w, sizes["memory"]))
         if not plain and not secret_names and not rebound and not sizes:
             raise HTTPException(409, tr("Nothing would change."))
         values: dict[str, str] = {name: secrets_given[name] for name in secret_names}

@@ -126,7 +126,7 @@ def reconfigured(
     plain: dict[str, Any],
     secret_ids: dict[str, str],
     subscriptions: dict[str, str] | None = None,
-    memory: dict[str, int] | None = None,
+    memory: dict[str, int | None] | None = None,
 ) -> Workload:
     """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
     `subscriptions` the services bound anew (`workloads.subscribed`). A plain value that is
@@ -167,7 +167,7 @@ def reconfigured(
             if file["service"] == spec.service and file["path"] == spec.path:
                 file["content"] = fill(spec.content, known)
     if memory is not None:
-        out = sizing.sized(out, adapter, memory)
+        out = sizing.sized(out, adapter, sizing.merged(out, memory))
     return Workload.model_validate(out.model_dump())
 
 

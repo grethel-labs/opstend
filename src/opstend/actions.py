@@ -717,7 +717,7 @@ def _sizes_said(store: Store, p: dict[str, Any]) -> str:
     if p.get("memory") is None or doc is None or adapter is None:
         return ""
     now = Workload.model_validate(doc)
-    then = sizing.sized(now, adapter, p["memory"])
+    then = sizing.sized(now, adapter, sizing.merged(now, p["memory"]))
     used = p.get("memory_used") or {}
     suggested = {s.name: s.memory_mb for s in adapter.services}
     parts = []

@@ -52,6 +52,13 @@ def changed(w: Workload, adapter: Adapter, wanted: dict[str, int | None]) -> dic
     return out
 
 
+def merged(w: Workload, wanted: dict[str, int | None]) -> dict[str, int]:
+    """What is chosen once `wanted` is put over what `w` has chosen; a job says only what
+    was asked for, so that it does not take back what was chosen since it was prepared."""
+    over = {**w.memory, **wanted}
+    return {name: mb for name, mb in over.items() if mb is not None}
+
+
 def sized(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> Workload:
     """A copy of `w` with exactly the limits `chosen`; every other service it chose before
     goes back to the adapter's."""

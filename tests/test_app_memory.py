@@ -14,7 +14,7 @@ from opstend.api.app import build_app
 from opstend.api.auth import Role, Session
 from opstend.config import Config
 from opstend.runtime import Runtime
-from opstend.workloads import catalog, holdback, redefine, sizing
+from opstend.workloads import catalog, configure, holdback, redefine, sizing
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.backup_ops import restored
 from opstend.workloads.backups import Backup
@@ -130,6 +130,16 @@ def test_a_restore_leaves_the_limits_nobody_chose_as_they_were_then():
     assert limits(back) == limits(then) | {"web": 3072} and back.memory == {"web": 3072}
 
 
+def test_a_job_changes_only_what_it_asked_for_whatever_happened_since():
+    w, adapter = installed()
+    since = sizing.sized(w, adapter, {"web": 768})  # after the job was prepared
+    after = configure.reconfigured(since, adapter, {}, {}, None, {"broker": 64})
+    assert after.memory == {"web": 768, "broker": 64}
+    assert limits(after) == limits(w) | {"web": 768, "broker": 64}
+    reset = configure.reconfigured(after, adapter, {}, {}, None, {"web": None})
+    assert reset.memory == {"broker": 64} and limits(reset)["web"] == limits(w)["web"]
+
+
 @pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "the adapter's"])
 def test_running_out_of_memory_names_the_chosen_limit_and_offers_the_suggested_one(chosen):
     w, adapter = installed()
@@ -213,7 +223,9 @@ def test_the_page_prepares_a_job_that_says_old_and_new(client):
     assert doc["memory"] == {"app": 1024} and doc["services"][0]["memory_mb"] == 1024
     assert doc["resources"]["memory_mb"] == 1024
     back = ask(client, memory={"app": None})
-    assert back.json()["steps"][0]["params"]["memory"] == {}
+    assert back.json()["steps"][0]["params"]["memory"] == {
+        "app": None
+    }  # what was asked for, merged when it runs
 
 
 @pytest.mark.parametrize(
