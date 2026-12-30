@@ -36,7 +36,7 @@ from opstend.adapters.runner import CommandError, Runner
 from opstend.core import inflight
 from opstend.core.jobs import TookBack
 from opstend.core.models import HostDevice, Model
-from opstend.i18n import said, tr, trn
+from opstend.i18n import joined, said, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
@@ -564,7 +564,6 @@ async def relocate(
         if was_running:
             await tell(tr("Stopping the application for the last copy"))
             await _stop_units(backend, source.runner, names)
-        halted_at = time.monotonic()
         for volume in volumes:
             out = await pull(
                 target.side.node_id,
@@ -605,6 +604,7 @@ async def relocate(
         await manager.verify_ingress(
             moved, target.side.runner, moved.bind(target.side.address), backend_ready=was_running
         )
+        ready_at = time.monotonic()
         record.bytes = stats["bytes"]
         # The old copy stays: stopped, and not to start again by itself. Only when that
         # holds is the move done: else everything goes back. On the same host the
@@ -661,12 +661,20 @@ async def relocate(
     record.switched_at = switched.isoformat()
     record.hold_until = hold_until(hold_days, switched)
     record.state = State.HELD if hold_days > 0 else State.DONE
-    record.message = trn(
-        "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
-        "Moved. It was stopped {stop} s; the old copy is kept for {days} days.",
+    kept = trn(
+        "The old copy is kept for {days} day.",
+        "The old copy is kept for {days} days.",
         by="days",
-        stop=round(halted_at - stopped_at, 1),
         days=hold_days,
+    )
+    away = ready_at - stopped_at
+    pause = tr(
+        "The application was down for about {stop} s.",
+        stop=round(away) if away >= 10 else round(away, 1),
+    )
+    # From when it was told to stop until its checks passed in the new place.
+    record.message = joined(
+        [tr("Moved."), pause if was_running else "", kept if hold_days > 0 else ""], " "
     )
     if hold_days == 0:
 

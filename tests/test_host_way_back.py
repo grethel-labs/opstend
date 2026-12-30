@@ -16,7 +16,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, StepState
 from opstend.core.models import GuestState, Snapshot
 from opstend.core.store import Store
-from opstend.updates import host_update_ops
+from opstend.updates import host_mode, host_update_ops
 from opstend.updates import host_way_back as wb
 from wired import followed
 
@@ -505,6 +505,26 @@ async def test_applications_that_appeared_since_the_preview_stop_the_update():
     done = await engine.run(job.id)
     assert done.state == JobState.FAILED and pve.taken == []
     assert "Other applications run on this machine" in done.steps[0].error
+
+
+@pytest.mark.parametrize(("mode", "then"), [("security", "by itself"), ("manual", "Prepare the")])
+async def test_an_application_that_came_since_stops_it_and_it_is_said_who_prepares_it(mode, then):
+    """Nothing was changed, so nobody is sent to look; the next one comes by itself only
+    where OpsTend installs updates by itself (#1241)."""
+    store, machine = fleet(), AppMachine()
+    store.put(host_mode.KIND, "linux:a", {"updates": mode})
+    pve = Proxmox(machine)
+    engine = engine_for(store, machine, pve)
+    steps = wb.steps("linux:a", False, wb.find(store, "linux:a"))
+    job = await engine.preview(
+        Job(title="t", category="patch", target="linux:a", steps=steps), auto_approve=True
+    )
+    store.put("workload", "blog", {"id": "blog", "name": "Blog", "host_id": "linux:a",
+                                   "state": "running"})  # fmt: skip
+    done = await engine.run(job.id)
+    assert done.state == JobState.FAILED and pve.taken == []
+    assert "Blog" in done.steps[0].error and then in done.steps[0].error
+    assert done.message == "A step failed. Nothing was changed."
 
 
 async def test_the_preview_says_which_applications_stop_and_for_how_long():

@@ -973,6 +973,9 @@ class UpdateOps(BackupOps):
         await super().recover(busy | {f"workload/{x}" for x in marked})
         running = running or (lambda: busy)
         held = set() if held is None else held
+        for cut in map(comeback.Mark.model_validate, self.store.list(comeback.RUNTIME)):
+            if not cut.asks and f"workload/{cut.id}" not in running():
+                await comeback.job_says(self, cut)
         await comeback.settle(
             self.store, self.write, running, held, self._quiet, self.come_back, self._tell
         )
@@ -1057,21 +1060,22 @@ class UpdateOps(BackupOps):
                 "failed. Deploy it again or restore a backup."
             ),
         }[why]
-        if held := comeback.held(self.store, mark.id):
+        if self.store.get(comeback.RUNTIME, mark.id):
             if why == "waiting":
                 return
+            held = comeback.check_both()
             offer = tr("Decide under Jobs and log where it runs.")
             if await self._runs_as_before(mark):
                 still = tr(
-                    "A change of its runtime was cut off. It still runs as before, with its "
-                    "data. Its runtime is not changed again: a copy of it may exist at the "
-                    "other place. Check it there."
+                    "A move was cut off. It still runs as before, with its data. It is not "
+                    "moved again: a copy of it may exist at the other place. Check it there."
                 )
                 await self._state(
                     mark.id, WorkloadState(mark.before["state"]), joined([still, offer], " ")
                 )
             else:
                 await self._state(mark.id, WorkloadState.FAILED, joined([held, offer], " "))
+            await comeback.job_says(self, mark, offer)
             return
         # From the mark at hand: it is noted as asking only after this was said.
         half = mark if mark.phase == comeback.Phase.WRITING and not mark.runtime_change else None

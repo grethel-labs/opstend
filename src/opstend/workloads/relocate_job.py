@@ -813,6 +813,15 @@ class Clean:
         else:
             await relocate.keep_reach(w, old_side)
 
+    async def _say_no_more(self, record: relocate.Relocation) -> None:
+        """What the application says of the copy that is gone now. Anything said since of
+        something else stays."""
+        w = _workload(self.rt.store, {"workload": record.workload})
+        if record.message and record.message in w.message:
+            w.message = ""
+            w.remember_texts("message")
+            await self._save_guest(w)
+
     async def _save_guest(self, w: Workload) -> None:
         data = w.model_dump(mode="json")
         await self.rt.write({"op": "put", "kind": "workload", "id": w.id, "data": data})
@@ -854,6 +863,7 @@ class Clean:
             return {"workload": record.workload}
         if record.state == relocate.State.LEFT:
             await self._remove_left(record)
+            await self._say_no_more(record)
             record.state = relocate.State.BACK
             record.message = ""
             await rt.write(
@@ -874,6 +884,7 @@ class Clean:
         if (now.guest or {}).get("forwarded"):  # the old copy took the old ports with it
             await guest_reach.reach(rt, now)
             await self._save_guest(now)
+        await self._say_no_more(record)
         record.state = relocate.State.DONE
         await rt.write(
             {

@@ -10,7 +10,7 @@ from opstend.workloads.models import Workload
 from test_comeback_jobs import NEW, settled, setup
 from test_comeback_network import backend_with
 
-SAID = "change of its runtime was cut off"
+SAID = "A move was cut off"
 
 
 def cut_off(store, *, switched: bool, asks: bool = False):

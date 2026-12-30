@@ -502,6 +502,26 @@ def test_a_promotion_keeps_the_machine_the_removed_application_still_has(client)
     assert promo.json()["steps"][0]["params"]["host"] == "linux:old"
 
 
+@pytest.mark.parametrize(("runtime", "said"), [("proxmox-vm", True), ("libvirt-vm", False)])
+def test_taking_a_sandbox_into_operation_says_that_its_address_stays_with_it(client, runtime, said):
+    """The application gets a machine of its own, and with it another address (#1241). Behind
+    a server's own network it is reached at the server, as before."""
+    from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.models import sandbox_from
+
+    app = load_builtin()["uptime-kuma"].instantiate("lamp", "Lamp", {}, {})
+    own = {"kind": runtime, "server": "node-a", "host": "linux:test", "name": "test",
+           "address": "192.0.2.78"}  # fmt: skip
+    sbx = sandbox_from(app).model_copy(
+        update={"runtime": runtime, "guest": own, "host_id": "linux:test",
+                "state": "testing", "tests": []}
+    )  # fmt: skip
+    client.rt.store.put("workload", sbx.id, sbx.model_dump(mode="json"))
+    promo = client.post(f"/api/workloads/{sbx.id}/actions", json={"action": "promote"})
+    assert promo.status_code == 200, promo.text
+    assert ("than the sandbox (192.0.2.78), by DHCP" in promo.json()["reason"]) is said
+
+
 def test_a_sandbox_is_never_written_over_another_applications_entry(client):
     """The sandbox's id is cut from the application's and can be somebody else's (#900)."""
     from opstend.workloads.catalog import load_builtin

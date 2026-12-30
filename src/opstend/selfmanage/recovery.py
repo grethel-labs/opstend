@@ -350,7 +350,7 @@ def propose(
                     f"workload/{w.id}",
                     tr("{name} is down with its host", name=name(w.id)),
                     tr(
-                        "A change of its runtime was cut off, so it is not started on another "
+                        "A move was cut off, so it is not started on another "
                         "host: a second copy of it may exist. Bring its host back."
                     ),
                     [],

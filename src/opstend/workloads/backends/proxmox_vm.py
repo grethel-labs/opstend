@@ -210,12 +210,15 @@ class ProxmoxVmBackend(vm.GuestBackend):
         log: Callable[[str], Awaitable[None] | None] | None = None,
         replaces: int = 0,
         mark: dict[str, str] | None = None,
+        moving: bool = False,
     ) -> Guest:
-        """Make the guest, wait for its address, join it to the fleet."""
+        """Make the guest, wait for its address, join it to the fleet. `moving`: for an
+        application that goes on running where it is until then."""
         size = size or vm.size_for(w)
 
         async def find(made: dict[str, Any]) -> str:
-            return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
+            mac = str(made.get("mac") or "")
+            return await self.wait_address(pve_node, int(made["vmid"]), mac, moving=moving)
 
         if replaces:  # before the address is looked at: the left-over VM may hold it
             await self.remove_unfinished(w, server, replaces)
@@ -302,7 +305,9 @@ class ProxmoxVmBackend(vm.GuestBackend):
         request = {"action": "remove_unfinished", "vmid": int(ref), "name": vm.guest_name(w)}
         await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
 
-    async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
+    async def wait_address(
+        self, pve_node: str, vmid: int, mac: str, *, moving: bool = False
+    ) -> str:
         """The guest's address, once its guest agent reports one (#379: from the agent,
         not from a guess). The job's page says what is waited for, and after a while what
         the common reasons for no address are."""
@@ -322,6 +327,15 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 if found := address_of((data or {}).get("result"), mac):
                     return found
             if self._clock() > deadline:
+                if moving:
+                    raise JobError(
+                        tr(
+                            "The new VM reported no address and is removed again. The "
+                            "application stays in its old place. Common reasons: nobody hands "
+                            "out addresses in this network (DHCP), or the VM cannot reach the "
+                            "package sources. Check that, then start the move again."
+                        )
+                    )
                 raise JobError(
                     tr(
                         "The new VM reported no address. Common reasons: nobody hands out "
@@ -333,6 +347,12 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 slow = float("inf")
                 await inflight.tell(
                     tr(
+                        "The VM has no address yet. Common reasons: nobody hands out addresses "
+                        "in this network (DHCP), or the VM cannot reach the package sources. "
+                        "You can cancel; the application stays in its old place."
+                    )
+                    if moving
+                    else tr(
                         "The VM has no address yet. Common reasons: nobody hands out addresses "
                         "in this network (DHCP), or the VM cannot reach the package sources. "
                         "You can cancel and give a fixed address."
