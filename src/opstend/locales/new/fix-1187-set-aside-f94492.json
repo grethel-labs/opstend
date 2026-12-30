@@ -88,5 +88,11 @@
   "es": "Lo que había antes se conserva hasta el {when} en el servidor en el que se ejecutaba.",
   "fr": "Ce qui s'y trouvait avant est conservé jusqu'au {when} sur le serveur où elle tournait.",
   "it": "Ciò che c'era prima resta fino al {when} sul server su cui era in esecuzione."
+ },
+ "{first}. {rest}": {
+  "de": "{first}. {rest}",
+  "es": "{first}. {rest}",
+  "fr": "{first}. {rest}",
+  "it": "{first}. {rest}"
  }
 }
