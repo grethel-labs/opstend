@@ -2489,13 +2489,18 @@ class BackupOps:
             out[NOTE] = i18n.joined(texts, " ")
         return out
 
-    async def keeps_old(self, backup_id: str) -> bool:
-        """Whether a restore of this backup can keep what it overwrites, as measured now."""
+    async def keeps_old(self, backup_id: str) -> dict[str, Any]:
+        """Whether a restore of this backup can keep what it overwrites, as measured now:
+        {"why": ""}, or why not (`aside.measure`, "guest": not for this runtime)."""
         record = self.record(backup_id)
         current = self.workload(record.workload_id)
+        if not backends.traits_of(current.runtime).volumes_on_host:
+            return {"why": "guest"}
         side = self.side(current.host_id or "")[0]
         volumes = await self._overwritten(current, record, side)
-        return bool(volumes) and await aside.fits(side.runner, list(volumes.values()))
+        if not volumes:
+            return {"why": "none"}
+        return await aside.measure(side.runner, list(volumes.values()))
 
     async def delete_aside(self, workload_id: str, ident: str) -> dict[str, Any]:
         """Remove a kept copy before its week is over."""

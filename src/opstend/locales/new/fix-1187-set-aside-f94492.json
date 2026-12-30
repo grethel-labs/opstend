@@ -35,6 +35,24 @@
   "fr": "Aucune copie ne peut en être conservée : la place manque sur son serveur, ou le serveur ne peut pas en garder",
   "it": "Non se ne può conservare una copia: sul suo server non c'è spazio, o il server non può conservarla"
  },
+ "No copy of it is kept, for lack of room: the copy needs {size}, {free} are free and {keep} must stay free. To keep one, make room and ask again, or save the data first": {
+  "de": "Davon wird keine Kopie behalten, weil der Platz fehlt: Die Kopie bräuchte {size}, frei sind {free}, {keep} müssen frei bleiben. Damit eine behalten wird, Platz schaffen und den Auftrag neu stellen, oder die Daten vorher sichern",
+  "es": "No se conserva ninguna copia por falta de espacio: la copia necesita {size}, hay {free} libres y deben quedar libres {keep}. Para conservar una, libere espacio y vuelva a pedirlo, o guarde antes los datos",
+  "fr": "Aucune copie n'en est conservée, faute de place : la copie demande {size}, {free} sont libres et {keep} doivent le rester. Pour en garder une, libérez de la place et redemandez, ou sauvegardez d'abord les données",
+  "it": "Non se ne conserva una copia per mancanza di spazio: la copia richiede {size}, sono liberi {free} e {keep} devono restare liberi. Per conservarne una, liberare spazio e richiedere di nuovo, oppure salvare prima i dati"
+ },
+ "No copy of it is kept: OpsTend keeps none for an application in a Proxmox container or a virtual machine": {
+  "de": "Davon wird keine Kopie behalten: Für eine Anwendung in einem Proxmox-Container oder einer virtuellen Maschine legt OpsTend keine an",
+  "es": "No se conserva ninguna copia: OpsTend no guarda copias de una aplicación en un contenedor de Proxmox o en una máquina virtual",
+  "fr": "Aucune copie n'en est conservée : OpsTend n'en garde pas pour une application dans un conteneur Proxmox ou une machine virtuelle",
+  "it": "Non se ne conserva una copia: OpsTend non ne conserva per un'applicazione in un contenitore Proxmox o in una macchina virtuale"
+ },
+ "No copy of it is kept: its server cannot make one yet (it runs an older OpsTend or does not answer)": {
+  "de": "Davon wird keine Kopie behalten: Ihr Server kann noch keine anlegen (dort läuft ein älteres OpsTend, oder er antwortet nicht)",
+  "es": "No se conserva ninguna copia: su servidor aún no puede hacerla (tiene un OpsTend más antiguo o no responde)",
+  "fr": "Aucune copie n'en est conservée : son serveur ne peut pas encore en faire (son OpsTend est plus ancien ou il ne répond pas)",
+  "it": "Non se ne conserva una copia: il suo server non può ancora crearla (ha un OpsTend più vecchio o non risponde)"
+ },
  "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved as a backup first; a copy of it is kept for 7 days on the server it runs on. Who may reach it, and whether it is stopped, stay as they are today": {
   "de": "{workload} auf die Sicherung vom {when:%Y-%m-%d %H:%M} zurücksetzen. Die jetzigen Daten werden NICHT vorher als Sicherung gespeichert; eine Kopie davon bleibt 7 Tage auf dem Server, auf dem die Anwendung läuft. Wer sie erreichen darf und ob sie gestoppt ist, bleibt wie heute",
   "es": "Restaurar {workload} a la copia de seguridad del {when:%Y-%m-%d %H:%M}. Los datos actuales NO se guardan antes como copia de seguridad; una copia de ellos se conserva 7 días en el servidor en el que se ejecuta. Quién puede acceder y si está detenida quedan como hoy",

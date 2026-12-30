@@ -1589,18 +1589,30 @@ def _restore_unsaved(p: dict[str, Any], workload: str, when: Any) -> str:
         workload=workload,
         when=when,
     )
-    if "keep_old" not in p:
-        return lost
-    return joined(
-        [
-            lost,
-            tr(
-                "No copy of it can be kept: there is no room on its server, or the server "
-                "cannot keep one"
-            ),
-        ],
-        "; ",
-    )
+    why = p.get("keep_why") or {}
+    match why.get("why"):
+        case "room":
+            reason = tr(
+                "No copy of it is kept, for lack of room: the copy needs {size}, {free} are "
+                "free and {keep} must stay free. To keep one, make room and ask again, or "
+                "save the data first",
+                size=size_text(int(why["bytes"])),
+                free=size_text(int(why["free"])),
+                keep=size_text(int(why["keep"])),
+            )
+        case "guest":
+            reason = tr(
+                "No copy of it is kept: OpsTend keeps none for an application in a Proxmox "
+                "container or a virtual machine"
+            )
+        case "server":
+            reason = tr(
+                "No copy of it is kept: its server cannot make one yet (it runs an older "
+                "OpsTend or does not answer)"
+            )
+        case _:
+            return lost
+    return tr("{first}. {rest}", first=lost, rest=reason)
 
 
 def _delete_set_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:

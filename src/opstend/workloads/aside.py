@@ -63,15 +63,18 @@ async def _host(runner: Runner, asked: dict[str, Any], timeout: int = 900) -> di
     return dict(json.loads(lines[-1])) if lines else {}
 
 
-async def fits(runner: Runner, sources: list[str]) -> bool:
-    """Whether there is room to keep copies of these volumes. What could not be measured
-    does not fit: nothing is promised on a guess."""
+async def measure(runner: Runner, sources: list[str]) -> dict[str, Any]:
+    """Whether there is room to keep copies of these volumes: {"why": ""}, or why not.
+    What could not be measured is not promised."""
     try:
         found = await _host(runner, {"op": "room", "sources": sources})
-        return bool(found["free"] - found["bytes"] >= found["keep"])
+        sizes = {k: int(found[k]) for k in ("bytes", "free", "keep")}
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
         log.info("the room to keep %s was not measured: %s", sources, exc)
-        return False
+        return {"why": "server"}
+    if sizes["free"] - sizes["bytes"] >= sizes["keep"]:
+        return {"why": ""}
+    return {"why": "room", **sizes}
 
 
 async def keep(

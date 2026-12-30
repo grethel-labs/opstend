@@ -133,9 +133,10 @@ async def test_a_copy_on_a_host_out_of_reach_stays_listed(monkeypatch):
 
 
 async def test_the_preview_says_whether_the_old_data_is_kept(monkeypatch):
-    for free, fits in ((50 * GB, True), (GB, False)):
-        _log, _store, record, ops = setup(monkeypatch, free=free)
-        assert await ops.keeps_old(record.id) is fits
+    _log, _store, record, ops = setup(monkeypatch)
+    assert await ops.keeps_old(record.id) == {"why": ""}
+    _log, _store, record, ops = setup(monkeypatch, free=GB)
+    assert await ops.keeps_old(record.id) == {"why": "room", "bytes": GB, "free": GB, "keep": GB}
 
 
 async def test_a_host_that_cannot_keep_promises_nothing(monkeypatch):
@@ -149,7 +150,14 @@ async def test_a_host_that_cannot_keep_promises_nothing(monkeypatch):
         return await run(argv, **kw)
 
     monkeypatch.setattr(ops.side("linux:a")[0].runner, "run", refused)
-    assert await ops.keeps_old(record.id) is False
+    assert await ops.keeps_old(record.id) == {"why": "server"}
+
+
+async def test_an_application_in_a_guest_cannot_keep_a_copy(monkeypatch):
+    _log, store, record, ops = setup(monkeypatch)
+    doc = store.get("workload", "notes") | {"runtime": "proxmox-lxc"}
+    store.put("workload", "notes", doc)
+    assert await ops.keeps_old(record.id) == {"why": "guest"}
 
 
 async def test_a_copy_is_deleted_when_a_person_says_so(monkeypatch):
@@ -161,15 +169,23 @@ async def test_a_copy_is_deleted_when_a_person_says_so(monkeypatch):
         await ops.delete_aside("notes", kept["id"])
 
 
-async def test_the_job_says_whether_the_old_data_stays(monkeypatch):
+async def test_the_job_says_whether_the_old_data_stays_and_why_not(monkeypatch):
     _log, store, _ops = await kept_copy(monkeypatch)
     say = {name: s for name, (_category, s) in actions.descriptions(store).items()}
     [record] = store.list("backup")
     params = {"workload": "notes", "backup": record["id"], "unsaved": True}
-    kept = str(say["workload.restore"](params | {"keep_old": True}))
+    restore = say["workload.restore"]
+    kept = str(restore(params | {"keep_old": True}))
     assert "kept for 7 days" in kept and "is lost" not in kept
-    none = str(say["workload.restore"](params | {"keep_old": False}))
-    assert "is lost" in none and "No copy of it can be kept" in none
+    why = {"why": "room", "bytes": 3 * GB, "free": 4 * GB, "keep": 2 * GB}
+    full = str(restore(params | {"keep_old": False, "keep_why": why}))
+    assert "is lost" in full and "stay as they are today. No copy of it is kept" in full
+    assert "needs 3.0 GB" in full and "4.0 GB are free" in full and "2.0 GB must stay" in full
+    assert "ask again" in full and ";" not in full
+    old = str(restore(params | {"keep_old": False, "keep_why": {"why": "server"}}))
+    assert "older OpsTend" in old and "room" not in old
+    guest = str(restore(params | {"keep_old": False, "keep_why": {"why": "guest"}}))
+    assert "virtual machine" in guest and "older" not in guest
     [copy] = aside.entries(store)
     gone = {"workload": "notes", "aside": copy["id"], "host": copy["host"]}
     assert "cannot be brought back" in str(say["workload.delete_aside"](gone))
@@ -219,8 +235,10 @@ async def test_a_copy_that_cannot_be_deleted_now_is_tried_again(monkeypatch):
     assert aside.entries(store) == []
 
 
-@pytest.mark.parametrize(("keeps", "said"), [(True, "kept for 7 days"), (False, "No copy")])
-def test_the_api_puts_it_into_the_job(monkeypatch, keeps, said):
+@pytest.mark.parametrize(
+    ("why", "said"), [("", "kept for 7 days"), ("server", "No copy of it is kept")]
+)
+def test_the_api_puts_it_into_the_job(monkeypatch, why, said):
     class Live:  # what the running service asks its backups for the preview
         async def data_gone(self, _workload):
             return False
@@ -229,7 +247,7 @@ def test_the_api_puts_it_into_the_job(monkeypatch, keeps, said):
             return None
 
         async def keeps_old(self, _backup):
-            return keeps
+            return {"why": why}
 
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     monkeypatch.setattr(rt.backend, "backup_ops", Live, raising=False)
@@ -242,7 +260,7 @@ def test_the_api_puts_it_into_the_job(monkeypatch, keeps, said):
         rt.store.put("backup", record.id, record)
         body = {"action": "restore", "backup": record.id, "unsaved": True}
         job = client.post("/api/workloads/station/actions", json=body).json()
-    assert job["steps"][0]["params"]["keep_old"] is keeps
+    assert job["steps"][0]["params"]["keep_old"] is (not why)
     assert said in job["title"] and said in job["steps"][0]["title"]
 
 

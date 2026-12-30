@@ -2558,9 +2558,12 @@ def routes(
                     raise HTTPException(409, str(exc)) from exc
                 if body.unsaved and not params.get("no_data"):
                     # Said in the preview, and held to when the job runs.
-                    params["keep_old"] = False
+                    keeps = {"why": "server"}
                     with contextlib.suppress(RuntimeError, OSError):
-                        params["keep_old"] = await live().keeps_old(record["id"])
+                        keeps = await live().keeps_old(record["id"])
+                    params["keep_old"] = not keeps["why"]
+                    if keeps["why"]:
+                        params["keep_why"] = keeps
                 if found:
                     params["fetched"] = True
                 # A step holds its own copy of the parameters: made of the final ones.
