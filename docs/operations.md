@@ -400,6 +400,20 @@ A virtual machine OpsTend made that no application points at any more is named w
 under its name. It is taken up again only if this fleet made it and at most one set of old
 passwords can belong to it, and only when a person asks for it.
 
+## Data a restore without saving overwrote
+
+**Restore without saving first** (on the application's page, under **Backups**) makes no backup of what is there now. OpsTend still keeps a copy of it for 7 days, on the server the application runs on. The job says before you approve it whether there is room for that copy; if it promised the copy and cannot make it when it runs, it changes nothing. The page lists the copies, with **Delete now**. They are in no backup, trial copy or move: after a move, a copy stays on the old server until its week is over. For applications in Proxmox containers or virtual machines of their own, no copy is kept.
+
+To put a copy back: stop the application in OpsTend, then on its server, with the application's id as `APP` and the data's name (the page shows it) as `NAME`:
+
+```sh
+sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
+sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME
+```
+
+What the volume holds now is replaced; the copy stays. The files move to the user range of the application's container, also when that changed since the copy was made. Start the application in OpsTend.
+
 ## Move applications
 
 On an application's page choose **Move to another host**. OpsTend prepares the new host

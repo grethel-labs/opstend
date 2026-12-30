@@ -24,9 +24,11 @@ type Backup = {
   /** `partial`: taken of data a cut-off job left half written. `before_cut`: the one to restore after such a job. */
   partial?: boolean; before_cut?: boolean;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; aside?: Aside[]; suspects?: Aside[]; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; aside?: Aside[]; suspects?: Aside[]; kept_copies?: KeptCopy[]; backups: Backup[] };
 /** A damaged repository a keeping host set aside; only a person removes it. */
 type Aside = { node: string; name: string; title: string; detail: string };
+/** Data from before a restore without saving first, kept for a week. */
+type KeptCopy = { id: string; name: string; bytes: number; until: string; host_name: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -153,6 +155,16 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
             {canAct && (
               <div className="row">
                 <Button id={`${base}/aside/${a.node}/${a.name}/delete`} name={t("Delete the damaged backups")} small look="quiet" effect="change" onPress={() => onAction("delete_set_aside", { node: a.node, aside: a.name })} />
+              </div>
+            )}
+          </div>
+        ))}
+        {(data.kept_copies ?? []).map((k) => (
+          <div key={k.id} className="stack">
+            <Note id={`${base}/kept/${k.id}`}>{t("Data of {name} from before a restore: {size} on {host}, kept until {date}.", { name: k.name, size: size(k.bytes), host: k.host_name, date: new Date(k.until).toLocaleDateString(lang, { dateStyle: "medium" }) })}</Note>
+            {canAct && (
+              <div className="row">
+                <Button id={`${base}/kept/${k.id}/delete`} name={t("Delete now")} small look="quiet" effect="change" onPress={() => onAction("delete_aside", { aside: k.id })} />
               </div>
             )}
           </div>

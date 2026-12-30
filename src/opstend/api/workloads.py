@@ -42,6 +42,7 @@ from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
     agreements,
+    aside,
     clone_address,
     comeback,
     config_view,
@@ -150,6 +151,7 @@ class WorkloadAction(BaseModel):
     backups: bool = True
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
+    # delete_aside: the copy from before a restore (`aside`);
     # delete_set_aside: the damaged repository kept aside, and the node that keeps it;
     # disk_checked: that node alone
     aside: str | None = Field(default=None, max_length=64)
@@ -1899,6 +1901,18 @@ def routes(
             ],
             # Damaged repositories kept aside on a keeping host (workloads.set_aside).
             "aside": [s.shown() for s in set_aside.told(rt.store) if s.application == w.id],
+            # Data from before a restore without saving first (workloads.aside).
+            "kept_copies": [
+                {
+                    "id": e["id"],
+                    "name": e["name"],
+                    "bytes": e["bytes"],
+                    "until": e["until"],
+                    "host_name": name_of(rt.store, e["host"]),
+                }
+                for e in aside.entries(rt.store)
+                if e["application"] == w.id and e["complete"]
+            ],
             "suspects": [s.shown() for s in doubted(rt.store, w)],
             "backups": [
                 {
@@ -2499,6 +2513,14 @@ def routes(
             return await job(
                 "", target, [Step(action="workload.disk_checked", params=checked)], s.user
             )
+        if body.action == "delete_aside":
+            copy_of = aside.entry(rt.store, w.id, body.aside or "")
+            if copy_of is None:
+                raise HTTPException(404, tr("This copy no longer exists."))
+            gone = {"workload": w.id, "aside": body.aside, "host": copy_of["host"]}
+            return await job(
+                "", target, [Step(action="workload.delete_aside", params=gone)], s.user
+            )
         if body.action == "delete_set_aside":
             if not set_aside.entry(rt.store, w.id, body.node or "", body.aside or ""):
                 raise HTTPException(404, tr("These damaged backups no longer exist."))
@@ -2534,6 +2556,11 @@ def routes(
                     found = await live().way_back(Backup.model_validate(record), body.location)
                 except RuntimeError as exc:
                     raise HTTPException(409, str(exc)) from exc
+                if body.unsaved and not params.get("no_data"):
+                    # Said in the preview, and held to when the job runs.
+                    params["keep_old"] = False
+                    with contextlib.suppress(RuntimeError, OSError):
+                        params["keep_old"] = await live().keeps_old(record["id"])
                 if found:
                     params["fetched"] = True
                     steps = [Step(action="workload.restore", params=params)]

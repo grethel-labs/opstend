@@ -1,0 +1,214 @@
+"""A restore without a safety backup keeps what it overwrites for a week (#1187)."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from opstend import actions
+from opstend.adapters.runner import Result
+from opstend.workloads import aside
+from test_backups import Machine, lab, operations, puller, sides
+
+GB = 1_000_000_000
+
+
+class Keeps(Machine):
+    """A host that copies volumes aside."""
+
+    def __init__(self, log, free=50 * GB, broken=False):
+        super().__init__(log, "a")
+        self.free, self.broken = free, broken
+
+    async def run(self, argv, *, input_data=None, **kw):
+        if argv[-1] != "volume-aside":
+            return await super().run(argv, input_data=input_data, **kw)
+        asked = json.loads(input_data)
+        self.log.append(f"a: aside {asked['op']} {asked.get('source', '')}".rstrip())
+        if asked["op"] == "room":
+            return Result(argv, 0, json.dumps({"bytes": GB, "free": self.free, "keep": GB}), "")
+        # The host's own check of the room (test_volume_aside).
+        if asked["op"] == "copy" and (self.broken or self.free - GB < GB):
+            return Result(argv, 1, "", "No space left on device")
+        return Result(argv, 0, json.dumps({"bytes": GB}), "")
+
+
+def setup(monkeypatch, **machine):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log: list[str] = []
+    store, record = lab()
+    source, storage = sides(log)
+    source.runner = Keeps(log, **machine)
+    return log, store, record, operations(log, store, source, storage, puller(log))
+
+
+def step(log, text):
+    return next(i for i, line in enumerate(log) if text in line)
+
+
+async def test_the_old_data_is_copied_after_stopping_and_before_anything_is_written(monkeypatch):
+    log, store, record, ops = setup(monkeypatch)
+    await ops.restore(record.id, unsaved=True, keep_old=True)
+    copied = step(log, "aside copy opstend-notes-db")
+    assert step(log, "podman stop") < copied < step(log, "podman rm") < step(log, "copy backup:")
+    [kept] = aside.entries(store)
+    assert (kept["application"], kept["name"], kept["host"]) == ("notes", "db", "linux:a")
+    assert kept["bytes"] == GB and kept["complete"] is True
+    until = datetime.fromisoformat(kept["until"])
+    assert timedelta(days=6, hours=23) < until - datetime.now(UTC) <= timedelta(days=7)
+    assert "kept until" in store.get("workload", "notes")["message"]
+
+
+@pytest.mark.parametrize("machine", [{"broken": True}, {"free": GB}])
+async def test_old_data_that_cannot_be_kept_as_promised_stops_the_restore(monkeypatch, machine):
+    log, store, record, ops = setup(monkeypatch, **machine)
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        await ops.restore(record.id, unsaved=True, keep_old=True)
+    assert not any(line.startswith("copy ") or "podman rm" in line for line in log)
+    assert step(log, "podman stop") < step(log, "podman start")  # it runs again
+    assert aside.entries(store) == [] and store.get("workload", "notes")["state"] == "running"
+    assert store.get("comeback", "notes") is None
+
+
+async def test_without_the_promise_nothing_is_kept(monkeypatch):
+    log, store, record, ops = setup(monkeypatch, free=0)
+    await ops.restore(record.id, unsaved=True)
+    assert not any("aside" in line for line in log) and aside.entries(store) == []
+
+
+async def kept_copy(monkeypatch):
+    log, store, record, ops = setup(monkeypatch)
+    await ops.restore(record.id, unsaved=True, keep_old=True)
+    del log[:]
+    return log, store, ops
+
+
+def aged(store, **changes):
+    [kept] = aside.entries(store)
+    store.apply({"op": "meta", "key": aside.META, "value": json.dumps([kept | changes])})
+
+
+async def test_a_copy_goes_after_a_week_and_not_before(monkeypatch):
+    log, store, ops = await kept_copy(monkeypatch)
+    await ops.recover(set())
+    assert aside.entries(store) and not any("aside" in line for line in log)
+    aged(store, until=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    await ops.recover(set())
+    assert "a: aside remove" in log and aside.entries(store) == []
+
+
+async def test_half_a_copy_goes_once_no_job_works_on_it(monkeypatch):
+    _log, store, ops = await kept_copy(monkeypatch)
+    aged(store, complete=False)
+    await ops.recover({"workload/notes"})
+    assert aside.entries(store)
+    await ops.recover(set())
+    assert aside.entries(store) == []
+
+
+async def test_a_copy_goes_with_the_application_s_data(monkeypatch):
+    _log, store, ops = await kept_copy(monkeypatch)
+    doc = store.get("workload", "notes") | {"state": "removed", "has_data": True}
+    store.put("workload", "notes", doc)
+    await ops.recover(set())
+    assert aside.entries(store)  # removed, its data kept
+    store.put("workload", "notes", doc | {"has_data": False})
+    await ops.recover(set())
+    assert aside.entries(store) == []
+
+
+async def test_a_copy_on_a_host_out_of_reach_stays_listed(monkeypatch):
+    _log, store, ops = await kept_copy(monkeypatch)
+    aged(store, host="linux:gone")
+    aged(store, until=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    await ops.recover(set())
+    assert aside.entries(store)
+
+
+async def test_the_preview_says_whether_the_old_data_is_kept(monkeypatch):
+    for free, fits in ((50 * GB, True), (GB, False)):
+        _log, _store, record, ops = setup(monkeypatch, free=free)
+        assert await ops.keeps_old(record.id) is fits
+
+
+async def test_a_host_that_cannot_keep_promises_nothing(monkeypatch):
+    _log, _store, record, ops = setup(monkeypatch)
+
+    run = ops.side("linux:a")[0].runner.run
+
+    async def refused(argv, **kw):  # an agent of an earlier version refuses the command
+        if argv[-1] == "volume-aside":
+            raise PermissionError("not an OpsTend command")
+        return await run(argv, **kw)
+
+    monkeypatch.setattr(ops.side("linux:a")[0].runner, "run", refused)
+    assert await ops.keeps_old(record.id) is False
+
+
+async def test_a_copy_is_deleted_when_a_person_says_so(monkeypatch):
+    log, store, ops = await kept_copy(monkeypatch)
+    [kept] = aside.entries(store)
+    await ops.delete_aside("notes", kept["id"])
+    assert "a: aside remove" in log and aside.entries(store) == []
+    with pytest.raises(RuntimeError, match="no longer"):
+        await ops.delete_aside("notes", kept["id"])
+
+
+async def test_the_job_says_whether_the_old_data_stays(monkeypatch):
+    _log, store, _ops = await kept_copy(monkeypatch)
+    say = {name: s for name, (_category, s) in actions.descriptions(store).items()}
+    [record] = store.list("backup")
+    params = {"workload": "notes", "backup": record["id"], "unsaved": True}
+    kept = str(say["workload.restore"](params | {"keep_old": True}))
+    assert "kept for 7 days" in kept and "is lost" not in kept
+    none = str(say["workload.restore"](params | {"keep_old": False}))
+    assert "is lost" in none and "No copy of it can be kept" in none
+    [copy] = aside.entries(store)
+    gone = {"workload": "notes", "aside": copy["id"], "host": copy["host"]}
+    assert "cannot be brought back" in str(say["workload.delete_aside"](gone))
+
+
+async def test_the_second_copy_failing_takes_the_first_one_with_it(monkeypatch):
+    log, store, _record, ops = setup(monkeypatch)
+    runner = ops.side("linux:a")[0].runner
+    write = ops.write
+    copies = []
+    run = runner.run
+
+    async def second_fails(argv, input_data=None, **kw):
+        if argv[-1] == "volume-aside" and b'"copy"' in input_data:
+            copies.append(argv)
+            if len(copies) == 2:
+                return Result(argv, 1, "", "No space left on device")
+        return await run(argv, input_data=input_data, **kw)
+
+    monkeypatch.setattr(runner, "run", second_fails)
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        await aside.keep(
+            write, store, runner, "notes", "linux:a",
+            {"db": "opstend-notes-db", "files": "opstend-notes-files"},
+        )  # fmt: skip
+    assert aside.entries(store) == [] and log.count("a: aside remove") == 2
+
+
+async def test_a_copy_that_cannot_be_deleted_now_is_tried_again(monkeypatch):
+    _log, store, ops = await kept_copy(monkeypatch)
+    [kept] = aside.entries(store)
+    runner = ops.side("linux:a")[0].runner
+    run = runner.run
+    busy = [True]
+
+    async def in_use(argv, input_data=None, **kw):
+        if argv[-1] == "volume-aside" and busy[0]:
+            return Result(argv, 1, "", "the copy is in use by a container and stays")
+        return await run(argv, input_data=input_data, **kw)
+
+    monkeypatch.setattr(runner, "run", in_use)
+    with pytest.raises(RuntimeError, match="tries again"):
+        await ops.delete_aside("notes", kept["id"])
+    assert aside.entries(store)
+    busy[0] = False
+    await ops.recover(set())
+    assert aside.entries(store) == []

@@ -68,6 +68,7 @@ from opstend.state import Fleet
 from opstend.subscriptions import services
 from opstend.workloads import (
     apply_settings,
+    aside,
     clone_address,
     closeoff,
     first_setup,
@@ -177,6 +178,7 @@ BACKUP_ACTIONS = (
     "workload.restore",
     "workload.delete_backup",
     "workload.delete_set_aside",
+    "workload.delete_aside",
     "workload.disk_checked",
     "workload.update",
     "workload.configure",
@@ -476,6 +478,7 @@ OWN_ENDPOINT = frozenset(
         "workload.egress",
         "workload.delete_backup",
         "workload.delete_set_aside",
+        "workload.delete_aside",
         "workload.disk_checked",
         "workload.deploy",
         "workload.first_start",
@@ -1558,6 +1561,48 @@ def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
     )
 
 
+def _delete_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    entry = aside.entry(store, str(p.get("workload")), str(p.get("aside")))
+    if entry is None:
+        raise JobError(tr("This copy no longer exists."))
+    return tr(
+        "Delete the copy of the data of {workload} from before a restore ({name}, {size}), "
+        "kept on {machine} until {until}. It cannot be brought back",
+        workload=workload,
+        name=str(entry["name"]),
+        size=size_text(int(entry["bytes"])),
+        machine=name_of(store, str(entry["host"])),
+        until=str(entry["until"])[:10],
+    )
+
+
+def _restore_unsaved(p: dict[str, Any], workload: str, when: Any) -> str:
+    """What is said of a restore without saving first; whether the old data stays."""
+    if p.get("keep_old"):
+        return tr(
+            "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved as a backup first; a copy of it is kept for 7 days on the server it runs on. Who may reach it, and whether it is stopped, stay as they are today",
+            workload=workload,
+            when=when,
+        )
+    lost = tr(
+        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved first and is lost. Who may reach it, and whether it is stopped, stay as they are today",
+        workload=workload,
+        when=when,
+    )
+    if "keep_old" not in p:
+        return lost
+    return joined(
+        [
+            lost,
+            tr(
+                "No copy of it can be kept: there is no room on its server, or the server "
+                "cannot keep one"
+            ),
+        ],
+        "; ",
+    )
+
+
 def _delete_set_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:
     """Which backups exist only in what is about to go, by their dates."""
     entry = set_aside.entry(store, str(p.get("workload")), str(p.get("node")), str(p.get("aside")))
@@ -2064,11 +2109,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 _with_other_passwords(
                     store,
                     p,
-                    tr(
-                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved first and is lost. Who may reach it, and whether it is stopped, stay as they are today",
-                        workload=w(p),
-                        when=_backup_time(store, p),
-                    )
+                    _restore_unsaved(p, w(p), _backup_time(store, p))
                     if p.get("unsaved") and not p.get("no_data")
                     else tr(
                         "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. There is no data left that could be saved first. Who may reach it, and whether it is stopped, stay as they are today",
@@ -2255,6 +2296,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "workload.delete_set_aside": (
             Category.BACKUP,
             lambda p: _delete_set_aside_said(store, p, w(p)),
+        ),
+        "workload.delete_aside": (
+            Category.BACKUP,
+            lambda p: _delete_aside_said(store, p, w(p)),
         ),
         "cluster.replace_node": (
             Category.RESCHEDULE,
@@ -3257,6 +3302,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.delete_set_aside": lambda p, s: set_aside.entry(
         s, p["workload"], p["node"], p["aside"]
     ),
+    "workload.delete_aside": lambda p, s: aside.entry(s, p["workload"], p["aside"]),
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
@@ -5680,6 +5726,8 @@ class LiveBackend:
             return dict(
                 await ops.restore_test(p["workload"], p["backup"], bool(p.get("scheduled")))
             )
+        if action == "workload.delete_aside":
+            return dict(await ops.delete_aside(p["workload"], p["aside"]))
         if action == "workload.delete_set_aside":
             return dict(await ops.delete_set_aside(p["workload"], p["node"], p["aside"]))
         if action == "workload.disk_checked":
@@ -5772,14 +5820,15 @@ class LiveBackend:
                 p = {**p, "backup": ops.fetched_of(p["backup"])}
             job, progress = str(p.get("job") or ""), self.progress
             told = {"said": partial(progress, job)} if job and progress is not None else {}
+            how = {"unsaved": bool(p.get("unsaved")), "keep_old": bool(p.get("keep_old"))}
             if self.carry is None:
-                return await ops.restore(p["backup"], unsaved=bool(p.get("unsaved")), **told)
+                return await ops.restore(p["backup"], **how, **told)
             return dict(
                 await self.carry(
                     str(p.get("job") or ""),
                     ops.record(p["backup"]),
                     p.get("newer") or "all",
-                    partial(ops.restore, p["backup"], unsaved=bool(p.get("unsaved")), **told),
+                    partial(ops.restore, p["backup"], **how, **told),
                     gone=partial(ops.data_gone, ops.record(p["backup"]).workload_id),
                 )
             )

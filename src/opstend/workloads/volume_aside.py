@@ -9,18 +9,25 @@ and the holes of sparse files. Only a volume with that name and that label is re
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
+from functools import partial
 from typing import Any
 
-from opstend.workloads import transfer
+from opstend.workloads import transfer, volume_owner
 
 NAME = re.compile(r"^opstend-aside-[0-9a-f]{12}$")
 LABEL = "opstend.aside"
+# The range of host IDs the copied files follow (`volume_owner`): a container made later
+# may have another one.
+IDS_LABEL = "opstend.aside.ids"
+RECORDS = volume_owner.RECORDS
 APPLICATION = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 CP = ["cp", "--archive", "--sparse=auto", "--reflink=auto"]
 LOOK_EVERY = 0.2  # seconds between two looks at the free space while the copy runs
@@ -54,6 +61,46 @@ def _size(folder: str) -> int:
 
 def _free(folder: str) -> tuple[int, int]:
     return transfer._free_and_reserve(os.statvfs(folder))
+
+
+def _created(name: str) -> str:
+    """When Podman made the volume: its record of the owners is for that volume alone."""
+    found = volume_owner.volume_facts(name)
+    return found[1].created if found else ""
+
+
+def _volume(name: str) -> volume_owner.Volume:
+    return volume_owner.Volume(name, transfer.volume_path(name), _created(name))
+
+
+def _users(name: str) -> list[str]:
+    return podman("ps", "--all", "--filter", f"volume={name}", "--format", "{{.Names}}").split()
+
+
+def _range(name: str, records: volume_owner.Records) -> volume_owner.Maps | None:
+    """The range the files of the volume follow: as recorded, else its container's."""
+    if kept := records.owner(_volume(name)):
+        return kept
+    for container in _users(name):
+        facts = volume_owner.container_facts(container)
+        if facts and facts[2].uid:
+            return facts[2]
+    return None
+
+
+def range_of(label: str) -> volume_owner.Maps | None:
+    return volume_owner.Maps.parse(json.loads(label)) if label else None
+
+
+def _sync(folder: str) -> None:
+    """Write out the file system of `folder`, and no other: a hanging network drive
+    elsewhere on the host must not hold this up."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if ctypes.CDLL(None, use_errno=True).syncfs(fd):
+            raise OSError(ctypes.get_errno(), "syncfs")
+    finally:
+        os.close(fd)
 
 
 def room(sources: list[str]) -> dict[str, int]:
@@ -96,15 +143,30 @@ def copy(source: str, target: str, application: str) -> dict[str, int]:
     if not NAME.fullmatch(target) or not APPLICATION.fullmatch(application):
         raise ValueError("not a volume to set data aside in")
     folder = _source(source)
+    records = volume_owner.Records(RECORDS)
+    v = _volume(source)
+    if records.moving(v) or records.adopting(v):
+        raise ValueError(
+            f"the files of {source} are halfway to another range; start the application "
+            "once, which finishes that"
+        )
+    closed = records.closed(v)
+    ids = _range(source, records)
     size = _size(folder)
     free, keep = _free(folder)
     if free - size < keep:
         raise _full(free, keep)
     # Fails when the volume exists: what is there is never written into or removed.
-    podman("volume", "create", "--label", f"{LABEL}={application}", target)
+    labels = ["--label", f"{LABEL}={application}"]
+    if ids:
+        labels += ["--label", f"{IDS_LABEL}={json.dumps(ids.as_json())}"]
+    podman("volume", "create", *labels, target)
     try:
-        _copy_files(folder, transfer.volume_path(target))
-        os.sync()  # what is overwritten next must not be the only copy on the disk
+        into = transfer.volume_path(target)
+        _copy_files(folder, into)
+        if closed:  # its own folder is shut for the time of a move: as it was before
+            _as_before(into, closed)
+        _sync(into)  # what is overwritten next must not be the only copy on the disk
     except BaseException:
         with contextlib.suppress(Exception):
             podman("volume", "rm", target)
@@ -112,18 +174,102 @@ def copy(source: str, target: str, application: str) -> dict[str, int]:
     return {"bytes": size}
 
 
-def remove(target: str) -> None:
-    """Remove a volume that was set aside; nothing to do when it is gone already."""
+def _as_before(folder: str, closed: dict[str, Any]) -> None:
+    disk = volume_owner.Disk()
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        disk.chown_fd(fd, os.fstat(fd), closed["uid"], closed["gid"])
+        for name, value in closed.get("xattrs", {}).items():
+            disk.set_xattr(fd, name, bytes.fromhex(value))
+        disk.chmod_fd(fd, closed["mode"])
+    finally:
+        os.close(fd)
+
+
+def _labelled(target: str) -> tuple[str, str] | None:
+    """(application, range) of a volume set aside; None when there is no such volume."""
     if not NAME.fullmatch(target):
         raise ValueError("not set aside by OpsTend")
-    look = '{{.Name}}\t{{index .Labels "opstend.aside"}}'
-    listed = podman("volume", "ls", "--format", look).splitlines()
-    for line in listed:
-        name, _, label = line.partition("\t")
+    look = '{{.Name}}\t{{index .Labels "opstend.aside"}}\t{{index .Labels "opstend.aside.ids"}}'
+    for line in podman("volume", "ls", "--format", look).splitlines():
+        name, application, ids = [*line.split("\t"), "", ""][:3]
         if name == target:
-            if not APPLICATION.fullmatch(label):
+            if not APPLICATION.fullmatch(application):
                 raise ValueError(f"volume {target} was not set aside by OpsTend")
-            podman("volume", "rm", target)
+            return application, ids
+    return None
+
+
+def remove(target: str) -> None:
+    """Remove a volume that was set aside; nothing to do when it is gone already."""
+    if _labelled(target) is None:
+        return
+    try:
+        podman("volume", "rm", target)
+    except subprocess.CalledProcessError as exc:
+        if "being used" not in str(exc.stderr):
+            raise
+        raise ValueError(f"the copy {target} is in use by a container and stays") from exc
+
+
+def _container(volume: str, application: str) -> tuple[str, volume_owner.Maps, bool]:
+    """(name, range, whether it runs) of the application's container that uses `volume`."""
+    for name in _users(volume):
+        facts = volume_owner.container_facts(name)
+        if facts and facts[0] == application:
+            return name, facts[2], bool(volume_owner.running_with(volume))
+    raise ValueError(f"no container of {application} uses {volume}")
+
+
+def put_back(source: str, target: str) -> None:
+    """A person puts a copy back (`opstend volume-aside-back`, never through the agent):
+    what is in the volume `target` now is replaced by the copy, and its files move to
+    the range of the application's container. The copy stays."""
+    found = _labelled(source)
+    if found is None:
+        raise ValueError(f"there is no copy {source} on this server")
+    application, ids = found
+    if not target.startswith(f"opstend-{application}-"):
+        raise ValueError(f"{target} belongs to another application than the copy")
+    folder = _source(target)
+    container, now, running = _container(target, application)
+    if running:
+        raise ValueError("Stop the application first: it uses the volume")
+    records = volume_owner.Records(RECORDS)
+    v = _volume(target)
+    if records.moving(v) or records.adopting(v) or records.closed(v):
+        raise ValueError(f"{target} is waiting for a move; start the application once first")
+    size, free = _size(transfer.volume_path(source)), _free(folder)
+    if free[0] + _size(folder) - size < free[1]:
+        raise _full(*free)
+    with os.scandir(folder) as there:
+        for item in there:
+            if item.is_dir(follow_symlinks=False):
+                shutil.rmtree(item.path)
+            else:
+                os.unlink(item.path)
+    _copy_files(transfer.volume_path(source), folder)
+    if old := range_of(ids):
+        records.keep(v, old)
+        volume_owner.follow(
+            v,
+            now,
+            records,
+            volume_owner.Disk(),
+            partial(volume_owner.running_with, target),
+            by=container,
+        )
+    _sync(folder)
+
+
+def cli_back(source: str, target: str) -> int:
+    try:
+        put_back(source, target)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(str(getattr(exc, "stderr", "") or exc).strip()[-500:], file=sys.stderr)
+        return 1
+    print(f"{target} holds the data of {source} again. Start the application in OpsTend.")
+    return 0
 
 
 def cli() -> int:

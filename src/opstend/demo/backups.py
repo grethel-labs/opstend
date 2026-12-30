@@ -146,6 +146,8 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"backup": p["snapshot"]}
     if action == "workload.disk_checked":
         return {}
+    if action == "workload.delete_aside":
+        return {}
     if action == "workload.delete_set_aside":
         return {"backups_deleted": 0}
     doc = store.get(KIND, p["backup"])

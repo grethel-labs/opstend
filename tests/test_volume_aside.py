@@ -2,11 +2,15 @@
 overwritten is copied into a volume of its own first."""
 
 import os
+import subprocess
 import time
 
 import pytest
 
-from opstend.workloads import transfer, volume_aside
+from opstend.agent import check
+from opstend.agent_rules import OWN_COMMAND
+from opstend.workloads import transfer, volume_aside, volume_owner
+from opstend.workloads.volume_owner import Maps
 
 APP = "notes"
 SOURCE = "opstend-notes-db"
@@ -23,7 +27,10 @@ def host(tmp_path, monkeypatch):
         name = args[-1]
         if args[:2] == ("volume", "create"):
             (tmp_path / name).mkdir()
-            labels[name] = args[3].split("=", 1)[1]
+            for at, arg in enumerate(args):
+                if arg == "--label":
+                    key, _, value = args[at + 1].partition("=")
+                    labels[name if key == "opstend.aside" else "ids:" + name] = value
         elif args[:2] == ("volume", "rm"):
             for folder, dirs, files in os.walk(tmp_path / name, topdown=False):
                 for f in files + dirs:
@@ -34,10 +41,16 @@ def host(tmp_path, monkeypatch):
             os.rmdir(tmp_path / name)
             labels.pop(name, None)
         elif args[:2] == ("volume", "ls"):
-            return "".join(f"{p.name}\t{labels.get(p.name, '')}\n" for p in tmp_path.iterdir())
+            return "".join(
+                f"{p.name}\t{labels.get(p.name, '')}\t{labels.get('ids:' + p.name, '')}\n"
+                for p in tmp_path.iterdir()
+            )
         return ""
 
     monkeypatch.setattr(volume_aside, "podman", podman)
+    monkeypatch.setattr(volume_aside, "RECORDS", tmp_path.parent / f"{tmp_path.name}-records")
+    monkeypatch.setattr(volume_aside, "_range", lambda _name, _records: None)
+    monkeypatch.setattr(volume_aside, "_created", lambda _name: "")
     monkeypatch.setattr(transfer, "volume_path", lambda name, **_kw: str(tmp_path / name))
     monkeypatch.setattr(transfer, "KEEP_FREE_BYTES", 0)
     monkeypatch.setattr(transfer, "KEEP_FREE_SHARE", 0.0)
@@ -136,3 +149,99 @@ def test_only_a_volume_opstend_set_aside_is_removed(host):
     volume_aside.remove(TARGET)
     assert not (root / TARGET).exists()
     volume_aside.remove(TARGET)  # gone already: nothing to do
+
+
+def test_the_copy_remembers_the_range_its_files_follow(host, monkeypatch):
+    _root, labels = host
+    was = Maps([(0, 200000, 1024)], [(0, 300000, 1024)])
+    monkeypatch.setattr(volume_aside, "_range", lambda _name, _records: was)
+    volume_aside.copy(SOURCE, TARGET, APP)
+    assert volume_aside.range_of(labels["ids:" + TARGET]) == was
+
+
+def test_a_closed_folder_is_copied_as_it_was_before_it_was_closed(host, monkeypatch):
+    root, _ = host
+    (root / SOURCE / "a").write_text("old data")
+    records = volume_owner.Records(root / "records")
+    v = volume_owner.Volume(SOURCE, str(root / SOURCE), "")
+    before = {"uid": os.getuid(), "gid": os.getgid(), "mode": 0o700, "xattrs": {}}
+    records.keep_closed(v, before)
+    monkeypatch.setattr(volume_aside, "RECORDS", records.folder)
+    os.chmod(root / SOURCE, 0o500)  # stands for the closed folder
+    volume_aside.copy(SOURCE, TARGET, APP)
+    assert os.stat(root / TARGET).st_mode & 0o777 == 0o700
+
+
+def test_data_halfway_to_another_range_is_not_copied(host, monkeypatch):
+    root, _ = host
+    records = volume_owner.Records(root / "records")
+    v = volume_owner.Volume(SOURCE, str(root / SOURCE), "")
+    was = Maps([(0, 200000, 1024)], [(0, 200000, 1024)])
+    records.start_move(v, was, {})
+    monkeypatch.setattr(volume_aside, "RECORDS", records.folder)
+    with pytest.raises(ValueError, match="halfway"):
+        volume_aside.copy(SOURCE, TARGET, APP)
+    assert not (root / TARGET).exists()
+
+
+def test_a_copy_a_container_uses_stays_and_says_so(host, monkeypatch):
+    root, _ = host
+    volume_aside.copy(SOURCE, TARGET, APP)
+    podman = volume_aside.podman
+
+    def busy(*args):
+        if args[:2] == ("volume", "rm"):
+            raise subprocess.CalledProcessError(2, args, stderr="volume is being used by 1a2b")
+        return podman(*args)
+
+    monkeypatch.setattr(volume_aside, "podman", busy)
+    with pytest.raises(ValueError, match="in use"):
+        volume_aside.remove(TARGET)
+    assert (root / TARGET).exists()
+
+
+def test_putting_back_replaces_the_data_and_moves_it_to_the_container_s_range(host, monkeypatch):
+    root, _ = host
+    (root / SOURCE / "a").write_text("old data")
+    was = Maps([(0, 200000, 1024)], [(0, 200000, 1024)])
+    now = Maps([(0, 400000, 1024)], [(0, 400000, 1024)])
+    monkeypatch.setattr(volume_aside, "_range", lambda _name, _records: was)
+    volume_aside.copy(SOURCE, TARGET, APP)
+    (root / SOURCE / "a").write_text("restored")
+    (root / SOURCE / "newer").mkdir()
+    (root / SOURCE / "newer" / "b").write_text("x")
+    monkeypatch.setattr(volume_aside, "RECORDS", root / "records")
+    monkeypatch.setattr(volume_aside, "_container", lambda _volume, _app: ("x-db", now, False))
+    moved = []
+
+    def follow(v, new, records, disk, in_use, by=""):
+        moved.append((v.name, records.owner(v), new))
+
+    monkeypatch.setattr(volume_owner, "follow", follow)
+    volume_aside.put_back(TARGET, SOURCE)
+    assert (root / SOURCE / "a").read_text() == "old data"
+    assert not (root / SOURCE / "newer").exists()
+    assert moved == [(SOURCE, was, now)]
+    assert (root / TARGET / "a").read_text() == "old data"  # the copy stays
+
+
+def test_nothing_is_put_back_under_a_running_application(host, monkeypatch):
+    root, _ = host
+    (root / SOURCE / "a").write_text("old data")
+    volume_aside.copy(SOURCE, TARGET, APP)
+    (root / SOURCE / "a").write_text("restored")
+    maps = Maps([(0, 1, 1)], [(0, 1, 1)])
+    monkeypatch.setattr(volume_aside, "_container", lambda _volume, _app: ("x-db", maps, True))
+    with pytest.raises(ValueError, match="Stop the application"):
+        volume_aside.put_back(TARGET, SOURCE)
+    with pytest.raises(ValueError, match="another application"):
+        volume_aside.put_back(TARGET, "opstend-other-db")
+    assert (root / SOURCE / "a").read_text() == "restored"
+
+
+def test_the_agent_takes_the_command_without_arguments_only():
+    check([OWN_COMMAND, "volume-aside"])
+    for argv in ([OWN_COMMAND, "volume-aside", "x"], [OWN_COMMAND, "volume-aside-back", "a", "b"],
+                 [OWN_COMMAND, "volume-aside-back"]):  # a person's command alone  # fmt: skip
+        with pytest.raises(PermissionError):
+            check(argv)
