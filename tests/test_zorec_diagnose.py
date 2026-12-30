@@ -859,3 +859,10 @@ def test_two_applications_of_one_name_are_both_named(client, monkeypatch):
     apps(client, "Twin", "Twin")
     said = asked(client, "Why is Twin broken?")
     assert len(said["links"]) == 2
+
+
+def test_a_model_is_told_when_the_diagnosis_found_no_cause(client, monkeypatch):
+    running(client, monkeypatch)
+    model = with_model(client, monkeypatch, Reply("Nothing shows.", "m"))
+    asked(client, "Why is Uptime Kuma broken?")
+    assert "found NO cause" in sent(model)
