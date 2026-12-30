@@ -162,3 +162,10 @@ def test_a_real_copy_keeps_holes_and_preallocated_room_apart(fiemap):
     assert (target / "db").read_bytes() == (source / "db").read_bytes()
     # The preallocated 2 MiB are written out again, and the data; the rest takes no room.
     assert 3 * M <= os.stat(target / "db").st_blocks * 512 < 4 * M
+
+
+def test_under_the_cap_the_largest_holes_are_named(tmp_path, monkeypatch):
+    extents = [(M, M), (3 * M, M), (7 * M, M)]
+    monkeypatch.setattr(sparse, "_extents", lambda _fd, _size: iter(extents))
+    monkeypatch.setattr(sparse, "MOST", 2)
+    assert holes_of(make(tmp_path / "a")) == [(0, M), (4 * M, 3 * M)]

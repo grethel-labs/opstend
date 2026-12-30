@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import heapq
 import itertools
 import os
 import struct
 from collections.abc import Iterator
 
 LEAST = 64 * 1024  # a smaller gap is not worth naming
-MOST = 1000  # holes named for one file; what goes beyond is copied as data
+MOST = 1000  # holes named for one file, the largest; the others are copied as data
 EXTENTS = 200_000  # extents looked at for one file; the same holds beyond
 PAGE = 512  # extents asked for at once
 
@@ -78,11 +79,12 @@ def _gaps(used: Iterator[tuple[int, int]], size: int) -> Holes:
         if min(offset, size) - end >= LEAST:
             found.append((end, min(offset, size) - end))
         end = max(end, offset + length)
-        if len(found) >= MOST or looked >= EXTENTS:
-            return found[:MOST]  # the rest of the file is copied as data
-    if size - end >= LEAST:
-        found.append((end, size - end))
-    return found
+        if looked >= EXTENTS:
+            break  # the rest of the file is copied as data
+    else:
+        if size - end >= LEAST:
+            found.append((end, size - end))
+    return sorted(heapq.nlargest(MOST, found, key=lambda hole: hole[1]))
 
 
 def holes(fd: int, size: int) -> Holes:
