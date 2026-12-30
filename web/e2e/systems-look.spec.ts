@@ -54,11 +54,19 @@ test("the rest of a host's guests leads to the table of this host", async ({ pag
     const guests = Array.from({ length: 30 }, (_, i) => ({ ...real.guests[0], id: `many:${i}`, name: `many-${i}`, template: false }));
     await route.fulfill({ json: { ...real, guests } });
   });
+  // The table stands below the memory of the machine, which is still being read.
+  let read = () => {};
+  const late = new Promise<void>((done) => { read = done; });
+  await page.route("**/api/hosts/linux%3Anuc-c/memory", async (route) => { await late; await route.continue(); });
   await page.goto("/#/hosts/linux%3Anuc-c");
   const more = page.getByRole("link", { name: "7 more VMs and containers" });
   for (let time = 0; time < 2; time++) {
     await more.focus();
     await page.keyboard.press("Enter");
+    if (time === 0) {
+      await expect(page.locator('[data-el="host/guests"]')).toBeHidden();
+      read();
+    }
     await expect(page.locator('[data-el="host/guests"]')).toBeFocused();
     await expect(page).toHaveURL(/#\/hosts\/linux%3Anuc-c$/);
   }

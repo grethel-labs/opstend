@@ -128,6 +128,28 @@ test("what is not drawn yet is nobody's to press, and after ten seconds nothing 
   expect(waiting.length).toBeGreaterThan(0);
 });
 
+for (const provider of ["none", "managed"]) {
+  test(`"Publish a port" keeps its place when the answer takes longer than ten seconds (${provider})`, async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.clock.install();
+    const waiting: Route[] = [];
+    await page.route("**/api/public-entry", (route) => { waiting.push(route); });
+    await page.goto("/#/guests/pve:home:101");
+    await expect.poll(() => waiting.length).toBeGreaterThan(0);
+    await page.clock.fastForward(10_000);
+    await expect(page.locator('[data-el="console/open"]')).toBeVisible();
+    await expect(page.locator("[data-later]")).toHaveCount(0);
+    const before = await places(page);
+    const answer = await waiting[0].fetch();
+    for (const route of waiting) await route.fulfill({ response: answer, json: { ...(await answer.json()), provider } });
+    const button = page.getByTestId("publish-port");
+    if (provider === "none") await expect(button).toHaveAttribute("title", /Settings, Public access/);
+    else await expect(button).toBeEnabled();
+    await page.evaluate(drawn);
+    expect(await places(page)).toEqual(before);
+  });
+}
+
 test("what was drawn stays when something above it starts to wait", async ({ page }) => {
   await page.goto("/#/");
   const count = page.locator('[data-el="ops/count/hosts"]');
