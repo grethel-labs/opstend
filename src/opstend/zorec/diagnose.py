@@ -21,6 +21,7 @@ from opstend.zorec.commands import redact
 RECENT = timedelta(days=7)  # changes this long before the failure are told
 AROUND = 3600  # seconds around the failure in which ended memory belongs to it
 ERROR_CHARS = 300
+TITLE_CHARS = 100  # a step's title is its whole preview text
 
 SURE, LIKELY, OPEN = "sure", "likely", "open"
 _ORDER = {SURE: 0, LIKELY: 1, OPEN: 2}
@@ -126,12 +127,12 @@ class _Found:
         self.causes.append(entry)
 
 
-def _short(text: str) -> str:
+def _short(text: str, limit: int = ERROR_CHARS) -> str:
     """A job's own text without secrets, bounded; unchanged it keeps its translation."""
     clean = redact(text)
-    if clean == text and len(text) <= ERROR_CHARS:
+    if clean == text and len(text) <= limit:
         return text
-    return clean if len(clean) <= ERROR_CHARS else f"{clean[:ERROR_CHARS]}…"
+    return clean if len(clean) <= limit else f"{clean[:limit]}…"
 
 
 def _day(at: datetime) -> str:
@@ -166,7 +167,7 @@ def job(
         told = found.fact(
             tr(
                 "The step “{step}” failed. Its own error message says: “{error}”",
-                step=step.stored_text("title") or step.action,
+                step=_short(step.stored_text("title") or step.action, TITLE_CHARS),
                 error=_short(step.stored_text("error")) if step.error else tr("no error was kept"),
             ),
             at=when,
@@ -179,7 +180,7 @@ def job(
             not_checked.append(
                 tr("This job kept no log of the application, so no log was looked at.")
             )
-        _from_error(found, step, told, isinstance(trial, dict))
+        _from_error(found, job, step, told, isinstance(trial, dict))
     if failed:
         _earlier(found, job, step, others)
     _changes(found, job, others)
@@ -278,11 +279,11 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any]) -> None:
         )
 
 
-def _from_error(found: _Found, step: Step, fact: str, tried: bool) -> None:
+def _from_error(found: _Found, job: Job, step: Step, fact: str, tried: bool) -> None:
     error = step.error or ""
     for kind, certainty, pattern in _SIGNS:
         if pattern.search(error):
-            text, next_step = _sentences(kind, step.stored_text("title") or step.action)
+            text, next_step = _sentences(kind, _short(job.stored_text("title"), TITLE_CHARS))
             found.cause(kind, certainty, text, next_step, fact)
     if tried and not found.causes:
         found.cause(

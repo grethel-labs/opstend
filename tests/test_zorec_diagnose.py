@@ -232,3 +232,23 @@ def test_it_reads_in_the_persons_language(client):
         headers={"authorization": f"Bearer {token}", "accept-language": "de"},
     )
     assert "Platte" in answer.json()["causes"][0]["text"]
+
+
+def test_a_long_step_title_does_not_become_the_sentence():
+    """Live: a step's title is its whole preview text, hundreds of characters."""
+    job = failed_job(error="OpenBao is sealed")
+    job.steps[0].title = "Install the service as a system service, " + "and so on, " * 30
+    found = run(job)
+    assert (
+        top(found)["text"] == "The secret store is sealed, so Update App could not read its secrets"
+    )
+    assert all(len(f["text"]) < 300 for f in found["facts"])
+
+
+@pytest.mark.parametrize("target", ["system/vulnerability-data", "workload/gone"])
+def test_the_machine_of_a_job_comes_from_its_steps_when_its_target_has_none(client, target):
+    job = failed_job(job_id="diag2", target=target)
+    job.steps[0].params = {"host": "linux:nuc-c"}
+    stored(client, job)
+    answer = client.get("/api/diagnose/jobs/diag2").json()
+    assert not any("No machine" in said for said in answer["not_checked"])

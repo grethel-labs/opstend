@@ -33,6 +33,9 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             host_id = str(doc.get("host_id") or "")
         else:
             host_id = job.target.removeprefix("host/")
+        if not rt.store.get("host", host_id):
+            # Some jobs name no machine in their target: their steps do.
+            host_id = next((str(x.params["host"]) for x in job.steps if x.params.get("host")), "")
         host = rt.store.get("host", host_id) if host_id else None
         if host:
             host = {**host, "shown_name": name_of(rt.store, host_id)}
