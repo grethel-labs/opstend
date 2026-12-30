@@ -29,6 +29,7 @@ from opstend.i18n import tr
 from opstend.secretstore import ADAPTER as SECRETS_ADAPTER
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import locations
+from opstend.workloads.backends import Can, lacks
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, data_volumes, images
 from opstend.workloads.models import Egress, Environment, Workload, WorkloadState
 
@@ -460,7 +461,7 @@ def _due(
         return []
     overdue = stale or (good is not None and now - good.created_at > interval * 2)
     # A Proxmox container stands for the whole of its first copy: that waits for the night.
-    first_stands = w.runtime == "proxmox-lxc" and good is None
+    first_stands = lacks(w.runtime, Can.READ_WHILE_RUNNING) and good is None
     if (first_stands or (w.backup.every_hours >= 24 and not overdue)) and not _night(now, timezone):
         return []
     return [
@@ -550,7 +551,9 @@ def _tests(
         return []
     # The sealed sandbox of a Proxmox container has no way to the internet: a test of an
     # application that needs it would fail again and again. A person still can run one.
-    if newest.workload.get("runtime") == "proxmox-lxc" and w.network.egress != Egress.NONE:
+    # What counts is where it ran when it was backed up: the test runs there too.
+    then = str(newest.workload.get("runtime") or "")
+    if lacks(then, Can.TRY_ONLINE) and w.network.egress != Egress.NONE:
         return []
     if tested and now - tested[0].at < timedelta(days=w.backup.test_every_days):
         return []

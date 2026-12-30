@@ -86,7 +86,7 @@ from opstend.workloads import (
     superseded,
     thinning,
 )
-from opstend.workloads.backends import VM_RUNTIMES, Can, backend_for, traits_of, vm, why_not
+from opstend.workloads.backends import Can, backend_for, lacks, traits_of, vm, why_not
 from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.backups import size_text
 from opstend.workloads.models import Environment, sandbox_start
@@ -1369,7 +1369,9 @@ def brief(store: Store, action: str, params: dict[str, Any]) -> str:
     """A short title for a change of an application in a guest, whose effect carries what
     a person has to know about the pause and the trial; "" where the effect will do."""
     doc = store.get("workload", str(params.get("workload"))) or {}
-    if action not in TRIED_FIRST or doc.get("runtime") not in ("proxmox-lxc", *VM_RUNTIMES):
+    runtime = str(doc.get("runtime") or "")
+    waits = lacks(runtime, Can.READ_WHILE_RUNNING)
+    if action not in TRIED_FIRST or not (waits or traits_of(runtime).own_machine):
         return ""
     name = str(doc.get("name") or doc["id"])
     if action == "workload.update":
@@ -1453,7 +1455,8 @@ def _pause(store: Store, p: dict[str, Any], text: str) -> str:
     """`text` with what a copy of the data costs where it can only be read while the
     application stands (a Proxmox container): how long, from what the last backup held."""
     doc = store.get("workload", str(p.get("workload"))) or {}
-    if doc.get("runtime") != "proxmox-lxc" or doc.get("state") == "stopped":
+    waits = lacks(str(doc.get("runtime") or ""), Can.READ_WHILE_RUNNING)
+    if not waits or doc.get("state") == "stopped":
         return text
     mine = sorted(
         (
@@ -2211,8 +2214,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 store,
                 p,
                 tr("Back up {workload}", workload=w(p))
-                if (store.get("workload", str(p.get("workload"))) or {}).get("runtime")
-                == "proxmox-lxc"
+                if lacks(
+                    str((store.get("workload", str(p.get("workload"))) or {}).get("runtime") or ""),
+                    Can.READ_WHILE_RUNNING,
+                )
                 else tr("Back up {workload} (it stops for a moment)", workload=w(p)),
             ),
         ),

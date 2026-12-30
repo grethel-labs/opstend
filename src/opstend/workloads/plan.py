@@ -25,7 +25,7 @@ from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import hashed, ingress, requirements
-from opstend.workloads.backends import traits_of
+from opstend.workloads.backends import Can, traits_of
 from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 from opstend.workloads.models import (
     ENTRY_LINK,
@@ -894,7 +894,7 @@ LXC_DATA_FEATURE = "lxc-data"
 def read_only_stopped(backend: Any) -> bool:
     """Whether the data of `backend`'s units is readable only while they are stopped: a
     Proxmox container's volumes are not on its server while it runs."""
-    return str(backend.name) == "proxmox-lxc"
+    return bool(backend.why_not(Can.READ_WHILE_RUNNING, ""))
 
 
 def bare_volume(w: Workload, volume: str) -> str:
@@ -906,9 +906,7 @@ def bare_volume(w: Workload, volume: str) -> str:
 def volume_ref(backend: Any, w: Workload, volume: str, owner: str) -> str:
     """What the host agent reads or writes for one volume: its Podman name, or for a
     Proxmox container the container and the volume's own name."""
-    if backend.name == "proxmox-lxc":
-        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
-    return volume
+    return str(backend.volume_ref(w, volume, owner))
 
 
 def _isolate_first(plan: list[Command]) -> list[Command]:

@@ -877,6 +877,10 @@ class ProxmoxLxcBackend:
     async def local_digests(self, runner: Runner, image: str) -> list[str]:
         return []  # images are downloaded for one container, not kept on the host
 
+    def volume_ref(self, w: Workload, volume: str, owner: str) -> str:
+        """The container that holds it and the volume's own name (`transfer.LXC_VOLUME`)."""
+        return f"{plans.LXC_PREFIX}{owner}/{plans.bare_volume(w, volume)}"
+
     async def volume_exists(self, runner: Runner, name: str) -> bool:
         try:
             found = await self._state(runner, kept=True)

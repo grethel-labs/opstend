@@ -324,6 +324,9 @@ class PodmanBackend:
         )
         return [line.rpartition("@")[2] for line in result.stdout.split() if "@sha256:" in line]
 
+    def volume_ref(self, w: Workload, volume: str, owner: str) -> str:
+        return volume
+
     async def volume_exists(self, runner: Runner, name: str) -> bool:
         argv = ["podman", "volume", "exists", name]
         found = await runner.run(argv, check=False)
