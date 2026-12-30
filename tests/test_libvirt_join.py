@@ -94,7 +94,7 @@ class Rt:
             get=lambda kind, key: {"id": key, "name": "server1", "features": self.features}
         )
 
-    async def join_token(self):
+    async def join_token(self, *, job=""):
         return TOKEN
 
     async def write(self, op):

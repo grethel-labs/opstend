@@ -277,6 +277,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                     where = f"/nodes/{r.get('node')}/qemu/{vmid}/config"
                     config = await adapter.get(where) or {}
                 made = re.search(r"ctime=(\d+)", str(config.get("meta") or ""))
+                card = re.search(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", str(config.get("net0")))
                 sizes = (re.search(r"size=(\d+)G", str(config.get(d) or "")) for d in DISKS)
                 notes = str(config.get("description") or "").splitlines()
                 start = job_line("")
@@ -287,6 +288,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                         unfinished=bool(config.get("cicustom")), job=job,
                         since=float(made.group(1)) if made else 0.0,
                         disks_gb=tuple(int(s.group(1)) for s in sizes if s),
+                        mac=card.group(0).lower() if card else "",
                     )
                 )  # fmt: skip
         except Exception as exc:
@@ -484,7 +486,7 @@ class RuntimeFleet:
 
         request = linux.LinuxRequest(
             address=address, host_key=host_key, user=vm.SETUP_USER, private_key=private,
-            name=name, labels=vm.NODE_LABELS,
+            name=name, labels=vm.NODE_LABELS, job=inflight.job_id(),
         )  # fmt: skip
         progress = Progress(
             Task(id=self.job_id, kind="linux", title=self.title), lambda _task: None

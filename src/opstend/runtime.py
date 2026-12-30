@@ -1643,7 +1643,7 @@ class Runtime:
         return result
 
     async def issue_join_token(
-        self, external: bool = False, trust: str = "", ttl_minutes: int = 30
+        self, external: bool = False, trust: str = "", ttl_minutes: int = 30, job: str = ""
     ) -> str:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
@@ -1662,6 +1662,8 @@ class Runtime:
                     # Whoever uses this code joins as a node at another site.
                     "external": external,
                     "trust": trust,
+                    # Made for a machine this job makes: it ends with the job (#1240).
+                    **({"job": job} if job else {}),
                 },
             }
         )
@@ -1857,12 +1859,13 @@ class Runtime:
 
     # -- adding hosts, integrations and the site VPN -----------------------
 
-    async def join_token(self, external: bool = False, trust: str = "") -> str:
-        """A one-time join token; only the founding node can sign, so ask it if needed."""
+    async def join_token(self, external: bool = False, trust: str = "", *, job: str = "") -> str:
+        """A one-time join token; only the founding node can sign, so ask it if needed.
+        With `job` it counts only while that job is under way."""
         if self.demo:
             return "opstend1.demo.demo"
         if self.identity is not None and self.identity.ca() is not None:
-            return await self.issue_join_token(external, trust)
+            return await self.issue_join_token(external, trust, job=job)
         peers = json.loads(self.store.meta("peers") or "{}")
         if self.identity is None:
             raise RuntimeError("this node has no cluster identity")
@@ -1874,7 +1877,8 @@ class Runtime:
                     verify=self.identity.client_context(node_id), timeout=10
                 ) as c:
                     resp = await c.post(
-                        f"{url}/cluster/join-token", json={"external": external, "trust": trust}
+                        f"{url}/cluster/join-token",
+                        json={"external": external, "trust": trust, "job": job},
                     )
                 if resp.status_code == 200:
                     return str(resp.json()["token"])

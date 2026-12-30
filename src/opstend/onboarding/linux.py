@@ -49,6 +49,7 @@ class LinuxRequest:
     name: str = ""
     # What the new node says about itself beyond the defaults ("voter=no", "role=…").
     labels: tuple[str, ...] = ()
+    job: str = ""  # its connection code counts only while this job is under way
 
 
 def external_labels(trust: str) -> list[str]:
@@ -73,7 +74,9 @@ class HostFacts:
 class Cluster(Protocol):
     """What onboarding needs from the running node."""
 
-    async def join_token(self, external: bool = False, trust: str = "") -> str: ...
+    async def join_token(
+        self, external: bool = False, trust: str = "", *, job: str = ""
+    ) -> str: ...
     def node_names(self) -> set[str]: ...
     def node_by_name(self, name: str) -> dict[str, Any] | None: ...
     def vpn(self) -> manager.SiteVpn: ...
@@ -310,7 +313,7 @@ async def add_linux_host(
                 return wheel
 
             async def do_install() -> None:
-                token = await cluster.join_token()
+                token = await cluster.join_token(job=req.job)
                 labels = [part for label in req.labels for part in ("--label", label)]
                 await _install(
                     session,

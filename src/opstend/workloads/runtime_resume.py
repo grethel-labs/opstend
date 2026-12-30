@@ -150,14 +150,8 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
         else:
             await _remove_new(ops, after)
     elif traits_of(after.runtime).own_machine:
-        notes.append(
-            tr(
-                "A virtual machine or system container {name} may have been left half made "
-                "on {host}. Check there and delete it.",
-                name=vm.guest_name(before),
-                host=name_of(ops.store, before.host_id or ""),
-            )
-        )
+        said, record = await _begun(ops, mark, before, after)
+        notes.append(said)
     await _start(ops, before, running=mark.was_running)
     state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
     why = tr(
@@ -186,6 +180,42 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
             record = _relocation(mark, relocate.State.LEFT, left)
     if record is not None:  # the leftover has its "Clean up"
         await _keep(ops, record)
+
+
+async def _begun(
+    ops: Any, mark: comeback.Mark, before: Workload, after: Workload
+) -> tuple[str, relocate.Relocation | None]:
+    """What is said of a machine the change had only begun. Where the server shows the one
+    this job made, it gets the "Clean up" of every other leftover (#1240)."""
+    name, host = vm.guest_name(before), name_of(ops.store, before.host_id or "")
+    guest = None
+    if ops.guests is not None and mark.job:
+        params = {
+            "workload": mark.id, "definition": after.model_dump(mode="json"),
+            "host": before.host_id, "job": mark.job,
+        }  # fmt: skip
+        try:
+            guest = ((await ops.guests("begun", params)) or {}).get("guest")
+        except Exception as exc:  # going back does not wait for this
+            log.info("asking for the begun machine of %s failed: %s", mark.id, exc)
+    if not guest:
+        said = tr(
+            "A virtual machine or system container {name} may have been left half made "
+            "on {host}. Check there and delete it.",
+            name=name,
+            host=host,
+        )
+        return said, None
+    left = tr(
+        "The virtual machine {name} was begun for it on {host} and never used. “Clean up” "
+        "removes it.",
+        name=name,
+        host=host,
+    )
+    there = {**mark.after, "guest": guest, "host_id": guest["host"]}
+    record = _relocation(mark.model_copy(update={"after": there}), relocate.State.LEFT, left)
+    record.never_used = True
+    return left, record
 
 
 async def _remove_new(ops: Any, after: Workload) -> None:

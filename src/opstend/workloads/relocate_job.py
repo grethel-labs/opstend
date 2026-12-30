@@ -799,7 +799,11 @@ class Clean:
             {**record.before, "runtime": record.to_runtime, "host_id": record.to_host}
         )
         if record.guest:
-            await guests.unmake(rt, gone, record.guest, purge=True)
+            guest = dict(record.guest)
+            node = rt.store.get("node", str(guest.get("node") or "")) or {}
+            if record.never_used and (node.get("labels") or {}).get("role") != "guest-vm":
+                guest["node"] = ""  # it never joined; a computer of that name is another one
+            await guests.unmake(rt, gone, guest, purge=True)
         else:
             side, _host = side_of(rt, record.to_host)
             await backends.backend_for(gone).remove(gone, side.runner, purge=True)
@@ -823,7 +827,7 @@ class Clean:
         w = _workload(self.rt.store, params)
         if record.state == relocate.State.LEFT:
             said = tr("Remove what is left of the last move of {name}.", name=w.name)
-            if not volume_owners(w):
+            if not volume_owners(w) or record.never_used:
                 return said
             # After a cut-off change of the runtime this may be data that is nowhere else.
             lost = tr(

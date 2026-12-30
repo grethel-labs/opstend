@@ -92,6 +92,7 @@ class Relocation(Model):
     # The application's definition before the move: the way back restores it.
     before: dict[str, Any] = Field(default_factory=dict)
     guest: dict[str, Any] = Field(default_factory=dict)
+    never_used: bool = False  # `guest` was begun, and nothing of the application got there
     message: str = ""
 
 

@@ -361,6 +361,9 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
         token = rt.store.get("join_token", body.token_hash)
         if token is None or datetime.fromisoformat(token["expires"]) < datetime.now(UTC):
             raise HTTPException(403, tr("The connection code is unknown, already used or expired."))
+        if token.get("job") and not _under_way(rt.store.get("job", str(token["job"]))):
+            # The machine of a job that ended: nobody would look after it here (#1240).
+            raise HTTPException(403, tr("The connection code is unknown, already used or expired."))
         ca.remember_token(body.token_hash, datetime.fromisoformat(token["expires"]))
         try:
             cert = (
@@ -531,6 +534,10 @@ def _update_result(found: Any) -> dict[str, Any] | None:
         # What it no longer keeps after going back (see `workloads.going_back`).
         **({"lost": pairs} if pairs else {}),
     }
+
+
+def _under_way(job: dict[str, Any] | None) -> bool:
+    return job is not None and job.get("state") in ("running", "verifying")
 
 
 def _proof_ok(body: JoinRequest, token: dict[str, Any]) -> bool:
@@ -1028,8 +1035,9 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         """A member asks the founding node for a join token while it adds a host."""
         try:
             token = await rt.issue_join_token(
-                bool(body.get("external")), str(body.get("trust", ""))
-            )
+                bool(body.get("external")), str(body.get("trust", "")),
+                job=str(body.get("job") or ""),
+            )  # fmt: skip
             return {"token": token}
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
