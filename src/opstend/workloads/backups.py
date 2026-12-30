@@ -39,7 +39,9 @@ from opstend import i18n
 from opstend.adapters.runner import Result, Runner
 from opstend.builder import trial
 from opstend.core import inflight
+from opstend.core.jobs import only_node
 from opstend.core.models import Localized, Stored, utcnow
+from opstend.core.store import Store
 from opstend.i18n import tr, trn
 from opstend.memory_guard import throwaway
 from opstend.proxmox import lxc_seal
@@ -918,7 +920,16 @@ def secrets_were_lost(error: str) -> bool:
     return _LOST_SECRET.search(error) is not None
 
 
-def secrets_lost() -> str:
+class SecretsLost(RuntimeError):
+    """A trial copy's secrets are gone and could not be stored again."""
+
+
+def secrets_lost(store: Store) -> str:
+    if only_node(store):
+        return tr(
+            "The trial copy's secrets were gone before it started. "
+            "Nothing was changed; try the whole job again."
+        )
     return tr(
         "The trial copy's secrets were lost when another node took over the job. "
         "Nothing was changed; try the whole job again."
@@ -942,7 +953,7 @@ async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> Non
     try:
         await backend.execute(gone, runner, vault)
     except Exception as exc:
-        raise RuntimeError(secrets_lost()) from exc
+        raise SecretsLost("the trial copy's secrets are gone") from exc
 
 
 async def throwaway_side(
@@ -1052,7 +1063,8 @@ async def try_out(
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            said = secrets_lost() if secrets_were_lost(str(exc)) else i18n.said(exc)
+            lost = isinstance(exc, SecretsLost) or secrets_were_lost(str(exc))
+            said = secrets_lost(vault.store) if lost else i18n.said(exc)
             outcome = await trial.failed(copy, side.runner, hidden, said)
             outcome.interrupted = isinstance(exc, copying.Interrupted)
             if sealed and (stage == "make" or lxc_seal.NOT_SHOWN in str(exc)):

@@ -10,8 +10,20 @@ leader has no secrets left for Podman to read at its start.
 import asyncio
 import re
 
+import pytest
+
 from opstend.adapters.runner import Result
-from opstend.core.jobs import FunctionAction, Job, JobState, Step, StepState
+from opstend.core.audit import AuditLog
+from opstend.core.jobs import (
+    ActionRegistry,
+    Engine,
+    FunctionAction,
+    Job,
+    JobState,
+    Step,
+    StepState,
+)
+from opstend.core.store import Store
 from opstend.workloads import backups
 from test_app_updates import Updating
 from test_rehearsal import allowlisted, updating
@@ -183,3 +195,42 @@ async def test_a_secret_that_goes_while_the_copy_is_made_is_made_again(monkeypat
     )
     assert once and outcome.ok, outcome.error
     assert len([x for x in log if "podman secret create" in x and "-api_key" in x]) == 2
+
+
+@pytest.mark.parametrize(
+    "nodes, said",
+    [
+        ({"a": "ready"}, "OpsTend was restarted during the job"),
+        ({"a": "ready", "b": "left"}, "OpsTend was restarted during the job"),
+        ({"a": "ready", "b": "ready"}, "when another node took over the job"),
+        ({}, "when another node took over the job"),  # not known: nothing is claimed anew
+    ],
+)
+async def test_a_stopped_trial_job_names_another_node_only_where_there_is_one(nodes, said):
+    store = Store()
+    for node, state in nodes.items():
+        store.put("node", node, {"id": node, "state": state})
+    engine = Engine(store, AuditLog(), ActionRegistry())
+    job = Job(
+        title="t",
+        category="upgrade",
+        target="notes",
+        steps=[Step(action="workload.update", state=StepState.RUNNING)],
+        state=JobState.RUNNING,
+    )
+    await engine._save(job)
+    ended = await engine.give_up(job.id)
+    assert ended.state == JobState.FAILED
+    assert said in ended.message and "try the whole job again" in ended.message
+
+
+async def test_on_a_single_server_gone_secrets_are_not_blamed_on_another_node(monkeypatch):
+    _log, _runner, store, ops, w = prepared(monkeypatch, {"lose": True, "refuse": True})
+    store.delete("node", "node-b")  # a server on its own
+    monkeypatch.setattr(backups, "keep_secrets", lambda *a, **k: asyncio.sleep(0))
+    outcome = await ops._try_without_data(
+        ops.workload("notes"), w.model_copy(deep=True), ops.side("linux:a")[0]
+    )
+    assert not outcome.ok
+    assert "secrets were gone before it started" in outcome.error
+    assert "another node" not in outcome.error

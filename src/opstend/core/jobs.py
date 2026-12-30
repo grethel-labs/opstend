@@ -100,6 +100,12 @@ NOTE_STEP = 900  # seconds; the latest end of a command is written in these step
 # these steps are not run again from the middle: a whole new job tries again.
 TRIALS = frozenset({"workload.update", "workload.configure"})
 
+
+def only_node(store: Store) -> bool:
+    """Whether the fleet is known to be one node, so no other node can have done anything."""
+    return len([n for n in store.list("node") if n.get("state") != "left"]) == 1
+
+
 TERMINAL = {
     JobState.SUCCEEDED,
     JobState.FAILED,
@@ -945,8 +951,7 @@ class Engine:
                 self.audit.record("opstend", "job.adopt", job.target, "failed", job_id=job.id)
             return job
 
-    @staticmethod
-    def _stopped(job: Job) -> None:
+    def _stopped(self, job: Job) -> None:
         """The job ended with the node that ran it; nobody knows how far its step came."""
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
         for step in open_steps:
@@ -955,6 +960,11 @@ class Engine:
         job.state = JobState.FAILED
         if job.ended_by:
             job.message = tr("Ended by {name}.", name=job.ended_by)
+        elif any(s.action in TRIALS for s in open_steps) and only_node(self.store):
+            job.message = tr(
+                "OpsTend was restarted during the job, and the trial copy's secrets were lost. "
+                "Check the target, then try the whole job again."
+            )
         elif any(s.action in TRIALS for s in open_steps):
             job.message = tr(
                 "The trial copy's secrets were lost when another node took over the job. "
