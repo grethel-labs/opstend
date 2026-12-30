@@ -1,0 +1,6 @@
+/* "Why?": causes with their evidence. The line about the machine keeps its height, so
+ * nothing below moves when the answer arrives. */
+.diagnosis-status { min-height: 1.5em; }
+.diagnosis-cause + .diagnosis-cause { margin-top: var(--gap, 12px); }
+.diagnosis-cause summary { cursor: pointer; min-height: 32px; }
+[data-testid="diagnosis"] li { overflow-wrap: anywhere; }

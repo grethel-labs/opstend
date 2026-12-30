@@ -1,0 +1,94 @@
+import { useState } from "react";
+import { api } from "../api";
+import { Button, Link, Section, State, Text, type ActionResult } from "../elements";
+import { useCan, useData, useLang, useT, when } from "../lib";
+import "./diagnosis.css";
+
+type Certainty = "sure" | "likely" | "open";
+type Cause = { kind: string; certainty: Certainty; text: string; next_step: string; evidence: string[] };
+type Fact = { id: string; text: string; at?: string; href?: string };
+type Found = {
+  summary: string; causes: Cause[]; facts: Fact[]; not_checked: string[];
+  log_lines?: Record<string, string>; log_lines_note?: string;
+};
+
+/** Why a job failed or what is wrong with an application, as OpsTend finds it without a
+ * language model. `live`: a path that also asks the machine; the stored answer stands
+ * until it has answered. */
+export function Diagnosis({ id, path, live, lines, there }: {
+  id: string; path: string; live?: string; lines?: string;
+  /** Where the next step is taken, when that is another page. */
+  there?: { to: string; name: string };
+}) {
+  const t = useT();
+  const lang = useLang();
+  const isAdmin = useCan("admin");
+  const stored = useData<Found>(path);
+  // Asked once: every event would otherwise ask the machine again.
+  const now = useData<Found>(live ?? null, []);
+  const [read, setRead] = useState<Found | null>(null);
+  const found = read ?? now.data ?? stored.data;
+  if (!found) return null;
+  const facts = new Map(found.facts.map((f) => [f.id, f]));
+  const words: Record<Certainty, { tone: "ok" | "warn" | "plain"; word: string }> = {
+    sure: { tone: "ok", word: t("Certain") },
+    likely: { tone: "warn", word: t("Likely") },
+    open: { tone: "plain", word: t("Not settled") },
+  };
+  const fact = (f: Fact) => (
+    <li key={f.id}>
+      {f.href ? <Link id={`${id}/fact/${f.id}`} name={f.text} to={f.href.replace(/^#/, "")} /> : f.text}
+      {f.at && <span className="muted small"> · {when(f.at, lang)}</span>}
+    </li>
+  );
+  async function showLines(): Promise<ActionResult> {
+    try {
+      setRead(await api.get<Found>(lines as string));
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
+  const used = new Set(found.causes.flatMap((c) => c.evidence));
+  const other = found.facts.filter((f) => !used.has(f.id));
+  return (
+    <Section id={id} name={t("Why?")} data-testid="diagnosis">
+      {live && <div role="status" className="diagnosis-status muted small">{!now.data && !now.error ? t("Asking the machine …") : " "}</div>}
+      {found.causes.length === 0 && <Text id={`${id}/summary`} name={t("Why?")}>{found.summary}</Text>}
+      {found.causes.map((c, i) => (
+        <div key={c.kind} className="diagnosis-cause">
+          <div className="row between wrap">
+            <Text id={`${id}/cause/${c.kind}`} name={t("Cause")}><b>{c.text}</b></Text>
+            <State tone={words[c.certainty].tone}>{words[c.certainty].word}</State>
+          </div>
+          <p className="small">{c.next_step}{there && <> · <Link id={`${id}/there/${c.kind}`} name={there.name} to={there.to} /></>}</p>
+          <details open={i === 0}>
+            <summary className="small">{t("What it rests on")}</summary>
+            <ul className="small">{c.evidence.map((x) => facts.get(x)).filter((x): x is Fact => Boolean(x)).map(fact)}</ul>
+          </details>
+        </div>
+      ))}
+      {other.length > 0 && (
+        <details>
+          <summary className="small">{t("What else was seen")}</summary>
+          <ul className="small">{other.map(fact)}</ul>
+        </details>
+      )}
+      {lines && isAdmin && !found.log_lines && (
+        <div className="row"><Button id={`${id}/lines`} name={t("Show log lines")} small effect="look" onPress={showLines} /></div>
+      )}
+      {found.log_lines_note && <div className="banner warn small">{found.log_lines_note}</div>}
+      {Object.entries(found.log_lines ?? {}).map(([unit, text]) => (
+        <div key={unit}>
+          <div className="small mono">{unit}</div>
+          <pre className="cmdout" aria-label={t("Last log lines")} tabIndex={0}>{text}</pre>
+        </div>
+      ))}
+      {found.not_checked.length > 0 && (
+        <ul className="muted small diagnosis-unseen" aria-label={t("Not looked at")}>
+          {found.not_checked.map((x) => <li key={x}>{x}</li>)}
+        </ul>
+      )}
+    </Section>
+  );
+}

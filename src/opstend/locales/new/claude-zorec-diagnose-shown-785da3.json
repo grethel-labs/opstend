@@ -1,14 +1,80 @@
 {
+ "Asking the machine …": {
+  "de": "Die Maschine wird gefragt …",
+  "es": "Preguntando a la máquina …",
+  "fr": "Interrogation de la machine …",
+  "it": "Sto chiedendo alla macchina …"
+ },
+ "Cause": {
+  "de": "Ursache",
+  "es": "Causa",
+  "fr": "Cause",
+  "it": "Causa"
+ },
+ "Certain": {
+  "de": "Sicher",
+  "es": "Seguro",
+  "fr": "Certain",
+  "it": "Certo"
+ },
+ "Likely": {
+  "de": "Wahrscheinlich",
+  "es": "Probable",
+  "fr": "Probable",
+  "it": "Probabile"
+ },
  "Not every secret of this application could be read, so these lines may still show one.": {
   "de": "Nicht alle Geheimnisse dieser Anwendung ließen sich lesen, deshalb können diese Zeilen noch eines zeigen.",
   "es": "No se pudieron leer todos los secretos de esta aplicación, así que estas líneas aún podrían mostrar alguno.",
   "fr": "Tous les secrets de cette application n'ont pas pu être lus : ces lignes peuvent encore en montrer un.",
   "it": "Non è stato possibile leggere tutti i segreti di questa applicazione, quindi queste righe potrebbero ancora mostrarne uno."
  },
+ "Not looked at": {
+  "de": "Nicht geprüft",
+  "es": "No comprobado",
+  "fr": "Non vérifié",
+  "it": "Non controllato"
+ },
+ "Not settled": {
+  "de": "Offen",
+  "es": "Sin aclarar",
+  "fr": "Non établi",
+  "it": "Non accertato"
+ },
+ "Open the application": {
+  "de": "Zur Anwendung",
+  "es": "Abrir la aplicación",
+  "fr": "Ouvrir l'application",
+  "it": "Apri l'applicazione"
+ },
+ "Show log lines": {
+  "de": "Protokollzeilen ansehen",
+  "es": "Ver líneas del registro",
+  "fr": "Voir les lignes du journal",
+  "it": "Mostra le righe del registro"
+ },
+ "What else was seen": {
+  "de": "Was sonst noch auffiel",
+  "es": "Qué más se vio",
+  "fr": "Ce qui a encore été vu",
+  "it": "Che cos'altro si è visto"
+ },
+ "What it rests on": {
+  "de": "Worauf sich das stützt",
+  "es": "En qué se basa",
+  "fr": "Sur quoi cela repose",
+  "it": "Su cosa si basa"
+ },
  "Whether its containers run right now was not looked at yet.": {
   "de": "Ob seine Container gerade laufen, wurde noch nicht geprüft.",
   "es": "Todavía no se ha comprobado si sus contenedores funcionan ahora.",
   "fr": "On n'a pas encore vérifié si ses conteneurs fonctionnent en ce moment.",
   "it": "Non è ancora stato controllato se i suoi container sono in esecuzione."
+ },
+ "Why?": {
+  "de": "Warum?",
+  "es": "¿Por qué?",
+  "fr": "Pourquoi ?",
+  "it": "Perché?"
  }
 }

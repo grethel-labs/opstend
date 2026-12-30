@@ -1,0 +1,61 @@
+import { expect, test, type Page } from "@playwright/test";
+import { settled, sticksOut } from "./pages";
+
+// "Why?": on the page of a failed job and of a sick application.
+test.use({ serviceWorkers: "block" });
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
+const now = new Date().toISOString();
+const found = (more: Record<string, unknown> = {}) => ({
+  target: {}, summary: "Port 3001 is already taken",
+  causes: [{ kind: "port_in_use", certainty: "sure", text: "Port 3001, which Uptime Kuma needs, is already taken", next_step: "Stop what holds the port", evidence: ["F1"] }],
+  facts: [{ id: "F1", text: "The step failed", at: now, href: "#/jobs/why-1" }, { id: "F2", text: "Open incident: Reboot", href: "#/" }],
+  not_checked: ["Lines of logs are not repeated here."],
+  ...more,
+});
+const job = {
+  id: "why-1", title: "Install App", category: "install", target: "workload/kuma", reason: "", requested_by: "admin",
+  state: "failed", steps: [{ title: "Deploy", effect: "Deploy", action: "workload.deploy", params: {}, state: "failed", error: "port is used" }],
+  fingerprint: "f", approved_by: null, created_at: now, updated_at: now, not_before: null, message: "",
+};
+
+async function sick(page: Page, asked: string[]) {
+  await page.route("**/api/workloads/kuma", async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    await route.fulfill({ response: answer, json: { ...body, workload: { ...body.workload, state: "failed" } } });
+  });
+  await page.route("**/api/diagnose/objects/kuma*", (route) => {
+    const query = new URL(route.request().url()).search;
+    asked.push(query);
+    return route.fulfill({ json: found(query === "?lines=1" ? { log_lines: { "kuma-app": "bind: address already in use" }, log_lines_note: "Not every secret could be read." } : {}) });
+  });
+}
+
+test("a failed job says why, with what it rests on, on a narrow phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/jobs/why-1", (route) => route.fulfill({ json: { job, events: [] } }));
+  await page.route("**/api/diagnose/jobs/why-1", (route) => route.fulfill({ json: found() }));
+  await settled(page, "/jobs/why-1");
+  const why = page.getByTestId("diagnosis");
+  await expect(why.getByRole("heading", { name: "Why?" })).toBeVisible();
+  for (const text of ["Port 3001, which Uptime Kuma needs", "Certain", "Stop what holds the port", "The step failed", "Lines of logs are not repeated here."]) {
+    await expect(why).toContainText(text);
+  }
+  await expect(why.getByRole("button", { name: "Show log lines" })).toHaveCount(0);
+  await expect(why.getByRole("link", { name: "Open the application" })).toHaveAttribute("href", /apps\/kuma$/);
+  expect((await sticksOut(page)).out).toEqual([]);
+});
+
+test("a sick application: the stored answer first, log lines only when asked for", async ({ page }) => {
+  const asked: string[] = [];
+  await sick(page, asked);
+  await settled(page, "/apps/kuma");
+  const why = page.getByTestId("diagnosis");
+  await expect(why).toContainText("Port 3001");
+  expect(asked).toContain("?live=0");
+  expect(asked).not.toContain("?lines=1");
+  await why.getByRole("button", { name: "Show log lines" }).press("Enter");
+  await expect(why.locator("pre")).toHaveText("bind: address already in use");
+  await expect(why).toContainText("Not every secret could be read.");
+});
