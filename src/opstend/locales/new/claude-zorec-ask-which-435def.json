@@ -14,13 +14,13 @@
  "Which one do you mean? Nothing was prepared.": {
   "de": "Welche meinst du? Es wurde nichts vorbereitet.",
   "es": "¿Cuál quieres decir? No se ha preparado nada.",
-  "fr": "Lequel veux-tu dire ? Rien n’a été préparé.",
+  "fr": "Lequel voulez-vous dire ? Rien n’a été préparé.",
   "it": "Quale intendi? Non è stato preparato nulla."
  },
  "You did not name one. Do you mean {name}?": {
   "de": "Du hast keinen Namen genannt. Meinst du {name}?",
   "es": "No has dicho cuál. ¿Te refieres a {name}?",
-  "fr": "Tu n’as pas dit lequel. Veux-tu dire {name} ?",
+  "fr": "Vous n’avez pas dit lequel. Voulez-vous dire {name} ?",
   "it": "Non hai detto quale. Intendi {name}?"
  }
 }
