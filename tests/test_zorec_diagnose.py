@@ -17,7 +17,10 @@ from opstend.i18n import tr
 from opstend.runtime import Runtime
 from opstend.workloads import manager, plan
 from opstend.workloads.backends import podman
+from opstend.zorec import assistant
+from opstend.zorec.providers import ProviderError, Reply
 from test_ai_tools import Mcp, access
+from test_zorec_tools import Model
 
 SENTINEL = "zq-raw-log-line-7731"
 
@@ -708,3 +711,94 @@ def test_an_application_is_found_by_the_name_its_own_service_shares(client):
     )
     found = client.get("/api/diagnose/objects/Uptime Kuma").json()
     assert found["target"]["kind"] == "application"
+
+
+def with_model(client, monkeypatch, *script):
+    assistant._no_tools.clear()
+    model = Model(*script)
+    monkeypatch.setattr(type(client.rt), "provider", property(lambda _self: model))
+    return model
+
+
+def sent(model):
+    return model.chats[0]["messages"][-1]["content"]
+
+
+def running(client, monkeypatch):
+    from opstend.workloads.backends import UnitState
+
+    async def states(self, runner, names, **kw):
+        return {n: UnitState(True, "running", 0) for n in names}
+
+    monkeypatch.setattr(podman.PodmanBackend, "states", states)
+
+
+def test_a_clear_cause_answers_at_once_and_offers_the_model(client, monkeypatch):
+    units_say(client, monkeypatch, f"bind: address already in use {SENTINEL}")
+    model = with_model(client, monkeypatch, Reply("Because of the port.", "m"))
+    said = asked(client, "Why is Uptime Kuma broken?")
+    assert not model.chats and said["source"] == "rules" and said["deeper"] is True
+    assert "Next step:" in said["text"]
+    more = client.post(
+        "/api/zorec", json={"question": "Why is Uptime Kuma broken?", "deeper": True}
+    ).json()
+    assert more["source"] == "model" and more["deeper"] is False
+    assert "<diagnosis>" in sent(model) and "already taken" in sent(model)
+    assert SENTINEL not in sent(model)
+    assert more["used"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Why is Uptime Kuma broken and how do I prevent that?",
+        "Why is Uptime Kuma broken? Is it the same as last week?",
+        "What's wrong with Uptime Kuma compared to yesterday evening?",
+    ],
+)
+def test_more_in_the_question_goes_to_the_model_with_the_diagnosis(client, monkeypatch, question):
+    units_say(client, monkeypatch, "bind: address already in use")
+    model = with_model(client, monkeypatch, Reply("Here is why.", "m"))
+    assert asked(client, question)["source"] == "model"
+    assert "already taken" in sent(model)
+
+
+def test_without_a_cause_the_model_words_it_with_the_diagnosis(client, monkeypatch):
+    running(client, monkeypatch)
+    model = with_model(client, monkeypatch, Reply("Nothing shows.", "m"))
+    said = asked(client, "Why is Uptime Kuma broken?")
+    assert said["source"] == "model" and "<diagnosis>" in sent(model)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Why should I install Uptime Kuma?",
+        "Why is Uptime Kuma better than Plex?",
+        "Warum sollte ich Uptime Kuma installieren?",
+        "Warum ist Uptime Kuma besser als Plex?",
+        "Pourquoi installer Uptime Kuma ?",
+        "Perché dovrei installare Uptime Kuma?",
+        "¿Por qué instalar Uptime Kuma?",
+    ],
+)
+def test_a_why_about_something_else_gets_no_diagnosis(client, monkeypatch, question):
+    units_say(client, monkeypatch, "bind: address already in use")
+    model = with_model(client, monkeypatch, Reply("Because.", "m"))
+    said = asked(client, question)
+    assert said["source"] == "model" and "<diagnosis>" not in sent(model)
+
+
+def test_a_name_two_things_share_is_said(client, monkeypatch):
+    units_say(client, monkeypatch, "bind: address already in use")
+    client.rt.store.put("service", "other", {"id": "other", "name": "Uptime Kuma"})
+    with_model(client, monkeypatch)
+    said = asked(client, "Why is Uptime Kuma broken?")
+    assert "I mean the application Uptime Kuma" in said["text"]
+
+
+def test_a_model_that_does_not_answer_leaves_the_diagnosis(client, monkeypatch):
+    units_say(client, monkeypatch, "bind: address already in use")
+    with_model(client, monkeypatch, ProviderError("gone"))
+    said = asked(client, "Why is Uptime Kuma broken and how do I prevent that?")
+    assert said["source"] == "rules" and "Next step:" in said["text"]

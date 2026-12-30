@@ -34,6 +34,8 @@ type Answer = {
   ui: Ui[];
   commands?: Cmd[];
   state?: "" | "missing-data" | "limit" | "offline";
+  /** A diagnosis answered without the model, which can be asked to look closer. */
+  deeper?: boolean;
 };
 type Cmd = {
   target: string; command: string; why: string; kind: "read_only" | "change" | "blocked"; decision: "run" | "confirm" | "blocked";
@@ -42,6 +44,8 @@ type Cmd = {
 type Msg = {
   id: string; role: "user" | "assistant"; text: string; answer?: Answer; /** What he did in the app; `no`: what he could not or may not do. */ done?: (string | { no: string })[]; jobs?: string[];
   cmds?: Cmd[]; round?: number; note?: boolean; followed?: boolean;
+  /** The question a `deeper` answer was given to; gone once it was asked again. */
+  again?: string;
   /** Online demo: the question nothing was recorded for, and the browser model's answer. */
   offline?: string; model?: ModelAnswer;
 };
@@ -497,7 +501,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
   }
 
   /** `results`: what commands printed. It travels apart from the question, which only heads it. */
-  async function ask(question: string, opts: { note?: boolean; round?: number; results?: string[] } = {}) {
+  async function ask(question: string, opts: { note?: boolean; round?: number; results?: string[]; deeper?: boolean } = {}) {
     const q = question.trim();
     if (!q) return;
     if (!opts.note) setText("");
@@ -510,11 +514,12 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       if (!page.settled()) await page.ready().catch(() => undefined); // then with what is there
       const answer = await api.post<Answer>("/api/zorec", {
         question: q, results: opts.results ?? [], mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
+        deeper: opts.deeper,
       });
       fresh.current.add(id);
       const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));
       setPending(null);
-      setLog((l) => [...l, { id, role: "assistant", text: answer.text, answer, cmds, round: opts.round ?? 0 }]);
+      setLog((l) => [...l, { id, role: "assistant", text: answer.text, answer, cmds, round: opts.round ?? 0, again: answer.deeper ? q : undefined }]);
       await wait(0);
       if (answer.ui?.length) await perform(id, answer.ui);
       setGesture(answer.state || (cmds.some((c) => c.decision === "confirm") ? "awaiting-approval" : "answered"));
@@ -673,12 +678,20 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
               {m.done && m.done.length > 0 && (
                 <ul className="did">{m.done.map((d, j) => <li key={j}><Icon name={typeof d === "string" ? "check" : "info"} size={12} />{typeof d === "string" ? d : d.no}</li>)}</ul>
               )}
-              {m.answer && (m.answer.links.length > 0 || m.answer.actions.length > 0 || m.answer.ui?.some((u) => u.kind === "diagram")) && (
+              {m.answer && (m.answer.links.length > 0 || m.answer.actions.length > 0 || m.again || m.answer.ui?.some((u) => u.kind === "diagram")) && (
                 <div className="chips">
                   {named(m.answer.links, (l) => l.href).map(([as, l]) => <Link key={as} id={`zorec/${m.id}/link/${as}`} name={l.label} to={l.href.replace(/^#/, "")} look="plain" small />)}
                   {named(m.answer.ui?.filter((u) => u.kind === "diagram") ?? [], (u) => u.label ?? "").map(([as, u]) => (
                     <Button key={as} id={`zorec/${m.id}/diagram/${as}`} name={u.label || t("Diagram")} effect="look" small icon="diagram" onPress={() => openSketch(u.label || t("Diagram"), u.value)} />
                   ))}
+                  {m.again && (
+                    <Button id={`zorec/${m.id}/deeper`} name={t("Ask in more detail")} effect="look" small onPress={async () => {
+                      const again = m.again as string;
+                      setLog((l) => l.map((x) => (x.id === m.id ? { ...x, again: undefined } : x)));
+                      await ask(again, { deeper: true });
+                      return done;
+                    }} />
+                  )}
                   {named(m.answer.actions.filter((a) => !a.preview), (a) => a.title).map(([as, a]) => (
                     <Button key={as} id={`zorec/${m.id}/do/${as}`} name={a.title} effect="change" look="primary" small icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
                   ))}
