@@ -1,9 +1,9 @@
 {
- "Data of {name} from before a restore: {size} on {host}, kept until {date}.": {
-  "de": "Daten von {name} von vor einer Wiederherstellung: {size} auf {host}, aufbewahrt bis {date}.",
-  "es": "Datos de {name} de antes de una restauración: {size} en {host}, se conservan hasta el {date}.",
-  "fr": "Données de {name} d'avant une restauration : {size} sur {host}, conservées jusqu'au {date}.",
-  "it": "Dati di {name} di prima di un ripristino: {size} su {host}, conservati fino al {date}."
+ "Copy of “{name}” from before a restore: {size} on {host}, kept until {date}.": {
+  "de": "Kopie von „{name}“ von vor einer Wiederherstellung: {size} auf {host}, aufbewahrt bis {date}.",
+  "es": "Copia de «{name}» de antes de una restauración: {size} en {host}, se conserva hasta el {date}.",
+  "fr": "Copie de « {name} » d'avant une restauration : {size} sur {host}, conservée jusqu'au {date}.",
+  "it": "Copia di «{name}» di prima di un ripristino: {size} su {host}, conservata fino al {date}."
  },
  "Delete now": {
   "de": "Jetzt löschen",

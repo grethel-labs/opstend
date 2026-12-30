@@ -161,7 +161,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
         ))}
         {(data.kept_copies ?? []).map((k) => (
           <div key={k.id} className="stack">
-            <Note id={`${base}/kept/${k.id}`}>{t("Data of {name} from before a restore: {size} on {host}, kept until {date}.", { name: k.name, size: size(k.bytes), host: k.host_name, date: new Date(k.until).toLocaleDateString(lang, { dateStyle: "medium" }) })}</Note>
+            <Note id={`${base}/kept/${k.id}`}>{t("Copy of “{name}” from before a restore: {size} on {host}, kept until {date}.", { name: k.name, size: size(k.bytes), host: k.host_name, date: new Date(k.until).toLocaleDateString(lang, { dateStyle: "medium" }) })}</Note>
             {canAct && (
               <div className="row">
                 <Button id={`${base}/kept/${k.id}/delete`} name={t("Delete now")} small look="quiet" effect="change" onPress={() => onAction("delete_aside", { aside: k.id })} />
