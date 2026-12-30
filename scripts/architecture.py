@@ -99,6 +99,7 @@ LAYERS: dict[str, tuple[str, ...]] = {
         "workloads.forwarding",
         "workloads.isolation",
         "workloads.plan",
+        "workloads.sparse",
         "workloads.transfer",
         "workloads.volume_aside",
         "workloads.volume_owner",
