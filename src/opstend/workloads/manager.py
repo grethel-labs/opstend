@@ -994,8 +994,14 @@ async def _own_volumes(w: Workload, runner: Runner) -> list[str]:
     return found
 
 
-async def remove(w: Workload, runner: Runner, purge: bool) -> None:
+async def remove(
+    w: Workload, runner: Runner, purge: bool, held: frozenset[str] = frozenset()
+) -> None:
+    """`held`: what stays, because the application goes on in another place on this host and
+    it is that place's now (`guest_forward.held_by`)."""
     for cmd in backend_for(w).removal_plan(w, purge):
+        if guest_forward.leaves(cmd, held):
+            continue
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         owner = cmd.own_of
         if owner and await backend_for(w).volume_application(runner, cmd.volume) != owner:
@@ -1003,7 +1009,8 @@ async def remove(w: Workload, runner: Runner, purge: bool) -> None:
         await runner.run(cmd.argv, check=False, input_data=data)
     if not publishes_on_host(w):  # the forwarders on the host that passed its ports on
         for cmd in guest_forward.removal_plan(w):
-            await runner.run(cmd.argv, check=False)
+            if not guest_forward.leaves(cmd, held):
+                await runner.run(cmd.argv, check=False)
 
 
 async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:

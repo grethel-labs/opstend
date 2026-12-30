@@ -281,5 +281,5 @@ async def drop_old(rt: Any, w: Workload) -> None:
         await guests.unmake(rt, before, before.guest, purge=True, leaving=True)
     elif rt.store.get("host", record.from_host) is not None:
         side, _host = guest_reach.side_of(rt, record.from_host)
-        await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
+        await relocate.clean_up_old(before, backends.backend_for(before), side)
     await rt.write({"op": "delete", "kind": relocate.KIND, "id": w.id})
