@@ -1,0 +1,296 @@
+"""`diagnose_job`: the system finds the facts and the likely cause of a failed job, without
+a model, and never quotes a line of a log."""
+
+import json
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from opstend import diagnosis as diagnose
+from opstend.api.app import build_app
+from opstend.config import Config
+from opstend.core.jobs import Job, JobState, Step, StepState
+from opstend.core.models import utcnow
+from opstend.runtime import Runtime
+from test_ai_tools import Mcp, access
+
+SENTINEL = "zq-raw-log-line-7731"
+
+
+def failed_job(error="1 check failed", trial=None, job_id="j1", target="workload/w1", ago=0):
+    at = utcnow() - timedelta(hours=ago)
+    step = Step(
+        action="workload.update",
+        title="Update",
+        state=StepState.FAILED,
+        error=error,
+        output={"trial": trial} if trial else {},
+        started_at=at,
+        finished_at=at,
+    )
+    return Job(
+        id=job_id,
+        title="Update App",
+        category="update",
+        target=target,
+        state=JobState.FAILED,
+        steps=[step],
+        created_at=at,
+        updated_at=at,
+    )
+
+
+def container(service="app", log="", **more):
+    return {
+        "service": service,
+        "status": "exited",
+        "exit": 1,
+        "restarts": 3,
+        "oom": False,
+        "memory_mb": 256,
+        "log": log,
+        **more,
+    }
+
+
+def trial(*containers, cause=None):
+    return {"containers": list(containers), **({"cause": cause} if cause else {})}
+
+
+def run(job, **more):
+    return diagnose.job(job, **more)
+
+
+def top(found):
+    assert found["causes"], found
+    return found["causes"][0]
+
+
+def checked(found):
+    """Every cause rests on facts that exist, and no line of a log is quoted."""
+    ids = {f["id"] for f in found["facts"]}
+    for cause in found["causes"]:
+        assert cause["evidence"] and set(cause["evidence"]) <= ids, cause
+        assert cause["next_step"]
+    assert SENTINEL not in json.dumps(found, default=str)
+    return found
+
+
+def test_out_of_memory_is_sure_and_names_the_limit():
+    found = checked(run(failed_job(trial=trial(container(oom=True, log=SENTINEL)))))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("out_of_memory", "sure")
+    assert "256" in cause["text"]
+
+
+@pytest.mark.parametrize(
+    "line, kind, certainty",
+    [
+        ("write failed: no space left on device", "disk_full", "likely"),
+        ("listen tcp 0.0.0.0:8080: bind: address already in use", "port_in_use", "likely"),
+        ("Temporary failure in name resolution", "name_resolution", "likely"),
+        ("connect: no route to host", "unreachable", "likely"),
+        ("x509: certificate has expired or is not yet valid", "certificate", "likely"),
+        ("Error making API request: Vault is sealed", "secrets_sealed", "likely"),
+        ('Traceback (most recent call last):\n  File "x"\nKeyError: port', "crash", "likely"),
+    ],
+)
+def test_a_line_of_a_log_names_the_cause_without_being_quoted(line, kind, certainty):
+    seen = trial(container(log=f"{line} {SENTINEL}"))
+    found = checked(run(failed_job(trial=seen)))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == (kind, certainty)
+
+
+def machine_with_disk(used):
+    return {
+        "id": "linux:a",
+        "shown_name": "a",
+        "health": "ok",
+        "capacity": {"disk_gb": 100},
+        "usage": {"disk_gb": used},
+    }
+
+
+def no_space(line="write failed: no space left on device", **more):
+    return checked(run(failed_job(trial=trial(container(log=f"{line} {SENTINEL}"))), **more))
+
+
+def test_a_full_disk_is_sure_only_when_the_machine_shows_it_too():
+    found = no_space(host=machine_with_disk(97))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "sure")
+    (disk,) = [f for f in found["facts"] if "97" in f["text"]]
+    assert disk["id"] in cause["evidence"]
+
+
+def test_no_space_on_a_machine_with_room_points_at_a_smaller_store():
+    cause = top(no_space(host=machine_with_disk(30)))
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "likely")
+    assert "smaller store" in cause["text"] and "disk is full" not in cause["text"].lower()
+    assert "/tmp" in cause["next_step"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Error: ENOSPC: System limit for number of file watchers reached, watch '/app'",
+        "inotify_add_watch(3, /data) failed: No space left on device",
+    ],
+)
+def test_the_limit_of_watched_files_is_not_a_full_disk(line):
+    cause = top(no_space(line, host=machine_with_disk(97)))
+    assert (cause["kind"], cause["certainty"]) == ("file_watchers", "likely")
+    assert "max_user_watches" in cause["next_step"]
+
+
+def test_a_host_the_way_out_refused_is_named():
+    egress = container(
+        "egress", status="running", log=f"TCP_DENIED/403 CONNECT bad.example:443\n{SENTINEL}"
+    )
+    kept = {"kind": "host_refused", "service": "app", "hosts": ["bad.example"]}
+    found = checked(run(failed_job(trial=trial(egress, cause=kept))))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("host_refused", "sure")
+    assert "bad.example" in cause["text"]
+    assert cause["tool"] == "prepare_application_egress"
+
+
+def test_a_check_that_never_passes_is_open():
+    found = checked(run(failed_job(trial=trial(), error="1 check failed")))
+    assert (top(found)["kind"], top(found)["certainty"]) == ("check_failed", "open")
+
+
+def test_an_error_of_a_step_is_recognised():
+    found = checked(run(failed_job(error="x509: certificate has expired or is not yet valid")))
+    assert (top(found)["kind"], top(found)["certainty"]) == ("certificate", "likely")
+
+
+def test_what_nothing_explains_stays_without_a_cause():
+    found = checked(run(failed_job(error="The thing did not do the thing")))
+    assert found["causes"] == []
+    assert any("The thing did not do the thing" in f["text"] for f in found["facts"])
+    assert "no cause" in found["summary"].lower()
+
+
+def test_a_job_that_did_not_fail_has_no_cause():
+    job = failed_job()
+    job.state = JobState.SUCCEEDED
+    found = run(job)
+    assert found["causes"] == []
+
+
+def test_secrets_and_long_errors_do_not_leave():
+    error = "password=hunter2hunter2 " + "y" * 2000
+    text = json.dumps(run(failed_job(error=error)))
+    assert "hunter2hunter2" not in text
+    assert "y" * 400 not in text
+
+
+def test_earlier_failures_and_earlier_changes_are_facts():
+    job = failed_job(job_id="now")
+    earlier = failed_job(job_id="old", ago=30)
+    changed = failed_job(job_id="changed", ago=5)
+    changed.state = JobState.SUCCEEDED
+    changed.title = "Change the settings of App"
+    elsewhere = failed_job(job_id="other", target="workload/w2", ago=5)
+    found = run(job, others=[job, earlier, changed, elsewhere])
+    texts = " | ".join(f["text"] for f in found["facts"])
+    assert "Change the settings of App" in texts
+    assert "1 time" in texts
+    assert any(f.get("href") == "#/jobs/old" for f in found["facts"])
+    assert not any(f.get("href") == "#/jobs/other" for f in found["facts"])
+
+
+def test_the_host_of_the_application_today_is_said_as_today():
+    host = {
+        "id": "linux:a",
+        "shown_name": "a",
+        "health": "ok",
+        "capacity": {"disk_gb": 100, "memory_mb": 8000},
+        "usage": {"disk_gb": 97, "memory_mb": 1000},
+    }
+    found = run(failed_job(), host=host)
+    (disk,) = [f for f in found["facts"] if "97" in f["text"]]
+    assert disk["current"] is True
+
+
+def test_memory_the_host_ended_around_the_job_is_a_fact():
+    job = failed_job()
+    at = int(job.steps[0].finished_at.timestamp())
+    events = [{"at": at - 30, "name": "app-db"}, {"at": at - 90_000, "name": "long-ago"}]
+    texts = " ".join(f["text"] for f in run(job, memory=events)["facts"])
+    assert "app-db" in texts and "long-ago" not in texts
+
+
+@pytest.fixture
+def client():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as c:
+        s = c.get("/api/session", headers={"accept-language": "en"}).json()
+        c.headers["x-csrf-token"] = s["csrf"]
+        c.rt = rt  # type: ignore[attr-defined]
+        yield c
+
+
+def stored(client, job):
+    client.rt.store.put("job", job.id, job.model_dump(mode="json"))
+    return job.id
+
+
+def with_trial_log(client):
+    seen = trial(container(log=f"no space left on device {SENTINEL}"))
+    return stored(client, failed_job(job_id="diag1", trial=seen))
+
+
+def test_the_route_answers_and_keeps_the_log_to_itself(client):
+    job_id = with_trial_log(client)
+    for role in ("admin", "operator", "viewer"):
+        token = access(client, f"t-{role}", role=role, kind="api")
+        answer = client.get(
+            f"/api/diagnose/jobs/{job_id}", headers={"authorization": f"Bearer {token}"}
+        )
+        assert answer.status_code == 200, answer.text
+        assert answer.json()["causes"][0]["kind"] == "disk_full"
+        assert SENTINEL not in answer.text
+    assert client.get("/api/diagnose/jobs/nope").status_code == 404
+
+
+def test_an_ai_program_gets_the_cause_and_no_line(client):
+    job_id = with_trial_log(client)
+    mcp = Mcp(client, access(client))
+    assert "diagnose_job" in mcp.tools()
+    failed, text, _ = mcp.call("diagnose_job", id=job_id)
+    assert not failed and "disk_full" in text and SENTINEL not in text
+
+
+def test_it_reads_in_the_persons_language(client):
+    job_id = with_trial_log(client)
+    token = access(client, "de", role="viewer", kind="api")
+    client.cookies.clear()
+    answer = client.get(
+        f"/api/diagnose/jobs/{job_id}",
+        headers={"authorization": f"Bearer {token}", "accept-language": "de"},
+    )
+    assert "Platte" in answer.json()["causes"][0]["text"]
+
+
+def test_a_long_step_title_does_not_become_the_sentence():
+    """Live: a step's title is its whole preview text, hundreds of characters."""
+    job = failed_job(error="OpenBao is sealed")
+    job.steps[0].title = "Install the service as a system service, " + "and so on, " * 30
+    found = run(job)
+    assert (
+        top(found)["text"] == "The secret store is sealed, so Update App could not read its secrets"
+    )
+    assert all(len(f["text"]) < 300 for f in found["facts"])
+
+
+@pytest.mark.parametrize("target", ["system/vulnerability-data", "workload/gone"])
+def test_the_machine_of_a_job_comes_from_its_steps_when_its_target_has_none(client, target):
+    job = failed_job(job_id="diag2", target=target)
+    job.steps[0].params = {"host": "linux:nuc-c"}
+    stored(client, job)
+    answer = client.get("/api/diagnose/jobs/diag2").json()
+    assert not any("No machine" in said for said in answer["not_checked"])

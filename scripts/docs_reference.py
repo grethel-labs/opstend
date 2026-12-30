@@ -206,7 +206,7 @@ GROUPS = [
     ("Jobs, updates and policy", ("/api/jobs", "/api/rollouts", "/api/updates", "/api/policy")),
     ("Notifications", ("/api/notifications", "/api/push", "/api/approval-links")),
     ("Security", ("/api/security",)),
-    ("Zorec and consoles", ("/api/zorec", "/api/console", "/api/screen")),
+    ("Zorec and consoles", ("/api/zorec", "/api/diagnose", "/api/console", "/api/screen")),
 ]
 
 API_INTRO = """Everything the web app does goes through this API. The machine-readable

@@ -263,6 +263,12 @@
    "required": [],
    "body": []
   },
+  "GET /api/diagnose/jobs/{job_id}": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "GET /api/directory": {
    "required": [],
    "body": []
@@ -818,6 +824,14 @@
   "MCP cluster_status": {
    "required": [],
    "body": []
+  },
+  "MCP diagnose_job": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
   },
   "MCP directory_overview": {
    "required": [],
