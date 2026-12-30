@@ -7,6 +7,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+from opstend.workloads.backends import crashed as rules
 from opstend.workloads.backends import podman_restart
 
 ID = "a" * 64
@@ -21,8 +22,13 @@ class Podman:
         self.starts: list[list[str]] = []
         self.fails = 0
         self.gate: asyncio.Event | None = None
+        self.apps: str | None = ID + "\n"  # None: Podman is not there
 
     async def run(self, argv: list[str]) -> SimpleNamespace:
+        if argv[:2] == ["podman", "ps"]:
+            if self.apps is None:
+                raise FileNotFoundError("podman")
+            return SimpleNamespace(code=0, stdout=self.apps, stderr="")
         if argv[:2] == ["podman", "inspect"]:
             if argv[-1] != self.id:
                 return SimpleNamespace(code=125, stdout="", stderr="no such container")
@@ -163,7 +169,7 @@ async def test_a_crash_loop_waits_longer_each_time_and_begins_anew_once_stable()
     for _ in range(9):
         await crash(restarts, podman)
     assert clock.slept == [1, 2, 4, 8, 16, 32, 60, 60, 60]
-    clock.now += podman_restart.STABLE
+    clock.now += rules.STABLE
     await crash(restarts, podman)
     assert clock.slept[-1] == 1
 
@@ -172,7 +178,7 @@ async def test_a_start_that_fails_is_tried_again_but_not_for_ever():
     podman, clock = Podman(), Clock()
     podman.fails = 100
     await crash(make(podman, clock), podman)
-    assert len(podman.starts) == podman_restart.TRIES
+    assert len(podman.starts) == rules.TRIES
 
 
 STATES = ["podman", "inspect", "--format", "{{.Name}}\t" + podman_restart.COLUMN, NAME]
@@ -189,7 +195,7 @@ async def test_the_state_query_says_what_was_started_again():
     await crash(restarts, podman)
     second = restarts.answer(STATES, asked).splitlines()[0].split("\t")[1].split(",")
     assert second[0] == "2" and second[3] == "1"  # it keeps crashing
-    clock.now += podman_restart.STABLE
+    clock.now += rules.STABLE
     third = restarts.answer(STATES, asked).splitlines()[0].split("\t")[1].split(",")
     assert third[0] == "2" and third[3] == "0"
 
@@ -224,3 +230,33 @@ async def test_a_start_seen_after_the_stop_releases():
     restarts.happened(json.dumps(later))
     await crash(restarts, podman)
     assert len(podman.starts) == 1
+
+
+async def test_podmans_events_are_followed_only_once_there_are_applications():
+    """A process that waits costs memory, and most computers have no container."""
+    for nothing in (None, ""):
+        podman, clock = Podman(), Clock()
+        podman.apps = nothing
+        restarts = make(podman, clock)
+        waiting = asyncio.create_task(restarts.applications())
+        await settle()
+        restarts.answer(["podman", "ps", "-a"], "")  # a look makes no container
+        await settle()
+        assert not waiting.done()
+        podman.apps = ID + "\n"
+        restarts.answer(["podman", "create", "--name", NAME, "image"], ID)
+        await settle()
+        assert waiting.done()
+
+
+async def test_the_events_are_left_once_the_last_container_is_gone():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    waiting = asyncio.create_task(restarts.none_left())
+    restarts.answer(["podman", "rm", "-f", "other"], "")  # one is still there
+    await settle()
+    assert not waiting.done()
+    podman.apps = ""
+    restarts.answer(["podman", "rm", "-f", NAME], "")
+    await settle()
+    assert waiting.done()
