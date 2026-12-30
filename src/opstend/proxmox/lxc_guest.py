@@ -98,6 +98,9 @@ SCRATCH = "tmp"  # the writable scratch place of a guest with a read-only root
 SCRATCH_OPTIONS = "rw,nosuid,nodev,size=64m"
 SCRATCH_FOLDERS = 16  # folders an image brings in /run that are made there again
 STARTER_TARGET = "/.opstend/starter"
+JOURNAL_WAIT = 5  # seconds one question for the state may spend on the journal, for all guests
+JOURNAL_SOON = 60  # as long the journal may be about to say how a run ended
+JOURNAL_AGAIN = 3600  # when to ask again where it does not say it, or takes too long
 ENV_TARGET = "/.opstend/env"
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -2377,28 +2380,83 @@ def status_of(ctx: Ctx, vmid: int) -> str:
     return found.out.split(":", 1)[-1].strip() if found.code == 0 else "unknown"
 
 
-def _said_at(ctx: Ctx, *asked: str) -> float | None:
-    """When the journal last said this; None where it does not, or does not reach so far."""
+def _said_at(ctx: Ctx, until: float, *asked: str) -> float | None:
+    """When the journal last said this; None where it does not, or does not reach so far.
+    `subprocess.TimeoutExpired` when there is no answer before `until`."""
     argv = ["journalctl", "-q", "--no-pager", "-o", "short-unix", "-n", "1", *asked]
-    found = ctx.run(argv, check=False, timeout=20)
+    if (left := until - ctx.now()) <= 0:
+        raise subprocess.TimeoutExpired(argv, 0)
+    found = ctx.run(argv, check=False, timeout=left)
     try:
         return float(found.out.split()[0]) if found.code == 0 else None
     except (IndexError, ValueError):
         return None
 
 
-def out_of_memory(ctx: Ctx, vmid: int) -> bool | None:
-    """Whether a stopped guest reached its memory limit in its last run, so that the kernel
-    ended a program of it: what Podman says of a container too. None: the journal no longer
-    says when the guest ran. LXC keeps no exit code of a guest (`lxc-start` ends with 0)."""
+def _last_run(ctx: Ctx, vmid: int, until: float) -> tuple[float | None, bool | None]:
+    """When the last run of a guest began, and whether the kernel ended a program of it at
+    the guest's memory limit."""
     # The unit OpsTend starts a guest in (`pct start --debug`), and Proxmox's own at boot.
     units = [f"UNIT=pve-container{kind}@{vmid}.service" for kind in ("", "-debug")]
-    started = _said_at(ctx, *units, "-g", "^Started ")
-    ended = _said_at(ctx, *units, "-g", "Deactivated|Failed with")
-    if started is None or ended is None or ended < started:
-        return None
-    killed = _said_at(ctx, "_TRANSPORT=kernel", "-g", f"^oom-kill:.*,oom_memcg=/lxc/{vmid}[,/]")
-    return killed is not None and started <= killed <= ended
+    started = _said_at(ctx, until, *units, "-g", "^Started ")
+    if started is None:
+        return None, None
+    ended = _said_at(ctx, until, *units, "-g", "Deactivated|Failed with")
+    if ended is None or ended < started:
+        return started, None
+    # Only that run: without its limits a search that finds nothing reads every message the
+    # kernel ever left in the journal.
+    killed = _said_at(
+        ctx, until, f"--since=@{started:.6f}", f"--until=@{ended:.6f}",
+        "_TRANSPORT=kernel", "-g", f"^oom-kill:.*,oom_memcg=/lxc/{vmid}[,/]",
+    )  # fmt: skip
+    return started, killed is not None
+
+
+def ended_path(ctx: Ctx, vmid: int) -> Path:
+    return ctx.state / "ended" / f"{vmid}.json"
+
+
+def out_of_memory(ctx: Ctx, vmid: int, until: float) -> bool | None:
+    """Whether a stopped guest reached its memory limit in its last run, so that the kernel
+    ended a program of it: what Podman says of a container too. None: the journal does not
+    say, or not before `until`. LXC keeps no exit code of a guest (`lxc-start` ends with 0).
+
+    The answer is noted: the state is asked for all the time, and a guest may be off for
+    months. Proxmox writes the guest's LXC configuration at every start, so a note is worth
+    nothing once that file is another one."""
+    try:
+        written = (ctx.lxc_dir / str(vmid) / "config").stat().st_mtime_ns
+    except OSError:
+        return None  # it never ran on this server
+    path, now = ended_path(ctx, vmid), ctx.now()
+    first = now  # when it was first asked how this run ended
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        note = json.loads(path.read_text())
+        if note["config"] == written:
+            if note["said"] is not None:
+                return bool(note["said"])
+            if now < note["again"]:
+                return None
+            first = float(note["first"])
+    if now >= until:
+        return None  # others took the time; it has its turn the next time
+    try:
+        started, said = _last_run(ctx, vmid, until)
+    except subprocess.TimeoutExpired:
+        said, again = None, now + JOURNAL_AGAIN
+    else:
+        # A run without an end: the journal says it in a moment, or the server went down.
+        soon = started is not None and now - first < JOURNAL_SOON
+        again = now if soon else now + JOURNAL_AGAIN
+        # Not while a start may be under way: the journal still tells of the run before.
+        began = started is not None and started >= written / 1e9
+        if not began and now - written / 1e9 < JOURNAL_SOON:
+            return said
+    note = {"config": written, "said": said, "first": first, "again": again}
+    with contextlib.suppress(OSError):  # the state is told without the note, too
+        _write(path, json.dumps(note))
+    return said
 
 
 def stop_guest(ctx: Ctx, vmid: int, grace: int = 30) -> None:
@@ -2432,6 +2490,7 @@ def destroy_guest(ctx: Ctx, vmid: int, purge: bool) -> None:
             with contextlib.suppress(OSError):  # the application's folder, once it is empty
                 (ctx.secrets_dir / str(meta["workload"])).rmdir()
     meta_path(ctx, vmid).unlink(missing_ok=True)
+    ended_path(ctx, vmid).unlink(missing_ok=True)
     ctx.log(vmid).unlink(missing_ok=True)
     lxc_seal.include_path(seal_folder(ctx), vmid).unlink(missing_ok=True)
     lxc_seal.hook_path(seal_folder(ctx), vmid).unlink(missing_ok=True)
@@ -2990,6 +3049,7 @@ def network(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 def state(ctx: Ctx, req: Request) -> dict[str, Any]:
     members = pool_members(ctx)
+    until = ctx.now() + JOURNAL_WAIT
     out = []
     for m in all_meta(ctx):
         if int(m["vmid"]) not in members or (m.get("replaced") and not req.kept):
@@ -3005,7 +3065,7 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
             continue
         status = status_of(ctx, int(m["vmid"]))
         out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status,
-                    "out_of_memory": out_of_memory(ctx, int(m["vmid"])) if status == "stopped" else None,
+                    "out_of_memory": out_of_memory(ctx, int(m["vmid"]), until) if status == "stopped" else None,
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
                     "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),

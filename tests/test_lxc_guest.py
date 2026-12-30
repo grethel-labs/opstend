@@ -2303,21 +2303,138 @@ def test_a_guest_that_ran_out_of_memory_says_so(
     host: Host, ended: str, killed: str, said: bool | None
 ) -> None:
     deploy(host, unit())
+    asked = _journal(host, "900.0", ended, killed)
+    assert _memory(host) is None  # it runs
+    assert not asked
+    host.running.clear()
+    assert _memory(host) is said
+
+
+def _journal(host: Host, started: str, ended: str, killed: str) -> list[list[str]]:
+    """A journal that says this of guest 9700, which began its last run at 900; the
+    questions it got."""
     run = host.run
+    asked: list[list[str]] = []
+    _starts(host, 899)
 
     def journal(argv: list[str], **kw: Any) -> g.Out:
         if argv[0] != "journalctl":
             return run(argv, **kw)
+        asked.append(argv)
         if "UNIT=pve-container@9700.service" in argv:
             assert "UNIT=pve-container-debug@9700.service" in argv
-            found = "900.0" if "Started" in argv[-1] else ended
+            found = started if "Started" in argv[-1] else ended
         else:
             assert "/lxc/9700[,/]" in argv[-1]
-            found = killed
+            since, till = (
+                next(float(a.split("@")[1]) for a in argv if a.startswith(f"--{word}=@"))
+                for word in ("since", "until")
+            )
+            found = killed if killed and since <= float(killed) <= till else ""
         return g.Out(0, f"{found} host kernel: x\n") if found else g.Out(1)
 
     host.ctx.run = journal
-    asked = g.Request(action="state", names=["app-server"])
-    assert g.handle(asked, host.ctx)["units"][0]["out_of_memory"] is None  # it runs
+    return asked
+
+
+def _starts(host: Host, at: float) -> None:
+    """Proxmox writes the guest's LXC configuration when it starts it."""
+    config = host.ctx.lxc_dir / "9700" / "config"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("")
+    os.utime(config, (at, at))
+
+
+def _memory(host: Host) -> Any:
+    request = g.Request(action="state", names=["app-server"])
+    return g.handle(request, host.ctx)["units"][0]["out_of_memory"]
+
+
+@pytest.mark.parametrize("killed, said", [("1000.1", True), ("", False)])
+def test_the_journal_is_asked_once_for_each_run_of_a_guest(
+    host: Host, killed: str, said: bool
+) -> None:
+    deploy(host, unit())
+    asked = _journal(host, "900.0", "1000.9", killed)
     host.running.clear()
-    assert g.handle(asked, host.ctx)["units"][0]["out_of_memory"] is said
+    assert [_memory(host) for _ in range(3)] == [said] * 3
+    assert len(asked) == 3
+    # It ran again: another run, another answer.
+    asked = _journal(host, "2000.0", "2100.0", "")
+    _starts(host, 1999)
+    assert [_memory(host), _memory(host)] == [False, False]
+    assert len(asked) == 3
+
+
+def test_an_end_the_journal_says_a_moment_later_is_known_then(host: Host) -> None:
+    deploy(host, unit())
+    host.running.clear()
+    _journal(host, "900.0", "800.0", "")  # stopped just now: no end of this run yet
+    assert _memory(host) is None
+    _journal(host, "900.0", "1000.9", "1000.1")
+    assert _memory(host) is True
+
+
+def test_a_run_whose_end_the_journal_never_says_is_seldom_asked_for(host: Host) -> None:
+    deploy(host, unit())
+    host.running.clear()
+    clock = [host.ctx.now()]
+    host.ctx.now = lambda: clock[0]
+    asked = _journal(host, "900.0", "", "")  # the server went down with it
+    for passed in (0, 1, g.JOURNAL_SOON, 1, 1):
+        clock[0] += passed
+        assert _memory(host) is None
+    assert len(asked) == 3 * 2  # what began it, and what ended it
+    clock[0] += g.JOURNAL_AGAIN
+    assert _memory(host) is None and len(asked) == 4 * 2
+
+
+def test_an_answer_about_the_run_before_is_not_kept_while_a_guest_starts(host: Host) -> None:
+    deploy(host, unit())
+    host.running.clear()
+    asked = _journal(host, "900.0", "1000.9", "1000.1")
+    _starts(host, host.ctx.now() - 1)
+    assert [_memory(host), _memory(host)] == [True, True]
+    assert len(asked) == 6
+    assert not g.ended_path(host.ctx, 9700).exists()
+
+
+def test_a_slow_journal_does_not_hold_up_the_state(host: Host) -> None:
+    deploy(host, unit(), unit(name="app-db", service="db"))
+    host.running.clear()
+    for vmid in ("9700", "9701"):
+        (host.ctx.lxc_dir / vmid).mkdir(parents=True, exist_ok=True)
+        (host.ctx.lxc_dir / vmid / "config").write_text("")
+        os.utime(host.ctx.lxc_dir / vmid / "config", (899, 899))
+    run, clock, waits = host.run, [host.ctx.now()], []
+
+    def slow(argv: list[str], **kw: Any) -> g.Out:
+        if argv[0] != "journalctl":
+            return run(argv, **kw)
+        waits.append(kw["timeout"])
+        clock[0] += kw["timeout"]
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+
+    host.ctx.run, host.ctx.now = slow, lambda: clock[0]
+    request = g.Request(action="state")
+
+    def units() -> list[tuple[str, Any]]:
+        return [(u["status"], u["out_of_memory"]) for u in g.handle(request, host.ctx)["units"]]
+
+    not_known = [("stopped", None)] * 2
+    assert units() == not_known
+    assert waits == [g.JOURNAL_WAIT]  # for all guests together
+    assert units() == not_known
+    assert len(waits) == 2  # the other one had its turn
+    assert units() == not_known
+    assert len(waits) == 2  # and neither is asked again for a while
+
+
+def test_the_note_of_how_a_guest_ended_goes_with_it(host: Host) -> None:
+    deploy(host, unit())
+    _journal(host, "900.0", "1000.9", "1000.1")
+    host.running.clear()
+    assert _memory(host) is True
+    assert g.ended_path(host.ctx, 9700).stat().st_mode & 0o777 == 0o600
+    g.destroy_guest(host.ctx, 9700, purge=True)
+    assert not g.ended_path(host.ctx, 9700).exists()

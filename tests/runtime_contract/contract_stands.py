@@ -130,6 +130,9 @@ class ContractLxcHost(LxcHost):
         out = super()._pct(a)
         if starting:
             self.starts[self.disk(vmid)] = self.starts.get(self.disk(vmid), 0) + 1
+            config = self.ctx.lxc_dir / str(vmid) / "config"  # Proxmox writes it at every start
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text("")
             with self.ctx.log(vmid).open("a") as log:
                 line = next(x for x in self.conf(vmid).splitlines() if x.startswith("entrypoint: "))
                 words = lxc_words(line.partition(": ")[2])
