@@ -2065,6 +2065,19 @@ class BackupOps:
             )
         except _Damaged as exc:
             raise RuntimeError(self._damaged_copy(workload_id, loc)) from exc
+        except outside.Refused as exc:
+            place = locations.shown_name(self.store, loc)
+            if exc.kind == "incomplete":
+                said = tr(
+                    "This copy in {place} is incomplete and is not brought back. Choose "
+                    "another copy.",
+                    place=place,
+                )
+            elif exc.kind == "gone":
+                said = tr("There is no such copy in {place}.", place=place)
+            else:
+                raise
+            raise RuntimeError(said) from exc
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
         original = str(found.get("backup"))

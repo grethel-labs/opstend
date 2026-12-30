@@ -926,6 +926,8 @@ def _chosen(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             if s["workload"] == expect["workload"] and s["backup"] == expect["backup"]
         ]
     if len(found) != 1:
+        if not found and snapshot in _incomplete(_with_notes(restic)):
+            raise OffsiteError("this copy is incomplete", kind="incomplete")
         raise OffsiteError("there is no such copy", kind="gone")
     item = found[0]
     for field in ("workload", "backup"):

@@ -70,7 +70,7 @@ def test_where_nothing_can_be_removed_the_location_itself_says_which_one_is_inco
             repo,
             {"snapshot": stayed[0]["id"], "expect": {"workload": "notes", "backup": BACKUP}},
         )
-    assert refused.value.kind == "gone"
+    assert refused.value.kind == "incomplete"
 
 
 def test_the_complete_copy_made_later_is_the_only_one(repo):  # noqa: F811
