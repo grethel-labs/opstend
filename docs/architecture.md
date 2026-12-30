@@ -92,6 +92,12 @@ Podman (`backends/podman.py`) is the default. It owns every Podman argument list
 applications, and `plan.py` builds its create and remove plans. A test
 (`tests/test_backend_boundary.py`) keeps new Podman argument lists out of the other modules.
 
+With Podman, the agent also looks at the bridge of each application network in its round
+(`workloads/forwarding.py`): a network that leads outside has to forward, an internal one
+must not. Where the kernel says otherwise, the agent logs what it found and sets the value
+right, at most three times an hour per network. Where it is not clear what would be right,
+or this computer forwards nothing at all, it only logs it.
+
 `proxmox_lxc` runs each service of an application as a Proxmox container made from its OCI
 image. The controller sends the plan to the root command `opstend lxc-guest` on the server
 (`proxmox/lxc_guest.py`), and the firewall rules of the containers are set through the

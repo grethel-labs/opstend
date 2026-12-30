@@ -733,8 +733,9 @@ class Agent:
         So the first round always rebuilds it from what is there now, and tries again
         every round until that worked once.
         """
-        from opstend.workloads import isolation
+        from opstend.workloads import forwarding, isolation
 
+        bridges = forwarding.Forwarding()
         rebuilt = False
         while True:
             try:
@@ -746,6 +747,10 @@ class Agent:
                     log.warning("the workload firewall was missing and is restored")
             except Exception:
                 log.exception("could not check the workload firewall")
+            try:
+                await asyncio.to_thread(bridges.check)
+            except Exception:
+                log.exception("could not check the bridges of the application networks")
             await asyncio.sleep(every)
 
     async def _forwarder_health(self) -> None:

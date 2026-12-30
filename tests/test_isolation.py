@@ -156,6 +156,7 @@ async def test_the_agent_rebuilds_the_firewall_when_it_starts_even_if_one_is_the
     import asyncio
 
     from opstend.agent import Agent
+    from opstend.workloads import forwarding
 
     calls: list[str] = []
     rounds = 0
@@ -178,11 +179,13 @@ async def test_the_agent_rebuilds_the_firewall_when_it_starts_even_if_one_is_the
 
     monkeypatch.setattr(isolation, "apply", apply)
     monkeypatch.setattr(isolation, "repair", repair)
+    monkeypatch.setattr(forwarding.Forwarding, "check", lambda self: calls.append("bridges"))
     monkeypatch.setattr("opstend.agent.asyncio.sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
         await Agent()._isolation_watchdog(every=0)
     # A failed first try is tried again; once built, only a missing table is put back.
-    assert calls == ["apply", "apply", "repair", "repair"]
+    assert [c for c in calls if c != "bridges"] == ["apply", "apply", "repair", "repair"]
+    assert calls.count("bridges") == 4, "every round, also the one that failed"
 
 
 async def test_a_node_that_starts_has_its_agent_rebuild_the_firewall(monkeypatch):
