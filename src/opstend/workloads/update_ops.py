@@ -613,10 +613,12 @@ class UpdateOps(BackupOps):
         untried: bool = False,
         skip: str = "",
         suspect: str = "",
+        lowers: bool = False,
+        unshown: str = "",
     ) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update. `skip`: why no
         copy is tried, in a step a person approved. `suspect`: what most likely is the
-        reason should it fail."""
+        reason should it fail. `lowers` and `unshown`: see `change`."""
 
         async def failed(_reason: str, _no_trial: bool) -> None:
             return None
@@ -643,6 +645,8 @@ class UpdateOps(BackupOps):
             way_out=way_out,
             untried=untried,
             skip=skip,
+            lowers=lowers,
+            unshown=unshown,
         )
 
     def running(self, workload_id: str) -> Workload:
@@ -697,6 +701,8 @@ class UpdateOps(BackupOps):
         without_trial: bool = False,
         blocks: bool = False,
         skip: str = "",
+        lowers: bool = False,
+        unshown: str = "",
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
@@ -715,7 +721,15 @@ class UpdateOps(BackupOps):
         right before is the way back.
 
         `only_try` (a review): the copy only, and nothing else changes. `inspect` runs
-        while the copy is up (probes). Returns `{"outcome", "no_trial"}`; `failed` is not
+        while the copy is up (probes).
+
+        `lowers`: a service gets less memory. A copy that ran and did not pass then stops
+        the change, whatever else could explain it: too little memory does not crash, it
+        stalls, and the running application would stand until the checks give up.
+        `unshown`: why it may not go ahead where no copy was tried at all, "" where it
+        may (`sizing.unshown`).
+
+        Returns `{"outcome", "no_trial"}`; `failed` is not
         called, since nothing was attempted on the application.
         """
         side, _host = self.side(current.host_id or "")
@@ -771,6 +785,17 @@ class UpdateOps(BackupOps):
             raise Untouched(not_on_copy(i18n.said(exc))) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
+        if lowers and not gap and not outcome.ok and not outcome.unmade:
+            reason = explain(outcome)
+            if sealed and outcome.offline:
+                way = tr(
+                    "The copy has no way to the internet, so it may have failed for that "
+                    "alone. For less memory, move the application to Podman, change it there "
+                    "and move it back."
+                )
+                reason = joined([reason, way], " ")
+            await failed(reason, False)
+            raise Untouched(not_on_copy(reason), {"trial": self._kept(outcome, target)})
         no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
         unproven = bool(outcome.impossible)
         offline = outcome.offline if blocks else ""  # an update is told in its own words
@@ -796,6 +821,13 @@ class UpdateOps(BackupOps):
             reason = explain(outcome)
             await failed(reason, sealed)  # sealed: offers "Update without a trial"
             raise Untouched(not_on_copy(reason), {"trial": self._kept(outcome, target)})
+        if no_trial and unshown:
+            reason = joined([no_trial, unshown], " ")
+            await failed(reason, False)
+            raise Untouched(
+                tr("No trial on a copy was possible, so nothing was changed: {reason}",
+                   reason=reason)
+            )  # fmt: skip
         if no_trial:
             log.info("%s changes without a trial on a copy, as approved: %s", current.id, no_trial)
 

@@ -335,7 +335,7 @@ La aprobación acompaña a la aplicación. Cuando se mueve o se restaura en otro
 En la página de la aplicación, en Ajustes, está el límite de memoria de cada servicio. Un cambio es un trabajo que dice el valor antiguo y el nuevo, se prueba primero en una copia y reinicia la aplicación.
 
 - Un límite más alto solo se admite mientras el servidor tenga memoria libre para aplicaciones. Si la copia no cabe junto a la aplicación en marcha, el cambio se puede hacer sin la prueba; lo aprueba una persona, y la copia de seguridad hecha justo antes es la vuelta atrás.
-- Un límite por debajo de lo que el servicio usa ahora es posible, y el trabajo dice la cifra. Si después la aplicación se queda sin memoria, su diagnóstico nombra la elección.
+- Un límite más bajo solo se aplica si la aplicación supera la prueba en la copia. Con poca memoria una aplicación a menudo no se cae, solo se atasca; por eso, si la copia no la supera, no se cambia nada, tampoco en un contenedor de Proxmox, donde la copia no tiene internet. Donde no se puede hacer una copia, ningún servicio recibe menos de lo que usa ahora, o menos de lo propuesto si su uso no se puede leer. Si después la aplicación se queda sin memoria, su diagnóstico nombra la elección. Si la copia de un contenedor de Proxmox falla solo porque no tiene internet, mueve la aplicación a Podman, cámbiala allí y devuélvela.
 - Una actualización de la descripción de la aplicación y una restauración conservan el límite elegido. «Restablecer el valor propuesto» vuelve al valor que la aplicación sugiere.
 - Solo lo elige una persona, no un programa de IA. Zorec puede rellenar el campo; el botón lo pulsas tú.
 - Las aplicaciones con máquina virtual propia todavía no se pueden cambiar. El puerto tampoco.

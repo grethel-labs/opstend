@@ -1,0 +1,32 @@
+{
+ "A backup first, then a trial on a copy that cannot reach the internet. If it does not pass there, nothing is changed. If the change fails, the application goes back to how it was.": {
+  "de": "Zuerst eine Sicherung, dann eine Probe auf einer Kopie ohne Weg ins Internet. Besteht sie dort nicht, wird nichts geändert. Scheitert die Änderung, geht die Anwendung zurück auf den alten Stand.",
+  "es": "Primero una copia de seguridad y después una prueba en una copia sin salida a internet. Si allí no la supera, no se cambia nada. Si el cambio falla, la aplicación vuelve a como estaba.",
+  "fr": "D'abord une sauvegarde, puis un essai sur une copie sans accès à internet. Si elle échoue, rien n'est changé. Si le changement échoue, l'application revient à son état antérieur.",
+  "it": "Prima un backup, poi una prova su una copia senza accesso a internet. Se lì non la supera, non cambia nulla. Se la modifica fallisce, l'applicazione torna com'era."
+ },
+ "The copy has no way to the internet, so it may have failed for that alone. For less memory, move the application to Podman, change it there and move it back.": {
+  "de": "Die Kopie hat keinen Weg ins Internet, sie kann also allein daran gescheitert sein. Für weniger Speicher verschiebe die Anwendung nach Podman, ändere sie dort und verschiebe sie zurück.",
+  "es": "La copia no tiene salida a internet, así que puede haber fallado solo por eso. Para darle menos memoria, mueve la aplicación a Podman, cámbiala allí y devuélvela.",
+  "fr": "La copie n'a pas accès à internet ; elle peut donc avoir échoué pour cette seule raison. Pour lui donner moins de mémoire, déplacez l'application vers Podman, changez-la là, puis ramenez-la.",
+  "it": "La copia non ha accesso a internet, quindi può essere fallita solo per questo. Per dare meno memoria, sposta l'applicazione in Podman, modificala lì e riportala indietro."
+ },
+ "What {service} uses cannot be read, so it gets less than the suggested {suggested} MB only after a trial.": {
+  "de": "Was {service} braucht, lässt sich nicht lesen; weniger als die vorgeschlagenen {suggested} MB gibt es deshalb nur nach einer Probe.",
+  "es": "No se puede leer cuánto usa {service}, así que solo recibe menos de los {suggested} MB propuestos tras una prueba.",
+  "fr": "L'usage de {service} ne peut pas être lu ; il ne reçoit donc moins que les {suggested} Mo proposés qu'après un essai.",
+  "it": "Non si può leggere quanto usa {service}, quindi riceve meno dei {suggested} MB proposti solo dopo una prova."
+ },
+ "{change}. It is tried on a copy that cannot reach the internet first. If it does not pass there, nothing is changed. Where no copy can be made, no service is given less than it uses now, or than suggested where that cannot be read": {
+  "de": "{change}. Zuerst wird es auf einer Kopie ohne Weg ins Internet ausprobiert. Besteht sie dort nicht, wird nichts geändert. Wo keine Kopie möglich ist, bekommt kein Dienst weniger, als er gerade braucht, oder als vorgeschlagen, wo sich das nicht lesen lässt",
+  "es": "{change}. Primero se prueba en una copia sin salida a internet. Si allí no la supera, no se cambia nada. Donde no se puede hacer una copia, ningún servicio recibe menos de lo que usa ahora, o de lo propuesto si eso no se puede leer",
+  "fr": "{change}. L'essai se fait d'abord sur une copie sans accès à internet. Si elle échoue, rien n'est changé. Quand aucune copie n'est possible, aucun service ne reçoit moins que ce qu'il utilise en ce moment, ou que la valeur proposée si cela ne peut pas être lu",
+  "it": "{change}. Prima si prova su una copia senza accesso a internet. Se lì non la supera, non cambia nulla. Dove non si può fare una copia, nessun servizio riceve meno di quello che usa adesso, o del valore proposto se questo non si può leggere"
+ },
+ "{service} uses {used} MB now, so it is given less only after a trial.": {
+  "de": "{service} braucht gerade {used} MB, weniger bekommt der Dienst deshalb nur nach einer Probe.",
+  "es": "{service} usa ahora {used} MB, así que solo recibe menos tras una prueba.",
+  "fr": "{service} utilise en ce moment {used} Mo ; il ne reçoit donc moins qu'après un essai.",
+  "it": "{service} usa ora {used} MB, quindi riceve meno solo dopo una prova."
+ }
+}

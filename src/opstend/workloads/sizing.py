@@ -7,13 +7,19 @@ application's own `resources.memory_mb`, which placing it counts, moves by the d
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import TYPE_CHECKING
 
 from opstend.i18n import joined, tr
+from opstend.workloads.backends import backend_for
 
 if TYPE_CHECKING:
+    from opstend.adapters.runner import Runner
     from opstend.workloads.catalog import Adapter
     from opstend.workloads.models import Workload
+
+log = logging.getLogger(__name__)
 
 # In a node's feature list: it keeps a chosen memory limit when it stores an application.
 FEATURE = "app-sizes"
@@ -100,6 +106,50 @@ def suspected(before: Workload, after: Workload) -> str:
         ],
         " ",
     )  # fmt: skip
+
+
+def lowers(before: Workload, after: Workload) -> bool:
+    old = {s.name: s.memory_mb for s in before.services}
+    return any(s.memory_mb < old.get(s.name, 0) for s in after.services)
+
+
+def unshown(
+    before: Workload, after: Workload, suggested: dict[str, int], used: dict[str, int]
+) -> str:
+    """Why less memory may not be given without a trial, "" where it may: no service gets
+    less than it uses now (`used`), or, where that cannot be read, than its adapter
+    suggests."""
+    old = {s.name: s.memory_mb for s in before.services}
+    for service in after.services:
+        name, mb = service.name, service.memory_mb
+        if mb >= old.get(name, 0):
+            continue
+        if name in used and used[name] > mb:
+            return tr(
+                "{service} uses {used} MB now, so it is given less only after a trial.",
+                service=name,
+                used=used[name],
+            )
+        if name not in used and mb < suggested.get(name, 0):
+            return tr(
+                "What {service} uses cannot be read, so it gets less than the suggested "
+                "{suggested} MB only after a trial.",
+                service=name,
+                suggested=suggested[name],
+            )
+    return ""
+
+
+async def used_now(runner: Runner, w: Workload) -> dict[str, int]:
+    """What each service takes just now in MB; {} where its runtime or host cannot say."""
+    ask = getattr(backend_for(w), "memory_used", None)  # not every runtime can
+    if ask is None:
+        return {}
+    try:
+        return dict(await asyncio.wait_for(ask(runner, w), 5))
+    except Exception as exc:  # a host that does not answer, however it fails
+        log.info("could not read what %s uses: %s", w.id, exc)
+        return {}
 
 
 def put_on(target: Workload, chosen: dict[str, int]) -> None:

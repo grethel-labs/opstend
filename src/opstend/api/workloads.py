@@ -278,7 +278,7 @@ class DeployFromSpec(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)
 
 
-def tried_reason(w: Workload, said: str, without_trial: bool = False) -> str:
+def tried_reason(w: Workload, said: str, without_trial: bool = False, lowers: bool = False) -> str:
     """`said` of a trial on a copy, with what is different in Proxmox containers."""
     if without_trial and sealed_copy(w):
         return tr(
@@ -287,6 +287,12 @@ def tried_reason(w: Workload, said: str, without_trial: bool = False) -> str:
         )
     if not yes_needed(w):
         return said
+    if lowers:
+        return tr(
+            "A backup first, then a trial on a copy that cannot reach the internet. If it "
+            "does not pass there, nothing is changed. If the change fails, the application "
+            "goes back to how it was."
+        )
     text = tr(
         "A backup first, then a trial on a copy that cannot reach the internet. Where that "
         "is not possible, it is changed without one. If the change fails, the application "
@@ -1361,26 +1367,15 @@ def routes(
         """A model asks itself, or the values are a model's (a button of Zorec)."""
         return s.ai or (request is not None and bridge.SESSION in request.scope)
 
-    async def used_above(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> dict[str, Any]:
-        """What a service takes just now where that is more than the limit it would get."""
+    async def used_by(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> dict[str, int]:
+        """What each service takes just now, asked only where one is to get less."""
         runner = rt.host_runner(w.host_id or "")
         if runner is None:
             return {}
         limits = {x.name: x.memory_mb for x in sizing.sized(w, adapter, chosen).services}
-        lower = [x.name for x in w.services if limits[x.name] < x.memory_mb]
-        if not lower:
+        if not any(limits[x.name] < x.memory_mb for x in w.services):
             return {}
-        # Not every runtime can say it.
-        ask = getattr(backend_for(w), "memory_used", None)
-        if ask is None:
-            return {}
-        try:
-            used = await asyncio.wait_for(ask(runner, w), 5)
-        except Exception as exc:  # a host that does not answer, however it fails
-            log.info("could not read what %s uses: %s", w.id, exc)
-            return {}
-        over = {n: used[n] for n in lower if used.get(n, 0) > limits[n]}
-        return {"memory_used": over} if over else {}
+        return await sizing.used_now(runner, w)
 
     def sized_by_a_person(
         w: Workload, adapter: Adapter, body: NewSettings, s: Any, request: Request | None
@@ -1417,7 +1412,7 @@ def routes(
         held = reservations(workloads()).get(host.id, Reserved())
         free = int(host.capacity.memory_mb * MEMORY_SHARE) - memory_committed(host, held)
         more = max(0, total - w.resources.memory_mb)
-        if more > free:
+        if more and more > free:  # less always fits, however full it is
             raise HTTPException(
                 409,
                 tr("{host} has {free} MB free for applications; this needs {more} MB more.",
@@ -2238,7 +2233,21 @@ def routes(
         except NoRoom as exc:
             return JSONResponse({"detail": exc.detail, "no_room": True}, status_code=409)
         if sizes:
-            sizes |= await used_above(w, adapter, sizing.merged(w, sizes["memory"]))
+            limits_wanted = sizing.merged(w, sizes["memory"])
+            used = await used_by(w, adapter, limits_wanted)
+            then = sizing.sized(w, adapter, limits_wanted)
+            after = {x.name: x.memory_mb for x in then.services}
+            # Said with the job: what holds more than it would get.
+            if over := {
+                x.name: used[x.name]
+                for x in w.services
+                if after[x.name] < x.memory_mb and used.get(x.name, 0) > after[x.name]
+            }:
+                sizes["memory_used"] = over
+            if sizes.get("no_room"):  # no copy will be tried: say now what cannot be
+                suggested = {x.name: x.memory_mb for x in adapter.services}
+                if why := sizing.unshown(w, then, suggested, used):
+                    raise HTTPException(409, why)
         if not plain and not secret_names and not rebound and not sizes:
             raise HTTPException(409, tr("Nothing would change."))
         values: dict[str, str] = {name: secrets_given[name] for name in secret_names}
@@ -2292,6 +2301,10 @@ def routes(
                         w,
                         tr(
                             "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                        ),
+                        lowers="memory" in sizes
+                        and sizing.lowers(
+                            w, sizing.sized(w, adapter, sizing.merged(w, sizes["memory"]))
                         ),
                     ),
                     *subscribed.bindings_said(rt, w.name, rebound),

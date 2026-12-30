@@ -1069,6 +1069,7 @@ async def try_out(
             outcome.interrupted = isinstance(exc, copying.Interrupted)
             if sealed and (stage == "make" or lxc_seal.NOT_SHOWN in str(exc)):
                 outcome.impossible = tr("No sealed copy could be made: {error}", error=said)
+                outcome.unmade = True
             elif sealed and stage == "run":
                 # A container that does not start at all is not short of the internet.
                 _no_verdict(copy, outcome, emptied)
