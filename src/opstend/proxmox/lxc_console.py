@@ -26,7 +26,7 @@ def argv(name: str, command: str | None, ctx: lxc_guest.Ctx | None = None) -> li
     vmid = int(entry["vmid"])
     if lxc_guest.status_of(ctx, vmid) != "running":
         raise lxc_guest.Refused(f"{name} is not running")
-    env = lxc_guest.base_env(ctx.conf(vmid).read_text())
+    env = lxc_guest.base_env(lxc_guest.read_conf(ctx.conf(vmid)))
     found = ["lxc-attach", "-n", str(vmid), "-u", str(entry["uid"]), "-g", str(entry["gid"]),
              "--clear-env"]  # fmt: skip
     for key in ("PATH", "HOME", "LANG"):
