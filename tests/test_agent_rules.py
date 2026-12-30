@@ -81,6 +81,11 @@ OWN = [
     ["ip", "-j", "addr"],
     ["ip", "-j", "-d", "link", "show"],
     ["ip", "-j", "route"],
+    ["ip", "-j", "-4", "addr", "show", "scope", "global"],
+    ["ip", "-j", "-4", "route", "get", "192.0.2.1"],
+    ["ip", "-j", "route", "show", "default"],
+    ["ip", "-4", "-j", "neigh", "show", "192.0.2.1"],
+    ["bridge", "-j", "vlan", "show"],
     ["nft", "list", "ruleset"],
     ["systemctl", "is-enabled", "unattended-upgrades.service"],
     ["systemctl", "--no-block", "reboot"],
@@ -356,6 +361,13 @@ ESCAPES = [
     ["ip", "netns", "exec", "x", "sh"],
     ["ip", "-b", "/tmp/cmds"],
     ["ip", "-n", "x", "link"],
+    ["ip"],
+    ["ip", "addr", "add", "192.0.2.1/24", "dev", "eth0"],
+    ["ip", "link", "set", "eth0", "down"],
+    ["ip", "route", "replace", "192.0.2.0/24", "dev", "eth0"],
+    ["ip", "rule"],
+    ["bridge", "vlan", "add", "dev", "eth0", "vid", "2"],
+    ["bridge", "fdb", "del", "x"],
     ["nft", "flush", "ruleset"],
     ["nft", "-f", "/tmp/rules"],
     ["wg", "setconf", "wg0", "/etc/shadow"],
@@ -576,7 +588,58 @@ def test_every_program_on_the_allowlist_has_a_rule():
     assert ALLOWED - {"opstend"} <= set(RULES) | REFUSED
 
 
+RESTIC_ADDRESSES = [
+    ("/srv/backup", True),
+    ("s3:https://s3.example.com/bucket/folder", True),
+    ("rest:https://user:secret@backup.example.com:8000/", True),
+    ("b2:bucket:folder", True),
+    ("sftp:backup:/srv/repo", True),
+    ("sftp:user@backup.example.com:repo", True),
+    ("sftp:user@realm@backup.example.com:/repo", True),
+    ("sftp://user@backup.example.com:2222//srv/repo", True),
+    ("sftp://user@[2001:db8::1]:2222//srv/repo", True),
+    ("rclone:remote:folder/repo", True),
+    ("rclone:my remote:", True),
+    ("rclone::local:/srv/repo", False),
+    ("rclone:remote,option=value:repo", False),
+    ("rclone:--option", False),
+    ("sftp:-option:/repo", False),
+    ("sftp:user@-option:/repo", False),
+    ("sftp://user@-option/repo", False),
+    ("sftp:a/b@-option:/repo", False),
+    ("sftp://user:@-option/repo", False),
+    ("sftp://user:word@backup.example.com/repo", True),
+]
+
+
+@pytest.mark.parametrize("address, taken", RESTIC_ADDRESSES)
+def test_the_address_of_a_repository_has_a_known_form(address: str, taken: bool):
+    argv = ["restic", "-r", address, "snapshots"]
+    if taken:
+        check(argv)
+    else:
+        with pytest.raises(PermissionError):
+            check(argv)
+
+
+def test_every_variable_has_its_few_values():
+    from opstend.agent_rules import ENVIRONMENT
+
+    for name, values in ENVIRONMENT.items():
+        assert isinstance(values, frozenset) and values and "" not in values, name
+
+
+def test_the_log_names_a_variable_that_is_left_out_not_its_value(caplog):
+    from opstend.agent_rules import allowed_env
+
+    with caplog.at_level("WARNING"):
+        assert allowed_env({"LANG": "some value", "a b": "x", "LC_ALL": "C"}) == {"LC_ALL": "C"}
+    assert "LANG" in caplog.text and "?" in caplog.text
+    assert "some value" not in caplog.text and "a b" not in caplog.text
+
+
 def test_a_caller_may_set_only_known_variables_with_their_values():
+    from opstend.adapters.runner import Runner
     from opstend.agent_rules import allowed_env
 
     assert allowed_env({"DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}) == {
@@ -590,6 +653,10 @@ def test_a_caller_may_set_only_known_variables_with_their_values():
     for bad in ("/etc", "/var/cache/opstend/checkupdates/../../../etc", "/tmp/x"):
         assert allowed_env({"CHECKUPDATES_DB": bad}) == {}
     assert allowed_env({"LD_PRELOAD": "/tmp/x.so", "PATH": "/tmp", "TMPDIR": "/tmp"}) == {}
+    # Each variable has its few values; the default of every run is among them.
+    assert allowed_env(Runner().env) == Runner().env
+    for name in ("DEBIAN_FRONTEND", "LC_ALL", "LANG"):
+        assert allowed_env({name: "other"}) == allowed_env({name: ""}) == {}
 
 
 # --- every container keeps its own user namespace, drops all capabilities and cannot
