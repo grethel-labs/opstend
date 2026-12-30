@@ -98,7 +98,12 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 backend = backend_for(w)
                 states = await backend.states(runner, backend.units(w), strict=True)
                 units = {
-                    name: {"running": u.running, "status": u.status, "restarts": u.restarts}
+                    name: {
+                        "running": u.running,
+                        "status": u.status,
+                        "restarts": u.restarts,
+                        "started": u.started,
+                    }
                     for name, u in states.items()
                 }
                 logs = {
@@ -111,21 +116,28 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             return None, {}, tr("Its machine could not be asked now.")
         return units, logs, ""
 
-    async def known(w: Workload) -> list[str]:
+    async def known(w: Workload) -> tuple[list[str], bool]:
+        """The application's secrets, and whether every one of them could be read."""
         found = await asyncio.gather(
             *(asyncio.to_thread(rt.vault.reveal, sid) for sid in w.secrets.values()),
             return_exceptions=True,
         )
-        return [str(v) for v in found if not isinstance(v, BaseException)]
+        read = [str(v) for v in found if not isinstance(v, BaseException)]
+        return read, len(read) == len(found)
 
     @app.get("/api/diagnose/objects/{object_id}", tags=["Diagnosis"])
     async def diagnose_object(
-        object_id: str, request: Request, s: Session = Depends(viewer)
+        object_id: str,
+        request: Request,
+        live: bool = True,
+        lines: bool = False,
+        s: Session = Depends(viewer),
     ) -> dict[str, Any]:
         """What is wrong with an application, a machine or a service, found without a
         language model, in the same shape as the diagnosis of a job. From the role
         operator the containers of an application are looked at, and their logs read for
-        causes without repeating a line. Only an administrator who is signed in to the web
+        causes without repeating a line; `live=false` answers from what is stored, without
+        asking the machine. With `lines=true` an administrator who is signed in to the web
         app gets the lines themselves (`log_lines`); tokens and AI programs never do. It
         only reads."""
         doc = rt.store.get("workload", object_id)
@@ -135,7 +147,10 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             logs: dict[str, str] = {}
             no_look = ""
             if RANK[s.role] >= RANK[Role.OPERATOR]:
-                units, logs, no_look = await look(w)
+                if live:
+                    units, logs, no_look = await look(w)
+                else:
+                    no_look = tr("Whether its containers run right now was not looked at yet.")
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]
             elsewhere = w.recovery_failed or {}
             found = diagnose.application(
@@ -156,9 +171,14 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 logs=logs,
                 no_look=no_look,
             )
-            if logs and s.role == Role.ADMIN and in_person(request, s):
-                secrets = await known(w)
+            if lines and logs and s.role == Role.ADMIN and in_person(request, s):
+                secrets, complete = await known(w)
                 found["log_lines"] = {n: redact(text, secrets) for n, text in logs.items()}
+                if not complete:
+                    found["log_lines_note"] = tr(
+                        "Not every secret of this application could be read, so these lines "
+                        "may still show one."
+                    )
             return i18n.localize(found)
         if host := host_doc(object_id):
             return i18n.localize(

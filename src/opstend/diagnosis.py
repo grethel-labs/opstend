@@ -25,6 +25,7 @@ ERROR_CHARS = 300
 TITLE_CHARS = 100  # a step's title is its whole preview text
 FULL = 0.9  # nearly full: what is kept back for root never counts as used
 ROOM = 0.8  # below this much the disk of the machine is not what ran out
+JUST = timedelta(minutes=15)  # a restart this short ago is the case at hand
 
 SURE, LIKELY, OPEN = "sure", "likely", "open"
 _ORDER = {SURE: 0, LIKELY: 1, OPEN: 2}
@@ -413,6 +414,16 @@ def application(
     )
 
 
+def _just_started(started: str) -> bool:
+    """Whether this run began a moment ago; a time that cannot be read is not that."""
+    try:  # as Podman writes it: "2026-12-30 02:11:16.123456789 +0000 UTC"
+        day, clock, zone = started.split()[:3]
+        at = datetime.strptime(f"{day} {clock[:8]} {zone}", "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:
+        return False
+    return datetime.now(UTC) - at < JUST
+
+
 def _units(
     found: _Found,
     name: str,
@@ -433,6 +444,9 @@ def _units(
             href=href,
             current=True,
         )
+        # Restarts counted some day say nothing about now, and neither does an old log.
+        if is_now.get("running") and not _just_started(str(is_now.get("started") or "")):
+            continue
         signs = [s for s in _SIGNS if s[2].search(logs.get(unit, ""))]
         for kind, _certainty, _pattern in signs:
             text, next_step = _sentences(kind, unit)

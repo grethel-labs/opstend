@@ -5513,7 +5513,8 @@ Role: **viewer**.
 What is wrong with an application, a machine or a service, found without a
 language model, in the same shape as the diagnosis of a job. From the role
 operator the containers of an application are looked at, and their logs read for
-causes without repeating a line. Only an administrator who is signed in to the web
+causes without repeating a line; `live=false` answers from what is stored, without
+asking the machine. With `lines=true` an administrator who is signed in to the web
 app gets the lines themselves (`log_lines`); tokens and AI programs never do. It
 only reads.
 
@@ -5522,6 +5523,8 @@ Role: **viewer**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `object_id` | path | string | yes |
+| `live` | query | boolean |  |
+| `lines` | query | boolean |  |
 
 ### `POST /api/zorec`
 

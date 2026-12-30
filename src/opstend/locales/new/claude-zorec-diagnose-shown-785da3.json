@@ -1,0 +1,14 @@
+{
+ "Not every secret of this application could be read, so these lines may still show one.": {
+  "de": "Nicht alle Geheimnisse dieser Anwendung ließen sich lesen, deshalb können diese Zeilen noch eines zeigen.",
+  "es": "No se pudieron leer todos los secretos de esta aplicación, así que estas líneas aún podrían mostrar alguno.",
+  "fr": "Tous les secrets de cette application n'ont pas pu être lus : ces lignes peuvent encore en montrer un.",
+  "it": "Non è stato possibile leggere tutti i segreti di questa applicazione, quindi queste righe potrebbero ancora mostrarne uno."
+ },
+ "Whether its containers run right now was not looked at yet.": {
+  "de": "Ob seine Container gerade laufen, wurde noch nicht geprüft.",
+  "es": "Todavía no se ha comprobado si sus contenedores funcionan ahora.",
+  "fr": "On n'a pas encore vérifié si ses conteneurs fonctionnent en ce moment.",
+  "it": "Non è ancora stato controllato se i suoi container sono in esecuzione."
+ }
+}
