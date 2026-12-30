@@ -254,6 +254,8 @@ def removal_plan(w: Workload) -> list[Command]:
             check=False,
         )
     )
+    # As in `drop_commands`: the host's rules still name that network.
+    steps.append(Command([OPSTEND, "isolate"], tr("Update the host firewall"), check=False))
     return steps
 
 
@@ -280,5 +282,6 @@ def close_plan(w: Workload, port: int) -> list[list[str]]:
     ]
 
 
-def drop_network(w: Workload) -> list[str]:
-    return ["podman", "network", "rm", "-f", network_name(w)]
+def drop_network(w: Workload) -> list[list[str]]:
+    """Take the forwarders' network away, and what the host's rules say of it."""
+    return [["podman", "network", "rm", "-f", network_name(w)], [OPSTEND, "isolate"]]

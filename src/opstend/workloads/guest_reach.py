@@ -319,6 +319,10 @@ async def _confirm(side: Side, w: Workload, address: str, port: int) -> None:
     mac = str((w.guest or {}).get("mac") or "").lower()
     seen = {str(e.get("lladdr", "")).lower() for e in json.loads(found.stdout or "[]")}
     if not mac or seen != {mac}:
+        if not through_host(w):
+            # The knock's network is gone, the host's rules still name it. Where the
+            # address is right, making the forwarders brings them up to date.
+            await side.runner.run([OPSTEND, "isolate"], check=False)
         raise JobError(
             tr(
                 "The host could not confirm that {address} belongs to the virtual machine "
@@ -479,6 +483,7 @@ async def unreach(rt: Runtime, w: Workload) -> None:
         for gone in sorted(ports):
             await _close(side, w, gone)
         if not through_host(w):
-            await side.runner.run(guest_forward.drop_network(w), check=False)
+            for argv in guest_forward.drop_network(w):
+                await side.runner.run(argv, check=False)
     if "forwarded" in guest:
         w.guest = {k: v for k, v in guest.items() if k != "forwarded"}

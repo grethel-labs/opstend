@@ -301,6 +301,8 @@ async def test_entry_and_application_on_one_host_talk_over_a_network_of_their_ow
         ["disconnect", "-f", network, "media-web"],
         ["rm", network],
     ]
+    ends = [argv[-1] for _, argv, _ in world.hosts.calls if argv[-1] in ("isolate", network)]
+    assert ends[-1] == "isolate", "no rule of the host names a network that is gone"
 
 
 async def test_a_port_for_the_local_network_stays_open_to_it_when_published():

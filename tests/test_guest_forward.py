@@ -45,6 +45,7 @@ def test_removal_takes_forwarders_and_network():
         ["podman", "rm", "-f"],
         ["podman", "secret", "rm"],
         ["podman", "network", "rm"],
+        [guest_forward.OPSTEND, "isolate"],
     ]
 
 

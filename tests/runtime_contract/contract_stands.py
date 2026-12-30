@@ -151,12 +151,18 @@ class ServerRunner(Runner):
     def __init__(self, host: LxcHost) -> None:
         super().__init__()
         self.host, self.podman = host, PodmanHost()
+        self.old_rules = False  # the host's rules still name a network that is gone
 
     async def run(  # type: ignore[override]
         self, argv: list[str], *, input_data: bytes | None = None, **_: Any
     ) -> Result:
         if argv[0] == "podman":
+            self.old_rules |= argv[1:3] == ["network", "rm"]
             return await self.podman.run(argv, check=False)
+        if argv[1:] == ["isolate"]:
+            assert self.old_rules, "the rules are rebuilt after the network went, not before"
+            self.old_rules = False
+            return Result(argv, 0, "", "")
         assert argv[1:] == ["lxc-guest"], argv
         try:
             request = lxc_guest.Request.model_validate_json(input_data or b"")
