@@ -108,15 +108,15 @@
   "it": "La macchina ha terminato {name} in quel momento perché la memoria scarseggiava"
  },
  "The same step failed {count} time before, most recently on {date}": {
-  "de": "Derselbe Schritt ist früher {count}-mal fehlgeschlagen, zuletzt am {date}",
+  "de": "Schon {count} früherer Versuch dieses Schritts ist fehlgeschlagen, zuletzt am {date}",
   "es": "El mismo paso falló {count} vez antes, la última el {date}",
-  "fr": "La même étape a échoué {count} fois auparavant, la dernière le {date}",
+  "fr": "{count} essai antérieur de cette étape a échoué, le dernier le {date}",
   "it": "Lo stesso passo è fallito {count} volta prima, l'ultima il {date}"
  },
  "The same step failed {count} times before, most recently on {date}": {
-  "de": "Derselbe Schritt ist früher {count}-mal fehlgeschlagen, zuletzt am {date}",
+  "de": "Schon {count} frühere Versuche dieses Schritts sind fehlgeschlagen, zuletzt am {date}",
   "es": "El mismo paso falló {count} veces antes, la última el {date}",
-  "fr": "La même étape a échoué {count} fois auparavant, la dernière le {date}",
+  "fr": "{count} essais antérieurs de cette étape ont échoué, le dernier le {date}",
   "it": "Lo stesso passo è fallito {count} volte prima, l'ultima il {date}"
  },
  "The secret store is sealed, so {where} could not read its secrets": {
@@ -125,11 +125,11 @@
   "fr": "Le coffre des secrets est scellé, {where} n'a donc pas pu lire ses secrets",
   "it": "L'archivio dei segreti è sigillato, quindi {where} non ha potuto leggere i suoi segreti"
  },
- "The step “{step}” failed: {error}": {
-  "de": "Der Schritt „{step}“ ist fehlgeschlagen: {error}",
-  "es": "El paso «{step}» falló: {error}",
-  "fr": "L'étape « {step} » a échoué : {error}",
-  "it": "Il passo «{step}» non è riuscito: {error}"
+ "The step “{step}” failed. Its own error message says: “{error}”": {
+  "de": "Der Schritt „{step}“ ist fehlgeschlagen. Seine eigene Fehlermeldung lautet: „{error}“",
+  "es": "El paso «{step}» falló. Su propio mensaje de error dice: «{error}»",
+  "fr": "L'étape « {step} » a échoué. Son propre message d'erreur dit : « {error} »",
+  "it": "Il passo «{step}» non è riuscito. Il suo messaggio di errore dice: «{error}»"
  },
  "The way out of the copy refused {hosts}": {
   "de": "Der Weg nach draußen hat der Kopie {hosts} verweigert",

@@ -165,7 +165,7 @@ def job(
     if failed and step:
         told = found.fact(
             tr(
-                "The step “{step}” failed: {error}",
+                "The step “{step}” failed. Its own error message says: “{error}”",
                 step=step.stored_text("title") or step.action,
                 error=_short(step.stored_text("error")) if step.error else tr("no error was kept"),
             ),
