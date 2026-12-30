@@ -146,7 +146,8 @@ def _sentences(kind: str, where: str, disk: float | None = None, port: str = "")
             if port
             else tr("A port that {where} needs is already taken on the machine", where=where),
             tr(
-                "Stop what holds the port or move it to another one, or choose another host for the application"
+                "Stop what holds the port or let it use a different port, or choose another "
+                "host for the application"
             ),
         )
     if kind == "name_resolution":
