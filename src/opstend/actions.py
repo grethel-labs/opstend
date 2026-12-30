@@ -1012,6 +1012,11 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
         return said
     w = Workload.model_validate(doc)
     more = [guest_reach.pending_text(store, w), *_other_ports(w.host_ports)]
+    host_doc = store.get("host", str(p.get("host") or w.host_id or ""))
+    if host_doc and (host_doc.get("facts") or {}).get("id_widening"):
+        # What the host itself needs changed first: whoever approves the job reads it.
+        at = Host.model_validate(host_doc)
+        more += [tr("{step}.", step=c.describe) for c in backend_for(w, at).host_steps(at)]
     if p.get("opens"):
         host = name_of(store, str(p.get("host") or w.host_id or ""))
         more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))
@@ -3279,6 +3284,16 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         },
         # What the chosen host offers, as far as the application requires something.
         **requirements.deploy_facts(p, s),
+        # A change to the host that the preview names.
+        **(
+            {"id_widening": widening}
+            if (
+                widening := (
+                    (s.get("host", str(p.get("host") or "")) or {}).get("facts") or {}
+                ).get("id_widening")
+            )
+            else {}
+        ),
     },
     "guest.power": lambda p, s: (s.get("guest", p["guest"]) or {}).get("state"),
     "guest.snapshot_rollback": lambda p, s: [
@@ -4943,6 +4958,7 @@ class LiveBackend:
                 dns = directory_resolver.container_dns(self.store, host_id)
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
+                plan = [*backend.host_steps(host), *plan]
                 if never_ran:
                     plan = [replace(c, own_of=wl.id) if c.volume else c for c in plan]
                 try:

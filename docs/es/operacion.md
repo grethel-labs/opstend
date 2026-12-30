@@ -947,6 +947,7 @@ terminado por una señal se siguen reintentando cada cinco segundos.
 
 | Síntoma | Dónde mirar |
 | --- | --- |
+| Una aplicación no arranca: el rango de ID de usuario es demasiado pequeño | la instalación de una aplicación en ese equipo ofrece ampliar la línea `containers` de `/etc/subuid` y `/etc/subgid`; la vista previa indica el rango antiguo y el nuevo. El rango conserva su primer ID, no entra en ninguna otra línea de los dos archivos ni en los ID de las cuentas, y los contenedores en marcha conservan los suyos. Donde no se puede hacer sin riesgo (varias líneas, sin sitio, un archivo ilegible) no se ofrece nada: amplíelo a mano |
 | La aplicación web no es accesible | `systemctl status opstend`, `journalctl -u opstend` |
 | Las acciones fallan con "not allowed through the agent" | el comando no está en la lista permitida – a propósito |
 | El nodo sigue «Sospechoso» | ¿alcanza el nodo el puerto de clúster del líder (47471/tcp, TLS mutuo)? |

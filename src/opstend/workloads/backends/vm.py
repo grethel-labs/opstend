@@ -31,7 +31,9 @@ from opstend.workloads.backends.podman import PodmanBackend
 log = logging.getLogger("opstend.vm")
 
 if TYPE_CHECKING:
+    from opstend.core.models import Host
     from opstend.workloads.models import Workload
+    from opstend.workloads.plan import Command
 
 SETUP_USER = "opstend-setup"
 # After this long without an answer the job says what the common reasons are.
@@ -234,6 +236,9 @@ class GuestBackend(PodmanBackend):
 
     def __init__(self, fleet: Fleet | None) -> None:
         self._fleet = fleet
+
+    def host_steps(self, host: Host | None) -> list[Command]:
+        return []  # its containers run inside a machine of their own
 
     @property
     def fleet(self) -> Fleet:

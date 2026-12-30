@@ -577,6 +577,9 @@ class ProxmoxLxcBackend:
                    "data_bytes": data_bytes, "hosts": {}}  # fmt: skip
         return [fetch, replace(make, stdin_text=json.dumps(payload))]
 
+    def host_steps(self, host: Host | None) -> list[Command]:
+        return []
+
     def removal_plan(self, w: Workload, purge_data: bool = False) -> list[Command]:
         request = {"action": "destroy", "workload": w.id, "purge": purge_data}
         remember = []

@@ -290,6 +290,115 @@ def gives_id_ranges(uid_map: str, gid_map: str, subuid: str, subgid: str) -> boo
     return one(uid_map, subuid) and one(gid_map, subgid)
 
 
+# The least ids application containers need, and what a range that is widened gets where
+# there is room: several containers, without taking what later accounts may be given.
+ENOUGH_IDS = 65536
+WIDENED_IDS = 16 * ENOUGH_IDS
+ALL_IDS = 4294967295  # the last id there is, plus one (4294967295 itself is no id)
+
+WIDEN_FEATURE = "id-range-widen"  # this OpsTend has that command
+
+Widening = dict[str, list[int]]  # "subuid"/"subgid" -> [first id, old count, new count]
+
+
+class RangeChanged(Exception):
+    """The files are not as they were when the change was approved."""
+
+
+def _entries(text: str) -> list[tuple[str, int, int]] | None:
+    """The lines of /etc/subuid or /etc/subgid; None when one of them cannot be read."""
+    found = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) != 3 or not (parts[1].isdecimal() and parts[2].isdecimal()):
+            return None
+        found.append((parts[0], int(parts[1]), int(parts[2])))
+    return found
+
+
+def widenings(subuid: str, subgid: str, uid_map: str, gid_map: str) -> Widening:
+    """What would make a too small range of the containers user large enough. A range
+    keeps its first id (the files of applications belong to ids counted from it) and
+    reaches into no other line of either file, nor out of the ids the machine has.
+    Empty when nothing is too small, or when it cannot be done safely: then a person
+    has to look."""
+    files = {"subuid": _entries(subuid), "subgid": _entries(subgid)}
+    others = [e for entries in files.values() for e in entries or [] if e[0] != USER]
+    found: Widening = {}
+    for (name, entries), mapping in zip(files.items(), (uid_map, gid_map), strict=True):
+        if entries is None or None in files.values():
+            return {}
+        own = [e for e in entries if e[0] == USER]
+        if sum(count for _, _, count in own) >= ENOUGH_IDS:
+            continue
+        if len(own) != 1:
+            return {}
+        _, first, count = own[0]
+        have = [(int(a), int(n)) for a, _b, n in (ln.split() for ln in mapping.splitlines())]
+        # Where the ids the machine has end, from the first one on.
+        end = next((min(a + n, ALL_IDS) for a, n in have if a <= first < a + n), 0)
+        if any(start <= first < start + n for _, start, n in others):
+            return {}
+        end = min([end, *(start for _, start, n in others if start > first and n)])
+        wanted = RANGE[1] if first == RANGE[0] else WIDENED_IDS
+        new = min(wanted, end - first)
+        if new < ENOUGH_IDS:
+            return {}
+        found[name] = [first, count, new]
+    return found
+
+
+def _accounts() -> list[int]:
+    """Every user and group id that belongs to an account this computer knows."""
+    import grp
+    import pwd
+
+    return [u.pw_uid for u in pwd.getpwall()] + [g.gr_gid for g in grp.getgrall()]
+
+
+def widen(
+    expected: Widening,
+    etc: Path = Path("/etc"),
+    proc: Path = Path("/proc/self"),
+    accounts: Callable[[], list[int]] = _accounts,
+) -> list[str]:
+    """Write the approved widening, and only that: it is worked out again from the files
+    as they are now."""
+    texts = {
+        name: (etc / name).read_text() if (etc / name).exists() else ""
+        for name in ("subuid", "subgid")
+    }
+    maps = [(proc / name).read_text() for name in ("uid_map", "gid_map")]
+    now = widenings(texts["subuid"], texts["subgid"], *maps)
+    changes: dict[str, str] = {}
+    ids: list[int] | None = None
+    for name, change in expected.items():
+        if name not in texts or len(change) != 3:
+            raise RangeChanged(name)
+        first, old, new = change
+        lines = texts[name].splitlines(keepends=True)
+        if any(line.strip() == f"{USER}:{first}:{new}" for line in lines):
+            continue  # already so
+        if now.get(name) != change:
+            raise RangeChanged(name)
+        ids = accounts() if ids is None else ids
+        if any(first + old <= i < first + new for i in ids):
+            raise RangeChanged(name)
+        changes[name] = "".join(
+            f"{USER}:{first}:{new}\n" if line.strip() == f"{USER}:{first}:{old}" else line
+            for line in lines
+        )
+    for name, text in changes.items():
+        temporary = etc / f"{name}.opstend"
+        temporary.write_text(text)
+        temporary.chmod(0o644)
+        os.replace(temporary, etc / name)
+    return [f"{name} widened" for name in changes] or ["ranges as wanted"]
+
+
 def ensure_range(path: Path) -> str:
     lines = path.read_text().splitlines() if path.exists() else []
     if any(line.split(":", 1)[0] == USER for line in lines):

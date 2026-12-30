@@ -1017,6 +1017,7 @@ Prozess werden weiter alle fünf Sekunden neu versucht.
 
 | Anzeichen | Sieh nach |
 | --- | --- |
+| Eine Anwendung startet nicht: Der Bereich der Benutzer-IDs ist zu klein | die Installation einer Anwendung auf diesem Rechner bietet an, die Zeile `containers` in `/etc/subuid` und `/etc/subgid` zu vergrößern; die Vorschau nennt den alten und den neuen Bereich. Der Bereich behält seine erste ID, bleibt außerhalb aller anderen Zeilen beider Dateien und der IDs von Konten, und laufende Container behalten ihre IDs. Wo das nicht gefahrlos möglich ist (mehrere Zeilen, kein Platz, eine unlesbare Datei), wird nichts angeboten: dann von Hand vergrößern |
 | Web-App nicht erreichbar | `systemctl status opstend`, `journalctl -u opstend` |
 | Aktionen schlagen mit "not allowed through the agent" fehl | der Befehl steht nicht auf der Erlaubnisliste – so gewollt |
 | Knoten bleibt „verdächtig“ | erreicht der Knoten den Cluster-Port des Leaders (47471/tcp, gegenseitiges TLS)? |

@@ -226,6 +226,11 @@ class Facts(Stored):
     # Whether Podman can give each container user ids of its own (see
     # `hostprep.gives_id_ranges`). None: not read.
     id_ranges: bool | None = None
+    # A range of user ids for application containers that is too small and can be widened
+    # (see `hostprep.widenings`): file -> [first id, old count, new count].
+    id_widening: dict[str, list[int]] | None = None
+    # One could be widened, but the OpsTend on the host is older than that.
+    id_widening_waits: bool = False
 
 
 class ProxmoxSide(Stored):

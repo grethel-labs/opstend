@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -30,6 +30,8 @@ positional arguments:
                         changed (root)
     container-dns-check
                         the same, only printing what stood in the way (root)
+    id-range-widen      widen a too small range of user ids for application containers
+                        (the approved change as JSON on stdin, root)
     router-apply        set the blocks between networks of this router (JSON on stdin,
                         root)
     entry-apply         set the firewall rules of the public entry on this host (JSON on
@@ -275,6 +277,15 @@ options:
 
 ```text
 usage: opstend container-dns-check [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend id-range-widen`
+
+```text
+usage: opstend id-range-widen [-h]
 
 options:
   -h, --help  show this help message and exit
