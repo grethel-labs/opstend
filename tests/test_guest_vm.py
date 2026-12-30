@@ -105,6 +105,7 @@ class Pve:
         self.folder, self.calls, self.used, self.ours = folder, [], list(used), set(ours)
         self.image = image
         self.content = "iso,backup"
+        self.disks = "lvmthin"  # the type of the storage the disks go to
 
     def __call__(self, argv: list[str]) -> str:
         self.calls.append(argv)
@@ -114,7 +115,7 @@ class Pve:
             return json.dumps([
                 {"storage": "local", "type": "dir", "active": 1, "content": self.content,
                  "avail": 100 << 30},
-                {"storage": "local-lvm", "type": "lvmthin", "active": 1,
+                {"storage": "local-lvm", "type": self.disks, "active": 1,
                  "content": "images,rootdir", "avail": 500 << 30},
             ])  # fmt: skip
         if argv[:3] == ["pvesh", "get", "/storage/local"]:
@@ -168,6 +169,20 @@ def test_the_server_refuses_what_it_should_not_build():
             req(**bad).checked()
     with pytest.raises(ValueError):
         hostside.Request(action="remove").checked()  # which VM?
+
+
+@pytest.mark.parametrize(
+    ("kind", "as_file"),
+    [("dir", True), ("nfs", True), ("cifs", True),
+     ("lvmthin", False), ("zfspool", False), ("rbd", False), ("btrfs", False), ("lvm", False)],
+)  # fmt: skip
+def test_every_disk_can_take_a_snapshot_where_disks_are_files(tmp_path, image, kind, as_file):
+    pve = Pve(tmp_path)
+    pve.disks = kind
+    hostside.handle(req(), pve, lambda: MEMINFO)
+    made = next(c for c in pve.calls if c[:2] == ["qm", "create"])
+    for disk in ("--efidisk0", "--scsi0", "--scsi1"):
+        assert made[made.index(disk) + 1].endswith(",format=qcow2") is as_file, disk
 
 
 def test_create_checks_the_image_and_makes_two_disks(tmp_path, image):

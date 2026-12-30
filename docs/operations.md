@@ -794,6 +794,10 @@ and the job's preview shows it:
 | Ubuntu 24.04 with an opted-in ZFSBootMenu layout | a named copy of the pre-update root | select the copy for the next boot and reboot |
 | other hosts | none | none: the preview says "No way back on this host: …" before anyone approves |
 
+Where a Proxmox storage keeps disks as files (a directory, NFS or CIFS), OpsTend makes the
+disks of its virtual machines in the `qcow2` format, which can take snapshots. Machines it
+made there earlier have `raw` disks and no way back; they are not converted.
+
 The update is followed by a check: if the update asks for a reboot, the machine reboots
 (unless that would leave too few controllers, or the update ran at once outside the
 maintenance window and the [setting](#when-security-updates-install) is not *Install at
