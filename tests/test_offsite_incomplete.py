@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from opstend.workloads import offsite, transfer
-from test_offsite_verify import repo  # noqa: F401
+from test_offsite_verify import repo, state  # noqa: F401
 
 pytestmark = pytest.mark.skipif(shutil.which("restic") is None, reason="needs restic")
 
@@ -87,3 +87,27 @@ def test_tidying_removes_an_incomplete_copy_that_stayed_and_never_keeps_it(repo)
     offsite.forget(repo, {"workload": "notes", "keep": {"daily": 1}})
     left = [s["id"] for s in all_snapshots(repo) if f"backup={BACKUP}" in s["tags"]]
     assert sorted(left) == sorted(whole)
+
+
+def test_an_incomplete_copy_of_opstends_state_is_never_the_one_taken(repo):  # noqa: F811
+    """After losing every machine the newest state is taken: never one that misses data.
+    The file is read just before restic reads it, so the unread file is played here."""
+    whole = state(repo)["snapshot"]
+
+    def cannot_read(argv, **kw):
+        if "forget" in argv:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        done = subprocess.run(argv, **kw)
+        if "backup" in argv and f"opstend,{offsite.STATE_TAG}" in argv:
+            done.returncode = offsite.UNREAD
+        return done
+
+    repo.run = cannot_read
+    with pytest.raises(offsite.OffsiteError, match="incomplete"):
+        state(repo, b"y")
+    (stayed,) = [s["id"] for s in all_snapshots(repo) if s["id"] != whole and
+                 offsite.STATE_TAG in s["tags"]]  # fmt: skip
+    assert [c["snapshot"] for c in offsite.list_states(repo)["copies"]] == [whole]
+    with pytest.raises(offsite.OffsiteError) as refused:
+        offsite.fetch_state(repo, {"snapshot": stayed}, repo.home)
+    assert refused.value.kind == "gone"

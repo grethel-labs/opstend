@@ -660,7 +660,7 @@ class Restic:
     def listed(self, *tags: str) -> list[dict[str, Any]]:
         """The snapshots with all of `tags`, without the incomplete ones: those are no
         copy of anything."""
-        return _whole(_with_notes(self, *tags), tags)
+        return _listed(self, *tags)
 
     def snapshots(self, *tags: str) -> list[dict[str, Any]]:
         out = []
@@ -693,6 +693,11 @@ def _with_notes(restic: Callable[..., Any], *tags: str) -> list[dict[str, Any]]:
     if tags:
         args += ["--tag", ",".join(tags), "--tag", NOTE_TAG]
     return json.loads(restic(*args).stdout or "[]") or []
+
+
+def _listed(restic: Callable[..., Any], *tags: str) -> list[dict[str, Any]]:
+    """The snapshots with all of `tags`, without the incomplete ones."""
+    return _whole(_with_notes(restic, *tags), tags)
 
 
 def _incomplete(found: list[dict[str, Any]]) -> set[str]:
@@ -840,7 +845,7 @@ def _taken_out(restic: Restic, snapshot: str) -> bool:
     """Whether the incomplete `snapshot` is gone; where it is not, it is marked. Asked
     of the list: restic before 0.17 ends well although it removed nothing."""
     restic("forget", snapshot, check=False)
-    if all(i.get("id") != snapshot for i in restic.listed()):
+    if all(i.get("id") != snapshot for i in _listed(restic)):
         return True
     with tempfile.TemporaryDirectory(prefix="opstend-mark-") as folder:
         note = Path(folder) / "incomplete"
@@ -972,14 +977,14 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     rule = ["--host", HOST_TAG, "--tag", f"app={workload}", "--group-by", "host", *rules]
     # Where something is to go, incomplete copies go before the rule counts what it is
     # given: one of them would take the place of a whole copy.
-    first = partial(_clear_incomplete, restic, workload)
+    first = partial(_clear_incomplete, restic, f"app={workload}")
     held = thin(restic, rule, bool(request.get("held")), first)
     return {"kept": restic.snapshots(f"app={workload}"), "held": held}
 
 
-def _clear_incomplete(restic: Restic, workload: str) -> None:
-    """Remove the incomplete copies of `workload` that stayed."""
-    found = _with_notes(restic, f"app={workload}")
+def _clear_incomplete(restic: Restic, tag: str) -> None:
+    """Remove the incomplete copies with `tag` that stayed."""
+    found = _with_notes(restic, tag)
     marked = _incomplete(found)
     if stayed := [i["id"] for i in found if i.get("id") in marked]:
         restic("forget", *stayed, check=False)
@@ -999,9 +1004,7 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
     ready(restic, request)
     restic("unlock", check=False)
-    done = restic(
-        "backup", "--json", "--host", HOST_TAG, "--tag", f"opstend,{STATE_TAG}", str(path)
-    )
+    done = _backup(restic, f"opstend,{STATE_TAG}", str(path))
     summary: dict[str, Any] = {}
     for line in done.stdout.splitlines():
         if line.startswith("{") and '"summary"' in line:
@@ -1014,7 +1017,8 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
             "--keep-last", str(STATE_KEEP), "--keep-tag", VERIFIED,
         ]  # fmt: skip
-        why = thin(restic, rule, bool(request.get("held")))
+        first = partial(_clear_incomplete, restic, STATE_TAG)
+        why = thin(restic, rule, bool(request.get("held")), first)
         if why or request.get("held"):
             held = {"held": why}
     return {
@@ -1044,8 +1048,7 @@ def push_audit(restic: Restic, request: dict[str, Any], folder: Path) -> dict[st
     audit.check_year(written)
     ready(restic, request)
     restic("unlock", check=False)
-    tags = ["--host", HOST_TAG, "--tag", f"{AUDIT_TAG},file={name}"]
-    found = json.loads(restic("snapshots", "--json", *tags).stdout or "[]") or []
+    found = _listed(restic, f"{AUDIT_TAG}", f"file={name}")
     for number, item in enumerate(found):
         snapshot = _need(_FULL, item.get("id"), "the copy")
         parent = str(PurePosixPath(str((item.get("paths") or [""])[0])).parent)
@@ -1055,9 +1058,7 @@ def push_audit(restic: Restic, request: dict[str, Any], folder: Path) -> dict[st
             continue  # a damaged copy: another one, or a new one, is read back below
         if there == written:
             return {"snapshot": snapshot, "sha256": sha256, "existing": True}
-    done = restic(
-        "backup", "--json", "--host", HOST_TAG, "--tag", f"{AUDIT_TAG},file={name}", str(path)
-    )
+    done = _backup(restic, f"{AUDIT_TAG},file={name}", str(path))
     summary: dict[str, Any] = {}
     for line in done.stdout.splitlines():
         if line.startswith("{") and '"summary"' in line:
@@ -1119,8 +1120,7 @@ def _state_file(restic: Restic, snapshot: str) -> dict[str, Any] | None:
 def list_states(restic: Restic) -> dict[str, Any]:
     """OpsTend's own copies in this repository, newest first."""
     restic.open()
-    listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", STATE_TAG).stdout
-    items = [i for i in json.loads(listed or "[]") or [] if isinstance(i, dict)]
+    items = _listed(restic, STATE_TAG)
     items.sort(key=_when, reverse=True)
     out = []
     for item in items[:STATES_SHOWN]:
@@ -1202,8 +1202,7 @@ def fetch_state(restic: Restic, request: dict[str, Any], folder: Path) -> dict[s
     expect = dict(request.get("expect") or {})
     limit = min(int(request.get("limit") or archive.MAX_ARCHIVE), archive.MAX_ARCHIVE)
     restic.open()
-    listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", STATE_TAG).stdout
-    ids = [str(i.get("id", "")) for i in json.loads(listed or "[]") or [] if isinstance(i, dict)]
+    ids = [str(i.get("id", "")) for i in _listed(restic, STATE_TAG)]
     if snapshot not in ids:
         raise OffsiteError("there is no such copy of OpsTend's state", kind="gone")
     found = _state_file(restic, snapshot)
@@ -1547,7 +1546,7 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
     group = STATE_TAG if what == "state" else f"app={request.get('workload')}"
     if what == "app":
         transfer.backup_directory(str(request.get("workload")), "0" * 12)  # checks the name
-    items = restic.listed(group)
+    items = _listed(restic, group)
     found = [i for i in items if i.get("id") == snapshot]
     if not found and what == "app":
         found = [i for i in items if f"backup={request.get('backup')}" in (i.get("tags") or [])]
