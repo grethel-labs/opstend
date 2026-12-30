@@ -74,6 +74,8 @@ class Podman(Runner):
         names = [a for a in args if a in self.containers]
         if argv[0] != "podman":
             return Result(argv, 0, "", "")
+        if cmd == "inspect" and "opstend.service" in " ".join(argv):  # asked of the proxy only
+            return Result(argv, 0, "service=\n", "")
         if cmd == "stop":
             for n in names:
                 self.containers[n].running = False

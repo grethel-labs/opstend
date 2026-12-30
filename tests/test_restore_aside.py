@@ -312,7 +312,9 @@ async def test_an_application_gets_the_stop_time_it_asks_for_before_its_data_is_
     monkeypatch.setattr(runner, "run", slow_to_end)
     await ops.restore(record.id, unsaved=True, keep_old=True)
     stopped = [line for line in log[: step(log, "aside copy")] if "podman stop" in line]
-    assert stopped and all("--time 120" in line for line in stopped)
+    kept = [line for line in stopped if "-in-" not in line]
+    assert kept and all("--time 120" in line for line in kept)
+    assert all("--time 5" in line for line in stopped if line not in kept)
 
 
 async def test_the_preview_of_removing_with_data_says_that_the_kept_copies_go(monkeypatch):

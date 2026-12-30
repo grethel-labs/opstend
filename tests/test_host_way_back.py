@@ -432,7 +432,7 @@ async def test_a_controller_lends_its_vote_and_the_applications_stop_before_the_
     engine, events = with_node(store, machine, pve)
     job, done = await update(store, engine)
     assert done.state == JobState.SUCCEEDED, [s.error for s in done.steps]
-    assert ["podman", "stop", "wiki-app"] in machine.ran
+    assert ["podman", "stop", "--time", "30", "wiki-app"] in machine.ran
     assert events == [("rm", "wiki-app"), ("snapshot", wb.snapshot_name(job.id)),
                       ("start", "wiki")]  # fmt: skip
     assert store.get("workload", "wiki")["state"] == "running"
@@ -484,7 +484,7 @@ async def test_a_vote_that_is_not_handed_over_stops_the_update_before_anything_c
     _, done = await update(store, engine)
     assert done.state == JobState.FAILED and "did not hand over its vote" in done.steps[0].error
     assert pve.taken == [] and events == [] and not machine.upgraded
-    assert ["podman", "stop", "wiki-app"] not in machine.ran
+    assert ["podman", "stop", "--time", "30", "wiki-app"] not in machine.ran
     from opstend.cluster import lent_votes
 
     lent, away = lent_votes.state(store)

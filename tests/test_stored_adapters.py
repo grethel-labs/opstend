@@ -185,7 +185,7 @@ async def test_a_restart_by_opstend_itself_makes_nothing_anew(monkeypatch):
     make them from a definition it cannot read."""
     _, podman, backend, _ = live(doc(tomorrow="x"))
 
-    async def gone(self, runner, names, check=True):
+    async def gone(self, runner, names, network="", *, check=True):
         return type("R", (), {"code": 1})()
 
     monkeypatch.setattr(PodmanBackend, "restart", gone)

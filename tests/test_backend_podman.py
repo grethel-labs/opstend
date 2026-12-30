@@ -133,8 +133,32 @@ async def test_stop_argv():
     await B.stop(host, ["a", "b"], timeout=300, check=True)
     assert host.calls == [
         (["podman", "stop", "--time", "30", "a"], {"check": False, "timeout": 90}),
-        (["podman", "stop", "a", "b"], {"check": True, "timeout": 300}),
+        (["podman", "stop", "--time", "30", "a", "b"], {"check": True, "timeout": 300}),
     ]
+
+
+async def test_forwarders_are_not_waited_for_as_long_as_the_application():
+    """Seen live: the public entry kept its connections open, and the forwarder was waited
+    for 30 seconds with the port closed, at every move."""
+    host = Recorder()
+    await B.stop(host, ["x-web", "x-in-80", "x-in-api"], grace=600)
+    await B.stop(host, ["x-in-80"], grace=1)
+    await B.restart(host, ["x-web", "x-in-80"])
+    assert [argv for argv in host.argvs if argv[0] == "podman"] == [
+        ["podman", "stop", "--time", "5", "x-in-80"],
+        ["podman", "stop", "--time", "600", "x-web", "x-in-api"],
+        ["podman", "stop", "--time", "1", "x-in-80"],
+        ["podman", "restart", "--time", "30", "x-web"],
+        ["podman", "restart", "--time", "5", "x-in-80"],
+    ]
+
+
+async def test_a_restart_that_fails_leaves_the_forwarders():
+    """The caller makes everything again where a container is gone."""
+    host = Recorder([(0, "", "")] * 2 + [(125, "", "no such container")])
+    done = await B.restart(host, ["x-web", "x-in-80"], check=False)
+    assert done.code == 125
+    assert host.argvs[-1] == ["podman", "restart", "--time", "30", "x-web"]
 
 
 async def test_start_all_proxy_first():
@@ -265,8 +289,8 @@ async def test_lifecycle_argv():
         ("settle", "a"),
     ]  # before each restart, what waits for the containers is given to them
     assert [c for c in host.calls if c[0][-1] != "volume-owner"] == [
-        (["podman", "restart", "a", "b"], {"check": True, "timeout": 300}),
-        (["podman", "restart", "a"], {"check": False, "timeout": 300}),
+        (["podman", "restart", "--time", "30", "a", "b"], {"check": True, "timeout": 300}),
+        (["podman", "restart", "--time", "30", "a"], {"check": False, "timeout": 300}),
         (["podman", "update", "--restart=no", "a"], {"check": False, "timeout": 60}),
     ]
 
@@ -384,3 +408,53 @@ async def test_states_reads_when_this_run_began_beside_the_health_interval():
     found = await B.states(Recorder([(0, line, "")]), ["x-in-80"])
     assert found["x-in-80"].health_every == "30s"
     assert found["x-in-80"].started == "2026-12-29 10:00:00.5 +0000 UTC"
+
+
+@pytest.mark.parametrize(("said", "is_proxy"), [("service=", True), ("service=egress", False)])
+async def test_the_outbound_proxy_is_not_waited_for_but_a_service_of_that_name_is(said, is_proxy):
+    """Measured: the first process of the proxy's image does not pass the signal on, so every
+    stop waited its whole time."""
+
+    class Told(Recorder):
+        async def run(self, argv, **kw):
+            done = await super().run(argv, **kw)
+            return Result(argv, 0, said, "") if argv[1] == "inspect" else done
+
+    host = Told()
+    names = ["x-egress", "x-web", "x-in-80"]
+    await B.stop(host, names)
+    await B.restart(host, names, "net")
+    ran = [" ".join(argv[1:]) for argv in host.argvs if argv[1] in ("stop", "restart", "run")]
+    ran = ["asked" if line.startswith("run") else line for line in ran]
+    if is_proxy:
+        assert ran == [
+            "stop --time 5 x-in-80",
+            "stop --time 30 x-web",
+            "stop --time 0 x-egress",
+            # The application may ask for its way out as soon as it starts.
+            "restart --time 0 x-egress",
+            "asked",
+            "restart --time 30 x-web",
+            "restart --time 5 x-in-80",
+        ]
+    else:
+        assert ran == [
+            "stop --time 5 x-in-80",
+            "stop --time 30 x-egress x-web",
+            "restart --time 30 x-egress x-web",
+            "restart --time 5 x-in-80",
+        ]
+
+
+async def test_a_proxy_made_anew_alone_does_not_wait_for_the_one_there_is(monkeypatch):
+    steps = []
+
+    async def execute(plan_, *_args, **_kw):
+        steps.extend(" ".join(c.argv[:4]) for c in plan_)
+
+    backend = PodmanBackend()
+    monkeypatch.setattr(backend, "execute", execute)
+    host = Recorder([(0, "10.89.0.2", "")])
+    await backend.replace_egress_proxy(host, workload(), None)
+    at = steps.index("podman stop --time 0")
+    assert steps[at + 1].startswith("podman run")

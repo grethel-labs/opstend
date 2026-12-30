@@ -545,7 +545,7 @@ async def test_a_started_container_of_proxmox_gets_its_forwarders_before_it_is_c
         def units(self, w):
             return [w.id]
 
-        async def restart(self, runner, units, check=True):
+        async def restart(self, runner, units, network="", check=True):
             said.append("start")
             return Result(units, 0, "", "")
 

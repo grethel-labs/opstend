@@ -2461,13 +2461,20 @@ def out_of_memory(ctx: Ctx, vmid: int, until: float) -> bool | None:
 
 def stop_guest(ctx: Ctx, vmid: int, grace: int = 30) -> None:
     if status_of(ctx, vmid) == "running":
+        if (read_meta(ctx, vmid) or {}).get("role") == "egress":
+            grace = 0  # it keeps no data, and its first process does not pass the signal on
+        if grace == 0:
+            # `pct shutdown --timeout 0` is no "at once": it waits for the container to end
+            # by itself. Only `pct stop` kills it (`vm_stop` in PVE/LXC.pm: lxc-stop --kill).
+            ctx.run(["pct", "stop", str(vmid)], timeout=60)
+            return
         ctx.run(["pct", "shutdown", str(vmid), "--timeout", str(grace), "--forceStop", "1"],
                 timeout=grace + 60)  # fmt: skip
 
 
 def destroy_guest(ctx: Ctx, vmid: int, purge: bool) -> None:
     meta = read_meta(ctx, vmid)
-    stop_guest(ctx, vmid, 10)
+    stop_guest(ctx, vmid, 10 if purge else 30)  # data that stays is written to the end
     if not purge:
         ctx.run(["pct", "set", str(vmid), "--onboot", "0", "--tags", f"{TAG};kept"], check=False)
         if meta:
@@ -2926,7 +2933,7 @@ def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, s
     only if it ran before: a copy left stopped, by a move or a person, stays so."""
     old = p.old or {}
     old_vmid, new_vmid = int(old["vmid"]), int(meta["vmid"])
-    stop_guest(ctx, new_vmid, 10)
+    stop_guest(ctx, new_vmid, 30)  # it may have written to the volumes that go back
     for old_key, new_key in moved:
         ctx.run(["pct", "move-volume", str(new_vmid), new_key, "--target-vmid", str(old_vmid),
                  "--target-volume", old_key], timeout=3600)  # fmt: skip
@@ -2952,7 +2959,7 @@ def _undo_new(ctx: Ctx, plans: list[Plan], made: list[dict[str, Any]]) -> list[i
             continue
         stranded.append(vmid)
         with contextlib.suppress(Exception):
-            stop_guest(ctx, vmid, 10)
+            stop_guest(ctx, vmid, 30)
         ctx.run(["pct", "set", str(vmid), "--onboot", "0"], check=False)
         if p.old:  # `holder` finds the guest that has the data
             old = read_meta(ctx, int(p.old["vmid"])) or p.old

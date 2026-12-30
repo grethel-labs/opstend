@@ -39,12 +39,14 @@ async def test_lifecycle_stop_order(seen):
     await power(backend, "stop")
     # One by one, entries first and the proxy last: `podman stop` with several names
     # stops them all at once, so an application stopped after its database (seen live).
-    # Each gets as long as a backup gives it before it is killed.
+    # Each gets as long as a backup gives it before it is killed; the forwarders of the
+    # ports, which keep no data and would wait for the public entry, less; the proxy none.
     stops = [("stop", [n]) for n in reversed(names)]
     assert seen[: len(names)] == stops, "entries first, the proxy last"
     assert seen[len(names) :] == [("policy", n, "no") for n in names]
-    assert podman.calls[: len(names)] == [
-        ["podman", "stop", "--time", "30", n] for n in reversed(names)
+    assert [argv for argv in podman.calls if argv[1] == "stop"] == [
+        ["podman", "stop", "--time", "5" if "-in-" in n else "0" if n == names[0] else "30", n]
+        for n in reversed(names)
     ]
 
 

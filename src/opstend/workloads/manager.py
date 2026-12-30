@@ -473,6 +473,7 @@ async def _undo(done: list[Command], runner: Runner, before: _Before) -> None:
     before.undone = True
     started = {name for c in done if (name := podman_backend.started(c.argv))}
     stay = {name for name in started if before.had(name)}
+    networks = False
     for prev in reversed(done):
         if not prev.undo or (podman_backend.is_podman(prev.undo) and prev.undo[-1] in stay):
             continue
@@ -480,6 +481,9 @@ async def _undo(done: list[Command], runner: Runner, before: _Before) -> None:
             continue  # the application had it already
         data = prev.undo_stdin.encode() if prev.undo_stdin else None
         await runner.run(prev.undo, check=False, input_data=data)
+        networks |= podman_backend.is_network_removal(prev.undo)
+    if networks:  # the host's rules were made with them and still name them
+        await runner.run([OPSTEND, "isolate"], check=False)
 
 
 async def _not_as_before(runner: Runner, before: _Before) -> str:
@@ -994,11 +998,44 @@ async def _own_volumes(w: Workload, runner: Runner) -> list[str]:
     return found
 
 
+async def end(w: Workload, runner: Runner) -> list[str]:
+    """Stop what runs of it, in reverse start order (its ports, the application, then its
+    database), so that each writes what it still has in memory: at least 30 s each, or
+    the longer time a unit asks for. Returns the units that were killed after it, where the
+    backend knows."""
+    backend = backend_for(w)
+    names = backend.units(w)
+    before = await backend.states(runner, names, timeout=60)
+    # Where the backend could not say, each is told to stop.
+    names = [n for n in names if not before or (n in before and before[n].running)]
+    if not names:
+        return []
+    ask = getattr(backend, "stop_time", None)
+    grace = await ask(runner, names) if ask else 30
+    for name in reversed(names):
+        await backend.stop(runner, [name], grace=grace, timeout=grace + 60)
+    after = await backend.states(runner, names, timeout=60)
+    own = [w.container(s.name) for s in w.services]  # the others keep nothing to write
+    return [n for n in names if n in own and n in after and after[n].exit_code == KILLED]
+
+
+KILLED = 128 + 9
+
+
+def killed_text(names: list[str]) -> str:
+    return tr(
+        "These containers did not end in time and were stopped hard: {names}. What they had "
+        "not written yet may be missing.",
+        names=", ".join(names),
+    )
+
+
 async def remove(
     w: Workload, runner: Runner, purge: bool, held: frozenset[str] = frozenset()
-) -> None:
+) -> list[str]:
     """`held`: what stays, because the application goes on in another place on this host and
-    it is that place's now (`guest_forward.held_by`)."""
+    it is that place's now (`guest_forward.held_by`). Returns what `end` does."""
+    killed = [] if purge else await end(w, runner)
     for cmd in backend_for(w).removal_plan(w, purge):
         if guest_forward.leaves(cmd, held):
             continue
@@ -1011,6 +1048,7 @@ async def remove(
         for cmd in guest_forward.removal_plan(w):
             if not guest_forward.leaves(cmd, held):
                 await runner.run(cmd.argv, check=False)
+    return killed
 
 
 async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:

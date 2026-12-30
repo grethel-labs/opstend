@@ -294,6 +294,10 @@ class Host:
         if verb == "start":
             self.running.add(int(a[1]))
         elif verb == "shutdown":
+            # Seen live: with 0 it waits for the container for as long as that takes.
+            assert a[a.index("--timeout") + 1] != "0", "use pct stop"
+            self.running.discard(int(a[1]))
+        elif verb == "stop":
             self.running.discard(int(a[1]))
         elif verb == "destroy":
             vmid = int(a[1])
@@ -787,6 +791,23 @@ def test_the_outbound_proxy_starts_first_and_is_waited_for(host: Host):
     starts = [int(c[2]) for c in host.calls if c[:2] == ["pct", "start"]]
     names = {m["vmid"]: m["role"] for m in g.all_meta(host.ctx)}
     assert names[starts[0]] == "egress"
+
+
+def test_the_outbound_proxy_is_not_waited_for_when_it_stops(host: Host):
+    """The first process of its image is a script that does not pass the signal on: every
+    second it is given is spent. The application keeps its time."""
+    deploy(host, unit(), unit(name="app-egress", service="egress", role="egress", internet=True,
+                             secret_env={}, volumes=[], ports=[]))  # fmt: skip
+    given = {}
+    for verb in ("restart", "stop"):
+        host.calls.clear()
+        req = g.Request(action="power", verb=verb, names=["app-server", "app-egress"], grace=30)
+        g.handle(req, host.ctx)
+        given[verb] = [
+            c[1:2] + c[3:5] for c in host.calls if c[:2] in (["pct", "shutdown"], ["pct", "stop"])
+        ]
+    both = [["shutdown", "--timeout", "30"], ["stop"]]
+    assert given == {"stop": both, "restart": both}
 
 
 def test_peers_are_written_to_the_hosts_file_outside_the_block_of_proxmox(host: Host):

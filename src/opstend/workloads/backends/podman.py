@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from opstend.adapters.runner import CommandError
+from opstend.adapters.runner import CommandError, Result
 from opstend.core import inflight
 from opstend.i18n import tr
 from opstend.workloads import ingress
@@ -46,9 +46,17 @@ INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
 PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
 
 
+# What an application gets to end, wherever its data stays.
+GRACE_S = 30
+
+
 def is_podman(argv: list[str]) -> bool:
     """Whether a plan's command is Podman's: what it says when it fails is its log."""
     return argv[:1] == ["podman"]
+
+
+def is_network_removal(argv: list[str]) -> bool:
+    return argv[:3] == ["podman", "network", "rm"]
 
 
 def made(argv: list[str]) -> str:
@@ -207,10 +215,10 @@ class PodmanBackend:
 
         return await manager.execute(plan, runner, vault, log, host_name=host_name)
 
-    async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
+    async def remove(self, w: Workload, runner: Runner, purge: bool) -> list[str]:
         from opstend.workloads import manager
 
-        await manager.remove(w, runner, purge)
+        return await manager.remove(w, runner, purge)
 
     def units(self, w: Workload) -> list[str]:
         return podman_plans.container_names(w)
@@ -220,7 +228,7 @@ class PodmanBackend:
         argv = ["podman", "inspect", "--format", "{{.Config.StopTimeout}}", *names]
         result = await runner.run(argv, timeout=30, check=False)
         asked = [int(line) for line in result.stdout.split() if line.isdigit()]
-        return max(30, min(max(asked, default=0), 600))
+        return max(GRACE_S, min(max(asked, default=0), 600))
 
     def one_off_args(
         self, w: Workload, found: ServiceSpec, command: list[str], name: str, **kw: Any
@@ -338,14 +346,17 @@ class PodmanBackend:
         for name in proxy:
             await runner.run(["podman", "start", name], check=check, timeout=300)
         if proxy and network:
-            for _ in range(PROXY_PATIENCE):
-                found = await self.probe_tcp(runner, network, "egress", 3128)
-                if found.code in (0, 28, 49):  # connected; the telnet scheme ends with a timeout
-                    break
-                await asyncio.sleep(1)
+            await self._proxy_answers(runner, network)
         for name in names:
             if name not in proxy:
                 await runner.run(["podman", "start", name], check=check, timeout=300)
+
+    async def _proxy_answers(self, runner: Runner, network: str) -> None:
+        for _ in range(PROXY_PATIENCE):
+            found = await self.probe_tcp(runner, network, "egress", 3128)
+            if found.code in (0, 28, 49):  # connected; the telnet scheme ends with a timeout
+                return
+            await asyncio.sleep(1)
 
     async def stop(
         self,
@@ -356,14 +367,48 @@ class PodmanBackend:
         timeout: int = 300,
         check: bool = False,
     ) -> None:
-        """Stop these units with one command, `grace` seconds each before they are killed
-        (Podman's default without)."""
-        wait = ["--time", str(grace)] if grace is not None else []
-        await runner.run(["podman", "stop", *wait, *names], check=check, timeout=timeout)
+        """Stop these units, each kind with one command, `grace` seconds each before they are
+        killed (`GRACE_S` without); see `_by_kind`."""
+        for some, most in await self._by_kind(runner, names, GRACE_S if grace is None else grace):
+            argv = ["podman", "stop", "--time", str(most), *some]
+            await runner.run(argv, check=check, timeout=timeout)
 
-    async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
+    async def _by_kind(
+        self, runner: Runner, names: list[str], grace: int
+    ) -> list[tuple[list[str], int]]:
+        """These units in the order they stop, and the seconds each kind gets to end: the
+        forwarders at most `ingress.STOP_S`; then the application; then its outbound proxy,
+        which is killed at once. That one keeps no data, and the first process of its image
+        is a script that does not pass the signal on: it never ends by itself."""
+        ways = [n for n in names if ingress.is_forwarder(n)]
+        proxy = [n for n in names if n.endswith("-egress") and await self._is_proxy(runner, n)]
+        rest = [n for n in names if n not in ways and n not in proxy]
+        kinds = ((ways, min(ingress.STOP_S, grace)), (rest, grace), (proxy, 0))
+        return [(some, most) for some, most in kinds if some]
+
+    async def _is_proxy(self, runner: Runner, name: str) -> bool:
+        """An adapter may call a service of its own `egress`: that one says so."""
+        show = 'service={{index .Config.Labels "opstend.service"}}'
+        found = await runner.run(
+            ["podman", "inspect", "--format", show, name], check=False, timeout=30
+        )
+        return found.code == 0 and found.stdout.strip() in ("service=", "service=<no value>")
+
+    async def restart(
+        self, runner: Runner, names: list[str], network: str = "", *, check: bool = True
+    ) -> Result:
         await self.settle(runner, names, check=check)
-        return await runner.run(["podman", "restart", *names], check=check, timeout=300)
+        done = Result(["podman", "restart"], 0, "", "")
+        # The way out first, for the application asks for it when it starts; the forwarders
+        # last, for what they pass on ends with the application behind them.
+        for some, most in reversed(await self._by_kind(runner, names, GRACE_S)):
+            argv = ["podman", "restart", "--time", str(most), *some]
+            done = await runner.run(argv, check=check, timeout=300)
+            if done.code != 0:
+                break  # the caller makes it all again
+            if network and most == 0:
+                await self._proxy_answers(runner, network)
+        return done
 
     async def settle(self, runner: Runner, names: list[str], *, check: bool = True) -> None:
         """Before containers start: data a plan closed for one of them and did not give
@@ -480,6 +525,10 @@ class PodmanBackend:
         name = f"{w.id}-egress"
         out = f"{w.network_name}-out"
         plan = podman_plans.egress_proxy_plan(w)
+        # `--replace` would wait for the one there is, which never ends by itself (`_by_kind`).
+        at = next(i for i, c in enumerate(plan) if c.argv[1] == "run")
+        stop = podman_plans.Command(["podman", "stop", "--time", "0", name], "", check=False)
+        plan.insert(at, stop)
         plan.append(podman_plans.Command(
             ["podman", "network", "connect", out, name],
             tr("Let only the proxy reach the internet"),

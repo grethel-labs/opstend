@@ -21,7 +21,7 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
 from opstend.adapters.linux import ALWAYS_STARTED, parse_always_started
 from opstend.cluster import lent_votes
-from opstend.core.jobs import Kept, Untouched
+from opstend.core.jobs import NOTE, Kept, Untouched
 from opstend.core.models import GuestState
 from opstend.i18n import joined, tr, trn
 from opstend.selfmanage import security_timing
@@ -167,6 +167,7 @@ class HostUpdates:
         """Stop the applications and remove their containers (their volumes stay), so
         that a reboot does not start them: whatever they write before going back would
         be lost. Safe to run again."""
+        from opstend.workloads import manager
         from opstend.workloads.backends import backend_for
         from opstend.workloads.models import Workload
 
@@ -190,6 +191,7 @@ class HostUpdates:
             doc["apps"] = {"job": job, "at": datetime.now(UTC).isoformat(), "before": before}
             await self._save(doc)
         runner = self.b.linux[host_id].runner
+        apps: list[tuple[str, Workload]] = []
         for wid in wanted:
             wdoc = self.store.get("workload", wid)
             if wdoc is None:
@@ -199,22 +201,31 @@ class HostUpdates:
                 wdoc = i18n.with_text({**wdoc, "state": "stopped"}, "message", said)
                 await self.b.write({"op": "put", "kind": "workload", "id": wid, "data": wdoc})
             app = Workload.model_validate(wdoc)
+            if backend_for(app).units(app):
+                apps.append((str(wdoc.get("name") or wid), app))
+        # Side by side: each gets the time it needs, and the machine is not down for the sum.
+        ended = await asyncio.gather(
+            *(manager.end(app, runner) for _, app in apps), return_exceptions=True
+        )
+        for one in ended:
+            if isinstance(one, BaseException):
+                raise one
+        killed = [name for one in ended if isinstance(one, list) for name in one]
+        for shown, app in apps:
             backend = backend_for(app)
             containers = backend.units(app)
-            if not containers:
-                continue
-            await backend.stop(runner, containers, timeout=300)
             await backend.discard(runner, containers, timeout=300)
             for name in containers:
                 if await backend.exists(runner, name):
                     raise RuntimeError(
                         tr(
                             "{app} could not be stopped for the update ({name} is still there).",
-                            app=wdoc.get("name") or wid,
+                            app=shown,
                             name=name,
                         )
                     )
-        return {"job": job, "workloads": wanted}
+        note = {NOTE: manager.killed_text(killed)} if killed else {}
+        return {"job": job, "workloads": wanted, **note}
 
     def _app_name(self, wid: str) -> str:
         return str((self.store.get("workload", wid) or {}).get("name") or wid)

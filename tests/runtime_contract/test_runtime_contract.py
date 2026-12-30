@@ -110,7 +110,7 @@ class Application:
         self.until_it_answers()
 
     def remove(self, *, data: bool) -> None:
-        self.do(self.backend.remove(self.w, self.runner, data))
+        assert self.do(self.backend.remove(self.w, self.runner, data)) == []
         assert not getattr(self.runner, "old_rules", False), "rules name a network that is gone"
 
     def running(self) -> dict[str, bool]:
@@ -266,7 +266,7 @@ def test_the_published_ports_can_be_listed(running: Application) -> None:
 
 def test_the_data_stays_when_the_units_are_made_again(running: Application) -> None:
     before = running.page().count("start")
-    running.remove(data=False)
+    running.remove(data=False)  # nothing was killed: it ends by itself
     assert not running.do(running.backend.exists(running.runner, app.UNIT))
     assert running.do(running.backend.volume_exists(running.runner, app.VOLUME))
     running.deploy()

@@ -1329,7 +1329,7 @@ def _data_follows(w: Workload, plan: list[Command], start: bool) -> list[Command
                 Command(
                     ["podman", "start", container],
                     tr("Start {service}", service=_service_of(w, container)),
-                    undo=["podman", "stop", "--time", "10", container],
+                    undo=["podman", "stop", "--time", "30", container],
                 )
             )
     return out
@@ -1393,7 +1393,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
         for p in s.ports:
             plan.append(
                 Command(
-                    ["podman", "rm", "-f", f"{w.id}-in-{p.container}"],
+                    ["podman", "rm", "-f", "--time", "5", f"{w.id}-in-{p.container}"],
                     tr("Close port {port}", port=p.container),
                     check=False,
                 )

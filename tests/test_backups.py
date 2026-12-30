@@ -129,6 +129,8 @@ class Machine:
             self.up = True
         if argv[:2] == ["podman", "inspect"]:
             form = argv[3]
+            if "opstend.service" in form:  # asked of the outbound proxy: none
+                return Result(argv, 0, "service=\n", "")
             if "IDMappings" in form:
                 return Result(argv, 0, json.dumps({"UidMap": ["0:1000:1024"]}), "")
             if form == STATES:
@@ -2043,10 +2045,10 @@ async def test_stop_order_kept(monkeypatch):
     machine = Machine(log, "a")
     await backups._stop(machine, app(), ["x-egress", "x-db", "x-web"])
     assert stopped == [(["x-web"], 30), (["x-db"], 30), (["x-egress"], 30)]
-    assert log[:3] == [
+    assert [x for x in log if "podman stop" in x] == [
         "a: podman stop --time 30 x-web",
         "a: podman stop --time 30 x-db",
-        "a: podman stop --time 30 x-egress",
+        "a: podman stop --time 0 x-egress",  # it never ends by itself and keeps no data
     ]
 
 
