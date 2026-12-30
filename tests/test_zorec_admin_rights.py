@@ -3,6 +3,7 @@ administrator. Every other way to it keeps the operator role, and what it prepar
 administrator's always waits for a person."""
 
 # ruff: noqa: F811 (the fixture `client` is imported)
+import asyncio
 import json
 import re
 from dataclasses import replace
@@ -241,10 +242,20 @@ NOT_COMPARED = {
 DIFFERS: dict[str, str] = {}
 
 
+async def stand_still(rt):
+    """The demo goes on by itself (every entry of its log moves the cluster's state, its
+    jobs progress): what is compared must be read from the same state."""
+    tasks = [*rt._tasks, *(running[2] for running in rt._active.values())]
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def test_zorec_reads_nothing_more_with_an_administrators_rights(client):
     """What a route shows an administrator only does not reach the model on the way."""
     private = {"changes": {"notifications/server": "https://private.example.net/topic"}}
     assert client.post("/api/settings/changes", json=private).status_code == 200
+    client.portal.call(stand_still, client.rt)
     person = Session("", "demo", "Demo", Role.ADMIN, "", float("inf"), "en")
     boxes = [
         Toolbox(client.app, person, client.rt.audit.record, in_person=in_web)
@@ -295,11 +306,7 @@ def test_zorec_reads_nothing_more_with_an_administrators_rights(client):
             continue
         assert tool.name in asked or not tool.required, f"compare or except {tool.name}"
         for arguments in asked.get(tool.name, [{}]):
-            # The demo's jobs move on by themselves: asked again as operator, so that a
-            # change between two calls is not taken for a difference of rights.
-            operator, admin, again = (
-                client.portal.call(read, b, tool, arguments) for b in (boxes[0], boxes[1], boxes[0])
-            )
-            if admin not in (operator, again):
+            operator, admin = (client.portal.call(read, b, tool, arguments) for b in boxes)
+            if admin != operator:
                 differs.add(tool.name)
     assert differs == set(DIFFERS)

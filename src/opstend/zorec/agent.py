@@ -388,9 +388,9 @@ def wordless(cut: bool) -> str:
     """What is said for a reply without a word. A model that thinks can use its whole
     answer length before it answers: there is nothing it could go on with."""
     if not cut:
-        return str(tr("I have nothing to add."))
-    return str(
-        tr("The model used its whole answer length and wrote no answer. Ask a narrower question.")
+        return tr("I have nothing to add.")
+    return tr(
+        "The model used its whole answer length and wrote no answer. Ask a narrower question."
     )
 
 
