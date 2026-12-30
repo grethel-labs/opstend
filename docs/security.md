@@ -33,6 +33,7 @@ Who might attack and what is left over: [threat model](threat-model.md).
 | Zorec → open page | Only elements and actions the page holds; looking and drafts run at once, a change ends at its job in preview or its open confirmation; approving, signing out, showing or typing a secret, and changing what his own model may read are refused, on the server and in the browser; his own window (with its mode) is out of his reach |
 | Other AI programs → OpsTend ([MCP](mcp.md)) | A separate AI access that works only on `/mcp` and `/a2a`; at most the operator role; no tool approves a job or touches a secret, and the approving routes refuse AI sessions; foreign browser origins refused; every call audited |
 | Other agents → Zorec ([MCP `ask_zorec`, A2A](agents.md)) | The same AI access decides what Zorec sees and whether it prepares jobs; a prepared job waits for a person; Zorec gets no shell, no console and no app for another program; its model and the permission to send fleet data out are OpsTend's settings, never the caller's; 20 questions per access in 5 minutes; every question audited with access, protocol and jobs; one switch turns it off |
+| Zorec for an administrator | Asked in the web app, Zorec works with the asking person's rights, an administrator's included, checked again before each offer and tool call; with an API token, over MCP or A2A it stays at most an operator. A change is still only a button, then a job a person approves; a job Zorec drafted that only administrators may approve never starts by the policy. Zorec may propose every setting, also one that moves rights or control (automation and approval rules, sign-in, Zorec itself, secrets and controllers, the audit log): the job's preview then says what it moves. An administrator's setting values are shown to the person on the button, not sent to the model |
 
 ## Other agent systems
 
@@ -40,7 +41,8 @@ Agent systems such as Hermes Agent, Claude Code or Codex can ask Zorec questions
 hand it tasks over MCP (`ask_zorec`) or A2A ([how](agents.md)). What holds whatever the
 other agent does:
 
-- **The AI access decides.** Zorec gets the access's rights, never more than an operator.
+- **The AI access decides.** Zorec gets the access's rights, never more than an operator
+  (more only for an administrator in the web app, see below).
   A look-only access gets answers and proposals, never a prepared job.
 - **A person approves.** Zorec's changes become jobs requested by `ai:<access>`; no
   protocol has a way to approve, and the approving routes refuse AI sessions.

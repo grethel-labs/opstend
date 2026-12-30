@@ -93,6 +93,9 @@ class Session:
     application_access: bool = False
     # An API token limited to reading one list ("web-apps"); "" is the role's own reach.
     only: str = ""
+    # Zorec's session for an administrator who asks it in the web app: the one AI session
+    # that keeps the administrator's role (`zorec.toolbox.Toolbox`, the only place to set it).
+    zorec_admin: bool = False
 
 
 SESSIONS_FILE = "sessions.db"

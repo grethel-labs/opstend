@@ -40,8 +40,9 @@ class Collected:
 
 
 class Toolbox:
-    """The tools for one person's question. Zorec never has more rights than the person,
-    and never more than an operator.
+    """The tools for one person's question. Zorec never has more rights than the person.
+    It has an administrator's only for an administrator who asks it in the web app; for
+    everyone else, and every token and other program, at most an operator's.
     """
 
     def __init__(
@@ -52,15 +53,20 @@ class Toolbox:
         *,
         prepare: Callable[[Tool, dict[str, Any], str], Awaitable[str]] | None = None,
         propose_only: bool = False,
+        in_person: bool = False,
+        still: Callable[[], Session | None] | None = None,
     ) -> None:
         """`prepare` (for another AI program whose access may prepare changes): a changing
         tool prepares its job at once, and the model reads the real result. `propose_only`
         (for an access that may only look): changing tools only record what a person
-        could do; nothing is prepared.
+        could do; nothing is prepared. `in_person`: the person is signed in to the web app
+        and asks there. `still`: their session as it is now, None once it ended.
         """
         self.app = app
         self.is_admin = person.role == Role.ADMIN and not person.ai
-        most = min(person.role, Role.OPERATOR, key=RANK.__getitem__)
+        admin = in_person and self.is_admin
+        most = Role.ADMIN if admin else min(person.role, Role.OPERATOR, key=RANK.__getitem__)
+        self.still = still
         self.session = Session(
             "",
             f"zorec:{person.user}",
@@ -72,6 +78,7 @@ class Toolbox:
             ai=True,
             host_access=person.host_access,
             application_access=person.application_access,
+            zorec_admin=admin,
         )
         # One answer, many tool calls: they are told as one in the recent activity.
         self.note = server.audit_with(record, answer=secrets.token_hex(6))
@@ -98,14 +105,26 @@ class Toolbox:
                 if tool.changes
                 and tool.role == Role.ADMIN
                 and not (tool.host_access or tool.application_access)
+                and tool not in found
             )
         return found
+
+    def _now(self) -> Session:
+        """The session a call runs with: what the person's own has become since."""
+        if self.still is None:
+            return self.session
+        now = self.still()
+        if now is None:  # signed out, or the account is gone: nothing may be done
+            return dataclasses.replace(self.session, role=Role.AI, zorec_admin=False)
+        if RANK[now.role] >= RANK[self.session.role]:
+            return self.session
+        return dataclasses.replace(self.session, role=now.role, zorec_admin=False)
 
     def client(self, local: Sequence[server.Local]) -> Client:
         return Client(
             server.build(
                 self.app,
-                lambda _ctx: self.session,
+                lambda _ctx: self._now(),
                 tools=self.looking(),
                 local=local,
                 note=self.note,
@@ -156,18 +175,37 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
 
         async def offer(arguments: dict[str, Any]) -> str:
             label = _text(arguments.pop("label", ""), 80)
+            now = toolbox._now()  # rights that went while the answer was written count
+            lost = toolbox.session.zorec_admin and not now.zorec_admin
+            if RANK[now.role] < RANK[toolbox.session.role] and (lost or now.role != Role.OPERATOR):
+                raise bridge.ToolError("this person may no longer do that")
             bridge.request_for(tool, arguments)  # says at once what is wrong with them
             if agent and toolbox.prepare is not None:
                 return await toolbox.prepare(tool, arguments, label or tool.title)
             if len(found.offers) >= 5:
                 raise bridge.ToolError("five buttons are enough for one answer")
+            # An administrator's: OpsTend words the button, the model reads no values.
+            admins = toolbox.session.zorec_admin and (
+                tool.role == Role.ADMIN or tool.name == "prepare_setting"
+            )
+            # What an operator may read of the values is all the model gets.
+            told = (
+                await _checked(toolbox, tool, arguments, at_most=Role.OPERATOR)
+                if admins and tool.name == "prepare_setting"
+                else ""
+            )
             preview = await _checked(toolbox, tool, arguments)
             said = await _bindings(toolbox, tool, arguments)
             preview = "\n".join([*said, *([preview] if preview else [])])
+            if admins:
+                label = _own_title(tool, arguments)
+                preview = "\n".join([tr("Proposed by Zorec"), preview or _arguments(arguments)])
             entry = {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
             if preview:
                 entry["preview"] = preview
             found.offers.append(entry)
+            if admins:
+                preview = told
             if preview:
                 return (
                     "The person now has a button for this, with this preview. Nothing has "
@@ -204,6 +242,17 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
     return [make(tool) for tool in toolbox.changing(human_admin_offer=not agent)]
 
 
+def _own_title(tool: Tool, arguments: dict[str, Any]) -> str:
+    changes = arguments.get("changes")
+    named = ", ".join(changes) if isinstance(changes, dict) else ""
+    return _text(f"{tool.title}: {named}" if named else tool.title, 80)
+
+
+def _arguments(arguments: dict[str, Any]) -> str:
+    """What a button without a preview of its own would prepare, value by value."""
+    return "\n".join(f"{name}: {_text(value, 200)}" for name, value in arguments.items())
+
+
 # Tools that choose whose credentials an application gets: their button says it.
 BINDING = ("prepare_subscription_binding", "prepare_application_install")
 
@@ -217,10 +266,10 @@ async def _bindings(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> 
     name = str(arguments.get("name") or "")
     if tool.name == "prepare_subscription_binding":
         look = BY_NAME["get_application"]
-        found = await bridge.call(toolbox.app, toolbox.session, look, {"id": arguments["id"]})
+        found = await bridge.call(toolbox.app, toolbox._now(), look, {"id": arguments["id"]})
         name = str(found.get("workload", found).get("name") or arguments["id"])
     listed = await bridge.call(
-        toolbox.app, toolbox.session, BY_NAME["list_subscriptions"], {"limit": 500}
+        toolbox.app, toolbox._now(), BY_NAME["list_subscriptions"], {"limit": 500}
     )
     names = {s["id"]: s["name"] for s in listed["services"]}
     out = []
@@ -239,7 +288,9 @@ async def _bindings(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> 
     return out
 
 
-async def _checked(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> str:
+async def _checked(
+    toolbox: Toolbox, tool: Tool, arguments: dict[str, Any], *, at_most: Role = Role.ADMIN
+) -> str:
     """Ask the tool's check whether its button would work: raises `ToolError` with the
     reason when not, so that the model hears it now. The check may name the target as it
     really is (a Proxmox system by its cluster name): the button then uses that."""
@@ -253,8 +304,11 @@ async def _checked(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> s
             service: "household" if str(holder).startswith("person:") else holder
             for service, holder in arguments["subscriptions"].items()
         }}  # fmt: skip
+    session = toolbox._now()
+    if RANK[session.role] > RANK[at_most]:
+        session = dataclasses.replace(session, role=at_most, zorec_admin=False)
     found = await bridge.call(
-        toolbox.app, toolbox.session, dataclasses.replace(tool, path=tool.check), asked
+        toolbox.app, session, dataclasses.replace(tool, path=tool.check), asked
     )
     if not isinstance(found, dict):
         return ""

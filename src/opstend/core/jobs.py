@@ -420,6 +420,9 @@ class Engine:
         self.audit = audit
         self.registry = registry
         self._term = term
+        # Whether only an administrator may approve such steps (`actions.admin_only`,
+        # set by the runtime); until it is set, every drafted job waits.
+        self.admin_only: Callable[[builtins.list[Step]], bool] = lambda _steps: True
         self._is_leader = is_leader
         self._unrivalled = unrivalled
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
@@ -511,6 +514,10 @@ class Engine:
         blob = json.dumps(facts, sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
+    def waits_as_drafted(self, job: Job) -> bool:
+        """What Zorec drafted of an administrator's is never started by the rules."""
+        return bool(job.drafted_by) and self.admin_only(job.steps)
+
     def preview_matches(self, job: Job) -> bool:
         """Whether the facts still match the approved preview."""
         return self._fingerprint(job) == job.fingerprint
@@ -532,7 +539,9 @@ class Engine:
             job.reason = why(job.steps[0].params) if callable(why) else ""
         job.fingerprint = self._fingerprint(job)
         job.drafted_by = DRAFTED_BY.get()
-        auto_approve = auto_approve and not needs_a_person(job, self.store)
+        auto_approve = (
+            auto_approve and not needs_a_person(job, self.store) and not self.waits_as_drafted(job)
+        )
         job.state = JobState.SCHEDULED if auto_approve else JobState.AWAITING_APPROVAL
         if auto_approve:
             job.approved_by = "policy"

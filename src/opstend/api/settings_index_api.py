@@ -145,7 +145,9 @@ def routes(
         `POST /api/settings/changes`."""
         if app_id and rt.store.get("workload", app_id) is None:
             raise HTTPException(404, tr("Application not found"))
-        found = entries(rt, Role(s.role), app_id)
+        # Zorec with an administrator's rights: their values are not for the model.
+        reader = Role.OPERATOR if s.zorec_admin else Role(s.role)
+        found = entries(rt, reader, app_id)
         if app_id:
             config = await app.state.app_config(app_id, s)
             found += of_adapter(app_id, config["blocks"])

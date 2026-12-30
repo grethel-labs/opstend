@@ -126,3 +126,10 @@ test("a job held by a command from before a restart is freed only after a warnin
   await expect(page.getByRole("button", { name: "Free the target anyway" })).toBeVisible();
 });
 
+
+test("on a phone, that Zorec proposed a job is seen without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job, events: [] } }));
+  await settled(page, "/jobs/lines-1");
+  await expect(page.getByTestId("job-drafted")).toBeInViewport({ ratio: 1 });
+});

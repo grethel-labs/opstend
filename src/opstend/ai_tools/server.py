@@ -153,7 +153,11 @@ def audit_with(record: Callable[..., Any], answer: str = "") -> Note:
             "ai.tool",
             f"tool/{name}",
             "ok" if ok else "failed",
-            detail={"arguments": shown, **({"answer": answer} if answer else {})},
+            detail={
+                "arguments": shown,
+                **({"answer": answer} if answer else {}),
+                **({"role": "admin"} if session.zorec_admin else {}),
+            },
         )
 
     return note

@@ -555,6 +555,7 @@ class Runtime:
             writer=self.write,
         )
         self.engine.node_id = lambda: self.config.node.id
+        self.engine.admin_only = actions.admin_only
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
         self.engine.is_off = partial(machine_off.switched_off, self)

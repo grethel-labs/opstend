@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError
 
-from opstend import i18n
+from opstend import i18n, settings_control
 from opstend.api.auth import RANK
 from opstend.core.jobs import (
     ASKS,
@@ -333,7 +333,8 @@ def lines(rt: Runtime, c: Change, *, whole: bool = False) -> list[str]:
     for key, typed in c.secrets.items():
         text = "{setting}: a new value, not shown" if typed else "{setting}: is removed"
         out.append(tr(text, setting=known[key].name))
-    return out + _now_in_effect(c, known) + c.group.remarks(rt, c)
+    moved = settings_control.notes(c.group.key, [*c.values, *c.secrets])
+    return out + _now_in_effect(c, known) + moved + c.group.remarks(rt, c)
 
 
 def _now_in_effect(c: Change, known: dict[str, Setting]) -> list[str]:

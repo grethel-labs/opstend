@@ -232,7 +232,7 @@ async def with_tools(
             may_change=mode == Mode.EDIT,
             host_guidance=toolbox.is_admin,
             admin=toolbox.is_admin,
-            application_guidance=toolbox.session.role == Role.OPERATOR and not agent,
+            application_guidance=toolbox.session.role in (Role.OPERATOR, Role.ADMIN) and not agent,
         )
         rules.append(TOOL_UI_RULE.format(pages=PAGES))
     if zorec.can(Capability.EXECUTE) and zorec.run_mode != "off":
