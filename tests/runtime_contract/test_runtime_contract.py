@@ -111,6 +111,7 @@ class Application:
 
     def remove(self, *, data: bool) -> None:
         self.do(self.backend.remove(self.w, self.runner, data))
+        assert not getattr(self.runner, "old_rules", False), "rules name a network that is gone"
 
     def running(self) -> dict[str, bool]:
         found = self.do(self.backend.states(self.runner, self.names, strict=True))
