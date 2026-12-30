@@ -82,6 +82,7 @@ async def test_it_stops_keeps_what_is_there_puts_the_copy_back_and_starts(monkey
     assert state_of(store) == WorkloadState.RUNNING
     assert store.get(comeback.KIND, "notes") is None
     new = next(e for e in aside.entries(store) if e["id"] != kept["id"])
+    assert str(out[NOTE]).startswith("The data from before the restore is back in “db”.")
     assert aside.PREFIX + new["id"] in str(out[NOTE])
 
 
@@ -156,7 +157,8 @@ async def test_a_stopped_application_stays_stopped(monkeypatch):
 
 async def test_without_room_for_what_is_there_nothing_is_kept_of_it(monkeypatch):
     log, store, ops, kept, _ = await copy_there(monkeypatch)
-    await ops.put_back("notes", kept["id"], keep_old=False)
+    out = await ops.put_back("notes", kept["id"], keep_old=False)
+    assert "is back in “db”" in str(out[NOTE])
     assert not any("aside copy" in line for line in log) and len(aside.entries(store)) == 1
 
 

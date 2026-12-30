@@ -2658,7 +2658,7 @@ class BackupOps:
                 WorkloadState.STOPPED if current.state != WorkloadState.FAILED else current.state
             )
             await self._state(current.id, state, done)
-        return {NOTE: i18n.joined(texts, " ")} if texts else {}
+        return {NOTE: i18n.joined([done, *texts], " ")}  # what happened comes first
 
     def _is_back(self, current: Workload) -> bool:
         """Whether nothing of the job is left: what was stopped for it runs again."""
