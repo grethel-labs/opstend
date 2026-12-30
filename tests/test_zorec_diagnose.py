@@ -602,3 +602,29 @@ def test_a_machine_that_is_silent_is_not_said_to_be_asked_later(client):
     found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
     assert any("could not be asked" in said for said in found["not_checked"])
     assert not any("not looked at yet" in said for said in found["not_checked"])
+
+
+def asked(client, question, lang="en"):
+    answer = client.post(
+        "/api/zorec", json={"question": question}, headers={"accept-language": lang}
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_without_a_model_zorec_answers_why_with_the_diagnosis(client, monkeypatch):
+    units_say(client, monkeypatch, f"bind: address already in use {SENTINEL}")
+    said = asked(client, "Why is Uptime Kuma broken?")
+    assert said["source"] == "rules"
+    assert "already taken" in said["text"] and "Next step:" in said["text"]
+    assert SENTINEL not in json.dumps(said)
+    job_id = stored(
+        client, failed_job(job_id="j-why-1", error="Vault is sealed", target="workload/kuma")
+    )
+    said = asked(client, f"why did the job {job_id} fail?")
+    assert "sealed" in said["text"] and "Settings, Secrets" in said["text"]
+
+
+def test_a_question_that_only_says_why_is_not_taken_for_it(client):
+    said = asked(client, "why is Uptime Kuma printed?")
+    assert "Next step:" not in said["text"]

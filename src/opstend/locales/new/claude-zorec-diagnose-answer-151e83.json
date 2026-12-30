@@ -1,0 +1,14 @@
+{
+ "Also possible: {cause}": {
+  "de": "Auch möglich: {cause}",
+  "es": "También posible: {cause}",
+  "fr": "Également possible : {cause}",
+  "it": "Possibile anche: {cause}"
+ },
+ "Next step: {step}": {
+  "de": "Nächster Schritt: {step}",
+  "es": "Siguiente paso: {step}",
+  "fr": "Prochaine étape : {step}",
+  "it": "Prossimo passo: {step}"
+ }
+}

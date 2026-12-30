@@ -26,6 +26,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from mcp import types as mcp_types
+
 from opstend import i18n
 from opstend.ai_tools import bridge
 from opstend.core.jobs import Engine, JobState
@@ -866,6 +868,50 @@ class Zorec:
             body = f"{body}\n\n{tr('Only you can do this.')}"
         return body, [UiAction(**u) for u in found.ui]
 
+    def _asked_about(self, ql: str) -> tuple[str, str] | None:
+        """The diagnosis to ask for, and of what: a job named by its id, an application
+        or a machine by its id or name."""
+        store = self.fleet.store
+        words = set(re.findall(r"[\w.:-]+", ql))
+        for doc in store.list("job"):
+            if str(doc.get("id")).lower() in words:
+                return "diagnose_job", str(doc["id"])
+        for doc in store.list("workload"):
+            if doc.get("state") == "removed":
+                continue
+            name = str(doc.get("name") or "").lower()
+            if str(doc.get("id")).lower() in words or (name and name in ql):
+                return "diagnose_object", str(doc["id"])
+        for host in self.fleet.hosts():
+            if host.id.lower() in words or host.name.lower() in words:
+                return "diagnose_object", host.id
+        return None
+
+    async def _why(self, ql: str, toolbox: Toolbox) -> Answer | None:
+        """ "Why did it fail?" without a model that looks things up: what the diagnosis
+        finds, asked with the person's own rights."""
+        broken = re.search(_any("why") + ".*" + _any("broken"), ql)
+        if not broken and not re.search(_any("wrong"), ql):
+            return None
+        if not (about := self._asked_about(ql)):
+            return None
+        tool, ident = about
+        async with toolbox.client([]) as mcp:
+            result = await mcp.call_tool(tool, {"id": ident})
+        text = "".join(c.text for c in result.content if isinstance(c, mcp_types.TextContent))
+        try:
+            found = None if result.is_error else json.loads(text)
+        except ValueError:
+            found = None
+        if not found:
+            return None
+        said = [found["summary"]]
+        if found["causes"]:
+            said.append(tr("Next step: {step}", step=found["causes"][0]["next_step"]))
+            said += [tr("Also possible: {cause}", cause=c["text"]) for c in found["causes"][1:3]]
+        target = found["target"]
+        return Answer("\n".join(said), "rules", [Link(target["title"], target["href"])])
+
     def _diagnose(self, q: str, ql: str, mode: Mode) -> Answer | None:
         """Without a model: 'why did X fail?' -> the commands that show status and log."""
         if not re.search(_any("why") + ".*" + _any("broken"), ql):
@@ -1014,6 +1060,10 @@ class Zorec:
         page = page or Page.read(None)
         if not self.can(Capability.PROPOSE):
             mode = Mode.READ
+        # Without tools of its own, "why is it broken" is answered by the diagnosis.
+        if toolbox is not None and (self.provider is None or not uses_tools(self.provider)):
+            if found := await self._why(question.lower(), toolbox):
+                return found
         ruled = self._rules(question, lang, mode)
         if ruled:
             if toolbox is not None and self.provider is not None and uses_tools(self.provider):
