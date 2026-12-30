@@ -1,0 +1,218 @@
+"""Podman does not start a crashed container with user IDs of its own again
+(containers/podman#29925): the agent does (`workloads.backends.podman_restart`)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+from opstend.workloads.backends import podman_restart
+
+ID = "a" * 64
+NAME = "shop-web"
+
+
+class Podman:
+    """One container, as far as the watcher asks."""
+
+    def __init__(self) -> None:
+        self.id, self.status, self.policy, self.exit = ID, "exited", "always", 137
+        self.starts: list[list[str]] = []
+        self.fails = 0
+        self.gate: asyncio.Event | None = None
+
+    async def run(self, argv: list[str]) -> SimpleNamespace:
+        if argv[:2] == ["podman", "inspect"]:
+            if argv[-1] != self.id:
+                return SimpleNamespace(code=125, stdout="", stderr="no such container")
+            line = f"{self.id}\t{self.status}\t{self.policy}\t{self.exit}\n"
+            return SimpleNamespace(code=0, stdout=line, stderr="")
+        assert argv[:2] == ["podman", "start"]
+        if self.gate:
+            await self.gate.wait()
+        self.starts.append(argv)
+        if self.fails:
+            self.fails -= 1
+            return SimpleNamespace(code=125, stdout="", stderr="cannot")
+        self.status = "running"
+        return SimpleNamespace(code=0, stdout="", stderr="")
+
+
+class Clock:
+    """Time that only passes when somebody sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+def make(podman: Podman, clock: Clock, copying: bool = False) -> podman_restart.Restarts:
+    async def writes(name: str) -> bool:
+        return copying
+
+    return podman_restart.Restarts(podman.run, writes, now=lambda: clock.now, sleep=clock.sleep)
+
+
+def event(status: str, ident: str = ID, name: str = NAME) -> str:
+    return json.dumps({"ID": ident, "Name": name, "Status": status, "Type": "container"})
+
+
+async def settle() -> None:
+    for _ in range(30):
+        await asyncio.sleep(0)
+
+
+async def crash(restarts, podman, **kw) -> None:
+    podman.status = "exited"
+    restarts.happened(event("restart", **kw))
+    await settle()
+
+
+async def test_a_crashed_container_is_started_again_by_its_id():
+    podman, clock = Podman(), Clock()
+    await crash(make(podman, clock), podman)
+    assert podman.starts == [["podman", "start", ID]]
+    assert clock.slept == [1]
+
+
+async def test_nothing_is_done_where_podman_starts_it_itself():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    restarts.happened(event("restart"))
+    restarts.happened(event("start"))
+    await settle()
+    assert podman.starts == []
+
+
+async def test_only_a_container_that_is_still_as_it_crashed_is_started():
+    for change in ("running", "gone", "policy", "created"):
+        podman, clock = Podman(), Clock()
+        restarts = make(podman, clock)
+        restarts.happened(event("restart"))
+        if change == "gone":
+            podman.id = "b" * 64  # removed, or made again
+        elif change == "policy":
+            podman.policy = "no"
+        else:
+            podman.status = change
+        await settle()
+        assert podman.starts == [], change
+
+
+async def test_what_opstend_stops_or_removes_stays_down_until_it_is_started():
+    for command in (
+        ["podman", "stop", "--time", "10", NAME],
+        ["podman", "kill", ID[:12]],
+        ["podman", "rm", "-f", "--depend", NAME],
+        ["podman", "container", "stop", NAME],
+        ["podman", "stop", "--all"],
+    ):
+        podman, clock = Podman(), Clock()
+        restarts = make(podman, clock)
+        restarts.happened(event("restart"))
+        await restarts.saw(command)
+        await settle()
+        assert podman.starts == [], command
+        # A crash reported late, of before that command, is left alone as well.
+        await crash(restarts, podman)
+        assert podman.starts == [], command
+        await restarts.saw(["podman", "start", NAME])
+        await crash(restarts, podman)
+        assert len(podman.starts) == 1, command
+
+
+async def test_a_start_by_opstend_takes_the_place_of_ours():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    restarts.happened(event("restart"))
+    await restarts.saw(["podman", "restart", NAME])
+    await settle()
+    assert podman.starts == []
+
+
+async def test_a_command_that_stops_waits_for_a_start_under_way():
+    """Else the stop finds it exited, does nothing, and it runs during the copy."""
+    podman, clock = Podman(), Clock()
+    podman.gate = asyncio.Event()
+    restarts = make(podman, clock)
+    await crash(restarts, podman)
+    stopping = asyncio.create_task(restarts.saw(["podman", "stop", NAME]))
+    await settle()
+    assert not stopping.done()
+    podman.gate.set()
+    await stopping
+    assert len(podman.starts) == 1
+
+
+async def test_data_a_copy_writes_into_is_not_started_on():
+    podman, clock = Podman(), Clock()
+    await crash(make(podman, clock, copying=True), podman)
+    assert podman.starts == []
+
+
+async def test_a_crash_loop_waits_longer_each_time_and_begins_anew_once_stable():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    for _ in range(9):
+        await crash(restarts, podman)
+    assert clock.slept == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+    clock.now += podman_restart.STABLE
+    await crash(restarts, podman)
+    assert clock.slept[-1] == 1
+
+
+async def test_a_start_that_fails_is_tried_again_but_not_for_ever():
+    podman, clock = Podman(), Clock()
+    podman.fails = 100
+    await crash(make(podman, clock), podman)
+    assert len(podman.starts) == podman_restart.TRIES
+
+
+STATES = ["podman", "inspect", "--format", "{{.Name}}\t" + podman_restart.COLUMN, NAME]
+
+
+async def test_the_state_query_says_what_was_started_again():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    asked = f"{NAME}\t{podman_restart.COLUMN}\nother\t{podman_restart.COLUMN}\n"
+    assert restarts.answer(STATES, asked) == f"{NAME}\t\nother\t\n"
+    await crash(restarts, podman)
+    first = restarts.answer(STATES, asked).splitlines()[0].split("\t")[1]
+    assert first.split(",") == ["1", "137", first.split(",")[2], "0"]
+    await crash(restarts, podman)
+    second = restarts.answer(STATES, asked).splitlines()[0].split("\t")[1].split(",")
+    assert second[0] == "2" and second[3] == "1"  # it keeps crashing
+    clock.now += podman_restart.STABLE
+    third = restarts.answer(STATES, asked).splitlines()[0].split("\t")[1].split(",")
+    assert third[0] == "2" and third[3] == "0"
+
+
+async def test_an_answer_of_another_command_is_left_as_it_is():
+    restarts = make(Podman(), Clock())
+    assert restarts.answer(["cat", "x"], podman_restart.COLUMN) == podman_restart.COLUMN
+
+
+async def test_what_is_no_event_is_left_alone():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    for line in ("", "not json", "[1]", event("restart", ident="--all"), event("died")):
+        restarts.happened(line)
+    await settle()
+    assert podman.starts == []
+
+
+async def test_a_start_seen_after_the_stop_releases():
+    """Somebody else started it, not through the agent: its next crash counts again."""
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    await restarts.saw(["podman", "stop", NAME])
+    later = {"ID": ID, "Name": NAME, "Status": "start", "timeNano": 4_000_000_000 * 10**9}
+    restarts.happened(json.dumps(later))
+    await crash(restarts, podman)
+    assert len(podman.starts) == 1
