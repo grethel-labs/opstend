@@ -95,7 +95,7 @@ def _started(folder: Path) -> str:
 def _guest(root: Path, kind: str, ident: str) -> tuple[str, set[str]]:
     folder, key = ("qemu-server", "name") if kind == "vm" else ("lxc", "hostname")
     values: dict[str, str] = {}
-    for line in _read(root / f"etc/pve/{folder}/{ident}.conf").splitlines():
+    for line in _read(root / f"etc/pve/{folder}/{ident}.conf").split("\n"):
         if line.startswith("["):
             break
         name, sep, value = line.partition(":")

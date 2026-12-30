@@ -266,3 +266,12 @@ def test_a_running_podman_of_opstend_is_not_given_opstends_own_value(tmp_path: P
     (root / "proc/17/comm").write_text("podman\n")
     rank.rank(CONFIG, tmp_path / "before.json", root, podman)
     assert adj(root, 17) == 0 and adj(root, 14) == -949
+
+
+def test_a_line_of_a_guests_configuration_ends_at_a_newline_only(tmp_path: Path) -> None:
+    folder = tmp_path / "etc/pve/lxc"
+    folder.mkdir(parents=True)
+    (folder / "200.conf").write_text(
+        "#a note\x0btags: other\u2028hostname: other\nhostname: notes\n"
+    )
+    assert rank._guest(tmp_path, "ct", "200") == ("notes", {""})

@@ -76,7 +76,7 @@ _ADDRESS = re.compile(r"!?[0-9A-Fa-f:.]+(/[0-9]{1,3})?(-[0-9A-Fa-f:.]+)?")
 _SIDE = re.compile(r"[A-Za-z0-9_.:/+,!-]{1,200}")
 _PORTS = re.compile(r"[A-Za-z0-9_:,-]{1,120}")
 _WORD = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-_FREE = re.compile(r"[^\x00-\x1f\x7f]{0,200}")
+_FREE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{0,200}")
 
 
 class ChangeError(ValueError):
