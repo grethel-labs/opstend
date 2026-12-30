@@ -101,6 +101,12 @@
   "fr": "{change} (l'application propose {suggested} Mo)",
   "it": "{change} (l'applicazione suggerisce {suggested} MB)"
  },
+ "{change}. There is no room to try it on a copy, so it is changed without a trial, and the backup made right before stays the way back": {
+  "de": "{change}. Für eine Probe auf einer Kopie ist kein Platz, die Änderung geschieht ohne Probe, und die unmittelbar davor gemachte Sicherung bleibt der Rückweg",
+  "es": "{change}. No hay sitio para probarlo en una copia, así que se cambia sin prueba, y la copia de seguridad hecha justo antes sigue siendo la vuelta atrás",
+  "fr": "{change}. Il n'y a pas de place pour l'essayer sur une copie, il est donc changé sans essai, et la sauvegarde faite juste avant reste le moyen de revenir",
+  "it": "{change}. Non c'è spazio per provarlo su una copia, quindi viene modificato senza prova, e il backup fatto subito prima resta la via di ritorno"
+ },
  "{host} has no room to try this on a copy beside the running application. It can be changed without that trial; the backup made right before stays the way back.": {
   "de": "{host} hat keinen Platz, um das neben der laufenden Anwendung auf einer Kopie zu probieren. Die Änderung geht auch ohne diese Probe; die unmittelbar davor gemachte Sicherung bleibt der Rückweg.",
   "es": "{host} no tiene sitio para probarlo en una copia junto a la aplicación en marcha. Se puede cambiar sin esa prueba; la copia de seguridad hecha justo antes sigue siendo la vuelta atrás.",

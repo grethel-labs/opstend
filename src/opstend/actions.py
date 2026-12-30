@@ -1331,6 +1331,12 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
     from opstend.workloads.backups import unproven_goes_on
     from opstend.workloads.models import Workload
 
+    if p.get("no_room"):
+        return tr(
+            "{change}. There is no room to try it on a copy, so it is changed without a "
+            "trial, and the backup made right before stays the way back",
+            change=said,
+        )
     if p.get("failed") or not _trial_gap(store, p):
         return said
     text = tr(

@@ -269,6 +269,7 @@ def test_no_room_to_try_it_beside_the_running_one_is_said_before(client):
     assert said.json()["no_room"] is True
     alone = ask(client, memory={"app": wanted}, allow_without_trial=True)
     assert alone.status_code == 200, alone.text
+    assert "changed without a trial" in alone.json()["steps"][0]["effect"]
     params = alone.json()["steps"][0]["params"]
     assert (
         params["untried"] is True
