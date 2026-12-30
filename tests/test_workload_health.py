@@ -5,6 +5,7 @@ import json
 import pytest
 
 from opstend.adapters.runner import Result, Runner
+from opstend.cluster.consensus import Role
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Host, Platform, Resources
@@ -522,7 +523,9 @@ async def test_an_agent_that_says_nothing_is_no_error():
     assert found.result == "healthy" and not found.recovered
 
 
-async def test_each_crash_made_good_is_written_down_once(monkeypatch):
+async def test_each_crash_made_good_is_written_down_once_by_the_leading_node(monkeypatch):
+    """The audit log is each node's own: only the leading node's is the one people read, so
+    a crash on another node reaches it with the service's entry."""
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     for kind in ("service", "workload"):
         rt.store.replace_kind(kind, {})
@@ -535,10 +538,15 @@ async def test_each_crash_made_good_is_written_down_once(monkeypatch):
 
     rt.machines = {"linux:a": Machine()}
     monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+    meta = {}
+    monkeypatch.setattr(rt.store, "meta", meta.get)
+    monkeypatch.setattr(rt.raft, "role", Role.LEADER)
 
     async def write(entry):
         if entry["op"] == "put":
             rt.store.put(entry["kind"], entry["id"], entry["data"])
+        elif entry["op"] == "meta":
+            meta[entry["key"]] = entry["value"]
 
     monkeypatch.setattr(rt, "write", write)
     said = []
@@ -555,3 +563,10 @@ async def test_each_crash_made_good_is_written_down_once(monkeypatch):
     podman.said = "2,1,2000,0"
     await rt._watch_workloads()
     assert len(said) == 2
+    # Another node's entry, which only arrived in the store.
+    monkeypatch.setattr(rt, "own_hosts", list)
+    other = rt.store.get("service", "wl-who")
+    other["recovered"] = {"container": name, "exit_code": 2, "at": 3000}
+    rt.store.put("service", "wl-who", other)
+    await rt._watch_workloads()
+    assert said[-1][1] == {"detail": {"container": name, "exit_code": 2}}

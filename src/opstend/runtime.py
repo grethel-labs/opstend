@@ -333,6 +333,7 @@ RELEASE_CHECK = timedelta(hours=6)
 SOON_SECONDS = 2.0  # when a background task could not run yet
 VIEW_TIMEOUT = 5.0  # for a view to arrive, plus time for its size
 TICKET_SECONDS = 600  # how long a granted volume copy may take to start
+RECOVERED = "crashes.told"  # which crash made good was last written down, by service
 # Actions that only copy and check data: they run beside the other jobs.
 DATA_ACTIONS = (
     "workload.backup",
@@ -2035,7 +2036,7 @@ class Runtime:
                 # A job works on it: nothing to check, and no alarm. What its restarts
                 # said stays.
                 kept = self.store.get("service", sid)
-                if kept and (kept.get("restarts") or kept.get("recovered_at")):
+                if kept and (kept.get("restarts") or kept.get("recovered")):
                     wanted.add(sid)
                     quiet = {**kept, "health": Health.MAINTENANCE, "checks": [], "detail": ""}
                     if quiet != kept:
@@ -2071,13 +2072,14 @@ class Runtime:
             if history is None:  # read once a round, not once for each application
                 history = self.engine.list()
             data = self._followed(w, app_health.record(w, found, previous), previous, history)
-            self._note_recovered(w, found, previous)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+        if self.raft.role == Role.LEADER:
+            await self._tell_recovered()
 
     async def _look_setup(self, w: Workload) -> None:
         """SSH once the first setup is finished (`first_setup.look`), not while a job
@@ -2095,17 +2097,21 @@ class Runtime:
         except Exception as exc:  # the next round tries again
             log.warning("the first setup of %s cannot be looked at: %s", w.id, exc)
 
-    def _note_recovered(
-        self, w: Workload, found: app_health.Check, previous: dict[str, Any] | None
-    ) -> None:
-        """A crash made good is still a crash: written down once."""
-        known = (previous or {}).get("recovered_at", 0)
-        for name, (exit_code, at) in found.recovered.items():
-            if at > known:
+    async def _tell_recovered(self) -> None:
+        """A crash made good is still a crash: written down once, in the leading node's
+        audit log, which is the one people read."""
+        known = json.loads(self.store.meta(RECOVERED) or "{}")
+        told = dict(known)
+        for entry in self.store.list("service"):
+            last = entry.get("recovered") or {}
+            if last.get("at", 0) > told.get(entry["id"], 0):
+                told[entry["id"]] = last["at"]
                 self.audit.record(
-                    "opstend", "workload.restarted_after_crash", f"workload/{w.id}",
-                    detail={"container": name, "exit_code": exit_code},
+                    "opstend", "workload.restarted_after_crash", f"workload/{entry['workload_id']}",
+                    detail={k: last[k] for k in ("container", "exit_code")},
                 )  # fmt: skip
+        if told != known:
+            await self.write({"op": "meta", "key": RECOVERED, "value": json.dumps(told)})
 
     def _followed(
         self, w: Workload, entry: Service, previous: dict[str, Any] | None, jobs: list[Job]

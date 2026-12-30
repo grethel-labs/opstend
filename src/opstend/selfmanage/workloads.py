@@ -272,6 +272,15 @@ def service_id(workload_id: str) -> str:
     return f"wl-{workload_id}"
 
 
+def _latest(previous: dict[str, Any] | None, found: Check) -> dict[str, Any]:
+    """The last crash that was made good: of this round's units or of the entry before."""
+    last: dict[str, Any] = (previous or {}).get("recovered") or {}
+    for name, (exit_code, at) in found.recovered.items():
+        if at > last.get("at", 0):
+            last = {"container": name, "exit_code": exit_code, "at": at}
+    return last
+
+
 def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Service:
     """The application's service entry after this round."""
     history = [*(previous or {}).get("checks", []), str(found.result)][-WINDOW:]
@@ -295,9 +304,7 @@ def record(w: Workload, found: Check, previous: dict[str, Any] | None) -> Servic
         detail=found.detail,
         unchecked_forwarders=found.unchecked,
         lost_data=found.lost,
-        recovered_at=max(
-            [(previous or {}).get("recovered_at", 0), *(at for _, at in found.recovered.values())]
-        ),
+        recovered=_latest(previous, found),
     )
     service.remember_texts("detail")
     return service
