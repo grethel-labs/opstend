@@ -297,6 +297,7 @@ def application(
     units: dict[str, dict[str, Any]] | None = None,
     logs: dict[str, str] | None = None,
     no_look: str = "",
+    with_lines: bool = False,
 ) -> dict[str, Any]:
     """What is known about an application. `failed`: the diagnoses of its last failed
     jobs, newest first; `units` and `logs`: what its containers are and printed just now,
@@ -349,9 +350,13 @@ def application(
         not_checked.append(
             tr("Exit codes of its containers and memory kills right now were not looked at.")
         )
-        not_checked.append(
-            tr("Lines of logs are not repeated here; an administrator sees them in the web app.")
-        )
+        if not with_lines:
+            not_checked.append(
+                tr(
+                    "Lines of logs are not repeated here; an administrator sees them in the web "
+                    "app."
+                )
+            )
     for need in dependencies:
         if need.get("text") and need.get("required"):
             fact = found.fact(

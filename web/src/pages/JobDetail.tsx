@@ -249,7 +249,7 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </div>
       )}
-      {["failed", "rolled_back"].includes(j.state) && <Diagnosis id="why" path={`/api/diagnose/jobs/${encodeURIComponent(j.id)}`}
+      {["failed", "rolled_back"].includes(j.state) && <Diagnosis id="why" title={t("Why did this fail?")} path={`/api/diagnose/jobs/${encodeURIComponent(j.id)}`}
         there={j.target.startsWith("workload/") ? { to: `/apps/${encodeURIComponent(j.target.slice(9))}`, name: t("Open the application") } : undefined} />}
       <div className="grid split">
         <Section id="steps" name={t("Steps")}>

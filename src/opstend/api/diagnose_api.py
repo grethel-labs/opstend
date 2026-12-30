@@ -153,6 +153,7 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                     no_look = tr("Whether its containers run right now was not looked at yet.")
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]
             elsewhere = w.recovery_failed or {}
+            shown = lines and bool(logs) and s.role == Role.ADMIN and in_person(request, s)
             found = diagnose.application(
                 {
                     **doc,
@@ -170,14 +171,15 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 units=units,
                 logs=logs,
                 no_look=no_look,
+                with_lines=shown,
             )
-            if lines and logs and s.role == Role.ADMIN and in_person(request, s):
+            if shown:
                 secrets, complete = await known(w)
                 found["log_lines"] = {n: redact(text, secrets) for n, text in logs.items()}
                 if not complete:
                     found["log_lines_note"] = tr(
-                        "Not every secret of this application could be read, so these lines "
-                        "may still show one."
+                        "A secret of this application could not be read and so could not be "
+                        "hidden. It may be in these lines."
                     )
             return i18n.localize(found)
         if host := host_doc(object_id):

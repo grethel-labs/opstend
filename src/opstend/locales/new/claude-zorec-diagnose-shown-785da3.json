@@ -1,4 +1,10 @@
 {
+ "A secret of this application could not be read and so could not be hidden. It may be in these lines.": {
+  "de": "Ein Geheimnis dieser Anwendung ließ sich nicht lesen und deshalb nicht schwärzen. Es könnte in den Zeilen stehen.",
+  "es": "No se pudo leer un secreto de esta aplicación, así que no se pudo ocultar. Puede estar en estas líneas.",
+  "fr": "Un secret de cette application n'a pas pu être lu ni donc masqué. Il peut se trouver dans ces lignes.",
+  "it": "Non è stato possibile leggere un segreto di questa applicazione, quindi non è stato oscurato. Potrebbe trovarsi in queste righe."
+ },
  "Asking the machine …": {
   "de": "Die Maschine wird gefragt …",
   "es": "Preguntando a la máquina …",
@@ -11,35 +17,35 @@
   "fr": "Cause",
   "it": "Causa"
  },
- "Certain": {
-  "de": "Sicher",
-  "es": "Seguro",
-  "fr": "Certain",
-  "it": "Certo"
+ "Cause certain": {
+  "de": "Ursache sicher",
+  "es": "Causa segura",
+  "fr": "Cause certaine",
+  "it": "Causa certa"
  },
- "Likely": {
-  "de": "Wahrscheinlich",
-  "es": "Probable",
-  "fr": "Probable",
-  "it": "Probabile"
+ "Cause likely": {
+  "de": "Ursache wahrscheinlich",
+  "es": "Causa probable",
+  "fr": "Cause probable",
+  "it": "Causa probabile"
  },
- "Not every secret of this application could be read, so these lines may still show one.": {
-  "de": "Nicht alle Geheimnisse dieser Anwendung ließen sich lesen, deshalb können diese Zeilen noch eines zeigen.",
-  "es": "No se pudieron leer todos los secretos de esta aplicación, así que estas líneas aún podrían mostrar alguno.",
-  "fr": "Tous les secrets de cette application n'ont pas pu être lus : ces lignes peuvent encore en montrer un.",
-  "it": "Non è stato possibile leggere tutti i segreti di questa applicazione, quindi queste righe potrebbero ancora mostrarne uno."
+ "Cause open": {
+  "de": "Ursache offen",
+  "es": "Causa sin aclarar",
+  "fr": "Cause non établie",
+  "it": "Causa non accertata"
+ },
+ "Next step": {
+  "de": "Nächster Schritt",
+  "es": "Siguiente paso",
+  "fr": "Prochaine étape",
+  "it": "Prossimo passo"
  },
  "Not looked at": {
   "de": "Nicht geprüft",
   "es": "No comprobado",
   "fr": "Non vérifié",
   "it": "Non controllato"
- },
- "Not settled": {
-  "de": "Offen",
-  "es": "Sin aclarar",
-  "fr": "Non établi",
-  "it": "Non accertato"
  },
  "Open the application": {
   "de": "Zur Anwendung",
@@ -59,6 +65,12 @@
   "fr": "Ce qui a encore été vu",
   "it": "Che cos'altro si è visto"
  },
+ "What is wrong?": {
+  "de": "Was stimmt nicht?",
+  "es": "¿Qué va mal?",
+  "fr": "Qu'est-ce qui ne va pas ?",
+  "it": "Che cosa non va?"
+ },
  "What it rests on": {
   "de": "Worauf sich das stützt",
   "es": "En qué se basa",
@@ -71,10 +83,10 @@
   "fr": "On n'a pas encore vérifié si ses conteneurs fonctionnent en ce moment.",
   "it": "Non è ancora stato controllato se i suoi container sono in esecuzione."
  },
- "Why?": {
-  "de": "Warum?",
-  "es": "¿Por qué?",
-  "fr": "Pourquoi ?",
-  "it": "Perché?"
+ "Why did this fail?": {
+  "de": "Warum ist das fehlgeschlagen?",
+  "es": "¿Por qué falló?",
+  "fr": "Pourquoi cela a-t-il échoué ?",
+  "it": "Perché non è riuscito?"
  }
 }

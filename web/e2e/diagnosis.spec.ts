@@ -38,8 +38,12 @@ test("a failed job says why, with what it rests on, on a narrow phone too", asyn
   await page.route("**/api/diagnose/jobs/why-1", (route) => route.fulfill({ json: found() }));
   await settled(page, "/jobs/why-1");
   const why = page.getByTestId("diagnosis");
-  await expect(why.getByRole("heading", { name: "Why?" })).toBeVisible();
-  for (const text of ["Port 3001, which Uptime Kuma needs", "Certain", "Stop what holds the port", "The step failed", "Lines of logs are not repeated here."]) {
+  await expect(why.getByRole("heading", { name: "Why did this fail?" })).toBeVisible();
+  await expect(why.getByRole("heading", { name: "Not looked at" })).toBeVisible();
+  // what it rests on is closed for a settled cause
+  await expect(why.getByText("The step failed")).toBeHidden();
+  await why.getByText("What it rests on").click();
+  for (const text of ["Port 3001, which Uptime Kuma needs", "Cause certain", "Next step: Stop what holds the port", "The step failed", "Lines of logs are not repeated here."]) {
     await expect(why).toContainText(text);
   }
   await expect(why.getByRole("button", { name: "Show log lines" })).toHaveCount(0);
@@ -52,6 +56,7 @@ test("a sick application: the stored answer first, log lines only when asked for
   await sick(page, asked);
   await settled(page, "/apps/kuma");
   const why = page.getByTestId("diagnosis");
+  await expect(why.getByRole("heading", { name: "What is wrong?" })).toBeVisible();
   await expect(why).toContainText("Port 3001");
   expect(asked).toContain("?live=0");
   expect(asked).not.toContain("?lines=1");

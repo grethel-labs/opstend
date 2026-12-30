@@ -374,6 +374,8 @@ def test_who_gets_what_of_an_application(client, monkeypatch):
     assert "log_lines" not in client.get(path).json()  # a page view reads no secret
     admin = client.get(path, params={"lines": 1}).json()
     assert SENTINEL in admin["log_lines"]["kuma-app"]
+    # "lines are not repeated" must not stand under the lines
+    assert not any("not repeated" in said for said in admin["not_checked"])
     assert admin["causes"][0]["kind"] == "disk_full"
     for role in ("admin", "operator", "viewer"):
         token = access(client, f"o-{role}", role=role, kind="api")
@@ -542,7 +544,8 @@ def test_lines_say_when_a_secret_could_not_be_hidden(client, monkeypatch):
     client.rt.store.put("workload", "kuma", {**doc, "secrets": {"KEY": "nowhere"}})
     monkeypatch.setattr(client.rt.vault, "reveal", broken)
     found = client.get("/api/diagnose/objects/kuma", params={"lines": 1}).json()
-    assert "secret" in found["log_lines_note"]
+    assert "could not be read" in found["log_lines_note"]
+    assert "may be in these lines" in found["log_lines_note"]
 
 
 def restarted(started):
