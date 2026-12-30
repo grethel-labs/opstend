@@ -230,8 +230,8 @@
   "The old copy stays stopped for {days} day, and one click brings the application back. Data written meanwhile in the new place comes back with it.",
   "days"
  ],
- "The same step failed {count} times before, most recently on {date}": [
-  "The same step failed {count} time before, most recently on {date}"
+ "The same step failed {count} times before": [
+  "The same step failed {count} time before"
  ],
  "The service did not finish loading its data within {hours} hours. It stays installed; look at its logs, then connect it under System services.": [
   "The service did not finish loading its data within {hours} hour. It stays installed; look at its logs, then connect it under System services.",

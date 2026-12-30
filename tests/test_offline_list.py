@@ -22,6 +22,7 @@ OUTSIDE = {
         "/api/events", "/api/audit/archive", "/api/adapter-builds", "/api/adapter-builds/{}",
         "/api/onboarding/tasks/{}", "/api/jobs/{}/panel-result",
         "/api/workloads/{}/access-diagnostics", "/api/diagnose/jobs/{}",
+        "/api/diagnose/objects/{}",
     ],
     "the session, people and what they entered": [
         "/api/account/security", "/api/users", "/api/people/mine", "/api/people/sign-ins",

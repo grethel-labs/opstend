@@ -269,6 +269,12 @@
    ],
    "body": []
   },
+  "GET /api/diagnose/objects/{object_id}": {
+   "required": [
+    "path:object_id"
+   ],
+   "body": []
+  },
   "GET /api/directory": {
    "required": [],
    "body": []
@@ -826,6 +832,14 @@
    "body": []
   },
   "MCP diagnose_job": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP diagnose_object": {
    "required": [
     "body:id"
    ],

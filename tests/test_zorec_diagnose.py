@@ -1,6 +1,7 @@
 """`diagnose_job`: the system finds the facts and the likely cause of a failed job, without
 a model, and never quotes a line of a log."""
 
+import asyncio
 import json
 from datetime import timedelta
 
@@ -12,7 +13,9 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.models import utcnow
+from opstend.i18n import tr
 from opstend.runtime import Runtime
+from opstend.workloads import manager, plan
 from test_ai_tools import Mcp, access
 
 SENTINEL = "zq-raw-log-line-7731"
@@ -294,3 +297,220 @@ def test_the_machine_of_a_job_comes_from_its_steps_when_its_target_has_none(clie
     stored(client, job)
     answer = client.get("/api/diagnose/jobs/diag2").json()
     assert not any("No machine" in said for said in answer["not_checked"])
+
+
+# -- an application, a host, a service ----------------------------------------------------
+
+
+def app_facts(**more):
+    return {"id": "w1", "name": "App", "state": "running", "recovery_failed": {}, **more}
+
+
+def of_app(**more):
+    more.setdefault("app", app_facts())
+    return checked(diagnose.application(**more))
+
+
+def test_an_application_without_a_fault_says_so_and_names_no_cause():
+    found = of_app(units={"w1-app": {"running": True, "status": "running", "restarts": 0}})
+    assert found["causes"] == []
+    assert "nothing" in found["summary"].lower()
+
+
+def test_a_stopped_unit_is_named_and_its_log_read_without_being_quoted():
+    found = of_app(
+        units={"w1-app": {"running": False, "status": "exited", "restarts": 4}},
+        logs={"w1-app": f"bind: address already in use {SENTINEL}"},
+    )
+    assert (top(found)["kind"], top(found)["certainty"]) == ("port_in_use", "likely")
+
+
+def test_a_stopped_unit_nothing_explains_is_still_a_cause():
+    found = of_app(units={"w1-app": {"running": False, "status": "exited", "restarts": 0}})
+    assert (top(found)["kind"], top(found)["certainty"]) == ("stopped", "likely")
+
+
+def test_a_full_disk_and_a_dependency_that_is_not_there():
+    host = {
+        "id": "linux:a",
+        "shown_name": "a",
+        "health": "ok",
+        "capacity": {"disk_gb": 100},
+        "usage": {"disk_gb": 99},
+    }
+    needed = [{"title": "Directory", "required": True, "connected": False, "text": "Not there."}]
+    found = of_app(host=host, dependencies=needed, app=app_facts(state="failed"))
+    assert {c["kind"] for c in found["causes"]} == {"disk_full", "dependency"}
+
+
+def test_without_a_live_look_it_says_what_was_not_looked_at():
+    found = of_app()
+    assert any("operator" in said for said in found["not_checked"])
+
+
+def test_a_host_that_does_not_report_is_a_cause():
+    host = {"id": "linux:a", "shown_name": "a", "health": "unknown", "capacity": {}, "usage": {}}
+    found = checked(diagnose.machine(host))
+    assert top(found)["kind"] == "host_silent"
+
+
+def units_say(client, monkeypatch, log):
+    from opstend.workloads.backends import UnitState, podman
+
+    async def states(self, runner, names, **kw):
+        return {n: UnitState(False, "exited", 3) for n in names}
+
+    async def log_tail(self, runner, name, lines=60):
+        return log
+
+    monkeypatch.setattr(podman.PodmanBackend, "states", states)
+    monkeypatch.setattr(podman.PodmanBackend, "log_tail", log_tail)
+
+
+def test_who_gets_what_of_an_application(client, monkeypatch):
+    units_say(client, monkeypatch, f"no space left on device {SENTINEL}")
+    path = "/api/diagnose/objects/kuma"
+    admin = client.get(path).json()
+    assert SENTINEL in admin["log_lines"]["kuma-app"]
+    assert admin["causes"][0]["kind"] == "disk_full"
+    for role in ("admin", "operator", "viewer"):
+        token = access(client, f"o-{role}", role=role, kind="api")
+        answer = client.get(path, headers={"authorization": f"Bearer {token}"})
+        assert answer.status_code == 200, answer.text
+        assert SENTINEL not in answer.text and "log_lines" not in answer.json()
+        kinds = [c["kind"] for c in answer.json()["causes"]]
+        assert ("disk_full" in kinds) == (role != "viewer"), role
+    mcp = Mcp(client, access(client, "bot"))
+    failed, text, _ = mcp.call("diagnose_object", id="kuma")
+    assert not failed and "disk_full" in text and SENTINEL not in text
+
+
+def test_a_host_and_a_service_are_objects_too(client):
+    assert client.get("/api/diagnose/objects/linux:nuc-c").json()["target"]["kind"] == "host"
+    assert client.get("/api/diagnose/objects/media").json()["target"]["kind"] == "service"
+    assert client.get("/api/diagnose/objects/nope").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "error, kind, certainty, said",
+    [
+        (
+            "Error: initializing source docker://x: toomanyrequests: You have reached your limit",
+            "registry_limit",
+            "sure",
+            "registry",
+        ),
+        (
+            "Error: initializing source docker://x/y:1: reading manifest 1: manifest unknown",
+            "image_unavailable",
+            "likely",
+            "image",
+        ),
+    ],
+)
+def test_what_a_step_really_says_names_the_cause(error, kind, certainty, said):
+    cause = top(checked(run(failed_job(error=error))))
+    assert (cause["kind"], cause["certainty"]) == (kind, certainty)
+    assert said in cause["text"]
+
+
+class NothingListens:
+    async def run(self, *args, **kwargs):
+        raise OSError("not here")
+
+
+def said_by_the_deployment():
+    """OpsTend's own message about a taken port, from the code that writes it."""
+    return asyncio.run(manager.port_failure("Start app", ("10.0.0.1", 80), NothingListens()))
+
+
+def said_by_the_check_before(monkeypatch):
+    monkeypatch.setattr(plan, "port_clashes", lambda *a, **k: [plan.Clash(3001, "python3", True)])
+    return tr("a cannot take {name}: {why}", name="App", why=plan.port_conflicts(None, None, [])[0])
+
+
+def test_a_taken_port_is_known_by_the_message_itself_not_its_words(monkeypatch):
+    for said, port in (
+        (said_by_the_deployment(), "80"),
+        (said_by_the_check_before(monkeypatch), "3001"),
+    ):
+        job = failed_job(error=said)
+        assert job.steps[0].i18n.get("error"), "the step keeps the message's own key"
+        cause = top(checked(run(job)))
+        assert (cause["kind"], cause["certainty"]) == ("port_in_use", "sure")
+        assert port in cause["text"]
+
+
+def test_an_application_that_asks_too_often_is_no_registry_limit():
+    seen = trial(container(log="API said: toomanyrequests"))
+    kinds = [c["kind"] for c in run(failed_job(trial=seen))["causes"]]
+    assert "registry_limit" not in kinds
+
+
+def test_the_sentence_names_the_application_not_the_job():
+    job = failed_job(error="connect: no route to host")
+    job.title = "Install App"
+    assert top(run(job, subject="App"))["text"].startswith("App could not reach")
+
+
+def test_values_of_a_machine_with_room_are_not_told():
+    host = {
+        "id": "linux:a",
+        "shown_name": "a",
+        "capacity": {"disk_gb": 100, "memory_mb": 8000},
+        "usage": {"disk_gb": 30, "memory_mb": 1000},
+    }
+    texts = " ".join(f["text"] for f in run(failed_job(), host=host)["facts"])
+    assert "Disk of" not in texts and "Memory of" not in texts
+    # asked about the machine itself, its values are the answer
+    said = " ".join(f["text"] for f in diagnose.machine(host)["facts"])
+    assert "30 of 100" in said and "1000 of 8000" in said
+
+
+def ended(job, name, of=None, limit=False):
+    at = int(job.steps[0].finished_at.timestamp())
+    return {"at": at - 30, "name": name, "of": of, "limit": limit}
+
+
+def test_memory_that_ended_something_of_the_application_is_the_likely_cause():
+    job = failed_job()
+    of = {"kind": "container", "name": "w1-db", "app": "w1"}
+    found = checked(run(job, memory=[ended(job, "postgres", of)]))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("out_of_memory", "likely")
+
+
+def test_memory_that_ended_something_else_leaves_it_open():
+    job = failed_job()
+    other = {"kind": "container", "name": "other-db", "app": "other"}
+    cause = top(checked(run(job, memory=[ended(job, "postgres", other)])))
+    assert (cause["kind"], cause["certainty"]) == ("out_of_memory", "open")
+    # another one that only reached its own limit says nothing about the machine
+    assert run(job, memory=[ended(job, "postgres", other, limit=True)])["causes"] == []
+
+
+def test_the_sentences_carry_no_clock_time_the_page_shows_it():
+    job = failed_job(job_id="now")
+    earlier = failed_job(job_id="old", ago=30)
+    changed = failed_job(job_id="changed", ago=5)
+    changed.state = JobState.SUCCEEDED
+    found = run(job, others=[job, earlier, changed], memory=[ended(job, "app-db")])
+    timed = [f for f in found["facts"] if "at" in f]
+    assert len(timed) >= 4
+    assert not any("UTC" in f["text"] for f in found["facts"])
+
+
+def test_an_application_hit_by_memory_lately_says_so_an_old_end_does_not():
+    now = int(utcnow().timestamp())
+    of = {"kind": "container", "name": "w1-app", "app": "w1"}
+    app = app_facts(state="failed", services=[{"name": "app"}])
+    recent = of_app(app=app, memory=[{"at": now - 3600, "name": "java", "of": of}])
+    assert (top(recent)["kind"], top(recent)["certainty"]) == ("out_of_memory", "likely")
+    old = of_app(app=app, memory=[{"at": now - 20 * 86400, "name": "java", "of": of}])
+    assert "out_of_memory" not in [c["kind"] for c in old["causes"]]
+
+
+def test_a_disk_full_for_everyone_but_root_counts_as_full():
+    # ext4 keeps 5 % back for root: a completely full disk reads as little as 92 % used.
+    cause = top(no_space(host=machine_with_disk(92)))
+    assert (cause["kind"], cause["certainty"]) == ("disk_full", "sure")
