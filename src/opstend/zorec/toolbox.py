@@ -218,20 +218,8 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
                 )
             return "The person now has a button for this. Nothing has happened yet."
 
-        if tool.host_access or tool.application_access:
-            lead = ""
-        elif agent and toolbox.prepare is not None:
-            lead = (
-                "Prepares a job now and returns its id, or why it could not be prepared. "
-                "The job waits until a person approves it in OpsTend. "
-            )
-        elif agent:
-            lead = "Records what a person could do in OpsTend; prepares nothing. "
-        else:
-            lead = (
-                "Offers the person a button. Only if they press it is a job prepared, "
-                "which they then approve. "
-            )
+        own = tool.host_access or tool.application_access
+        lead = "" if own else offer_lead(toolbox, agent=agent)
         spec = types.Tool(
             name=tool.name,
             description=lead + tool.description.replace("It does NOT run: ", ""),
@@ -240,6 +228,21 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
         return server.Local(spec, offer)
 
     return [make(tool) for tool in toolbox.changing(human_admin_offer=not agent)]
+
+
+def offer_lead(toolbox: Toolbox, *, agent: bool = False) -> str:
+    """What a changing tool's description begins with: what a call of it does."""
+    if agent and toolbox.prepare is not None:
+        return (
+            "Prepares a job now and returns its id, or why it could not be prepared. "
+            "The job waits until a person approves it in OpsTend. "
+        )
+    if agent:
+        return "Records what a person could do in OpsTend; prepares nothing. "
+    return (
+        "Offers the person a button. Only if they press it is a job prepared, "
+        "which they then approve. "
+    )
 
 
 def _own_title(tool: Tool, arguments: dict[str, Any]) -> str:

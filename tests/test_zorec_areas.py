@@ -1,0 +1,151 @@
+"""Zorec sees one tool for an area and says with `what` which one of it he wants: fewer
+tools for a small window, and not one thing more that he may do."""
+
+# ruff: noqa: F811 (the fixture `client` is imported)
+import json
+
+from opstend.ai_tools import server
+from opstend.ai_tools.catalog import BY_NAME, FOR_ZOREC
+from opstend.api.auth import Role, Session
+from opstend.zorec import areas
+from opstend.zorec.providers import Reply, ToolCall, ToolSpec
+from test_zorec_tools import Model, asks, client  # noqa: F401
+
+
+def specs(*names):
+    made = (server.spec(BY_NAME[n]) for n in names)
+    return [ToolSpec(t.name, t.description, dict(t.input_schema)) for t in made]
+
+
+def every():
+    return specs(*(t.name for t in FOR_ZOREC))
+
+
+ALONE = {
+    "fleet_overview",
+    "list_subscriptions",
+    "read_password_manager_now",
+    "diagnose_object",
+    "search_docs",
+    "list_settings",
+    "cluster_status",
+    "prepare_directory_group",
+    "prepare_proxmox_firewall_change",
+    "prepare_unifi_firewall_change",
+    "prepare_vm_or_container_action",
+    "prepare_update_rollout",
+    "prepare_network_fix",
+    "prepare_host_change",
+    "prepare_setting",
+    "request_application_operation",
+}
+
+
+def test_every_tool_of_zorec_is_in_one_area_or_stands_alone_on_purpose():
+    members = [name for area in areas.AREAS.values() for name in area["what"]]
+    assert len(members) == len(set(members))
+    assert set(members) | ALONE == {t.name for t in FOR_ZOREC}
+    assert not set(members) & ALONE
+    for area in areas.AREAS.values():
+        # looking and changing never share a tool, and `what` names are distinct
+        assert len({BY_NAME[n].changes for n in area["what"]}) == 1
+        assert len({what for what, _ in area["what"].values()}) == len(area["what"])
+        assert not any("what" in BY_NAME[n].params for n in area["what"])
+    assert not set(areas.AREAS) & {t.name for t in FOR_ZOREC}
+
+
+def test_the_merged_list_is_half_as_long_and_much_smaller():
+    merged = areas.merge(every(), lead="")
+    assert len(merged) == len(areas.AREAS) + len(ALONE)
+
+    def size(found):
+        return sum(len(s.name) + len(s.description) + len(json.dumps(s.schema)) for s in found) // 3
+
+    assert size(merged) < size(every()) * 0.75
+
+
+def test_an_area_offers_only_what_it_was_given():
+    merged = {
+        s.name: s
+        for s in areas.merge(specs("prepare_subscription_follow", "fleet_overview"), lead="Lead. ")
+    }
+    assert set(merged) == {"prepare_subscription", "fleet_overview"}
+    area = merged["prepare_subscription"]
+    assert area.schema["properties"]["what"]["enum"] == ["follow"]
+    assert area.schema["required"] == ["what"]
+    assert area.description.startswith("Lead. ") and "needs id" in area.description
+    assert "disconnect" not in area.description
+
+
+def test_a_call_of_an_area_is_the_call_of_its_tool():
+    offered = {s.name: s for s in every()}
+    call = ToolCall("c1", "about_systems", {"what": "storage", "id": "nuc", "search": ""})
+    found = areas.resolve(call, offered)
+    assert (found.id, found.name, found.arguments) == ("c1", "host_storage", {"id": "nuc"})
+    plain = ToolCall("c2", "fleet_overview", {})
+    assert areas.resolve(plain, offered) is plain
+
+
+def test_a_wrong_or_missing_what_says_which_there_are():
+    offered = {s.name: s for s in specs("prepare_subscription_follow")}
+    for arguments in ({}, {"what": "disconnect_vault"}, {"what": ["follow"]}):
+        said = areas.resolve(ToolCall("c", "prepare_subscription", arguments), offered)
+        assert isinstance(said, str) and said.endswith("what is one of: follow")
+
+
+def test_an_argument_of_a_neighbour_is_not_dropped_in_silence():
+    offered = {s.name: s for s in every()}
+    said = areas.resolve(ToolCall("c", "about_systems", {"what": "list", "id": "nuc"}), offered)
+    assert isinstance(said, str) and "id" in said and "list" in said
+
+
+def test_the_rules_name_the_tools_as_zorec_sees_them():
+    said = areas.renamed("call diagnose_job or diagnose_object first", every())
+    assert said == 'call about_jobs (what="why") or diagnose_object first'
+    assert areas.renamed("call diagnose_job first", specs("fleet_overview")) == (
+        "call diagnose_job first"
+    )
+
+
+def ask(client, *calls):
+    model = Model(*calls, Reply("Done.", "m"))
+    client.use(model)
+    r = client.post("/api/zorec", json={"question": "Look at the systems please", "mode": "edit"})
+    assert r.status_code == 200, r.text
+    return model, r.json()
+
+
+def test_zorec_is_told_the_values_and_tries_again(client):
+    model, said = ask(
+        client,
+        asks(("about_systems", {"what": "everything"})),
+        asks(("about_systems", {"what": "list"})),
+    )
+    shown = {s.name for s in model.chats[0]["tools"]}
+    assert "about_systems" in shown and "list_systems" not in shown
+    first, second = [m for m in model.chats[2]["messages"] if m["role"] == "tool"]
+    assert first["is_error"] and "what is one of: list, one, memory, storage" in first["content"]
+    assert not second["is_error"] and "nuc" in second["content"]
+    # the history stays as the model wrote it; the person reads the usual title
+    assert second["call"].name == "about_systems"
+    assert said["used"] == ["Systems"]
+
+
+def test_a_change_through_an_area_is_still_only_a_button(client):
+    before = {j["id"] for j in client.get("/api/jobs").json()}
+    app = client.get("/api/workloads").json()[0]["id"]
+    _, said = ask(
+        client, asks(("prepare_application", {"what": "action", "id": app, "action": "restart"}))
+    )
+    (offer,) = said["actions"]
+    assert offer["tool"] == "prepare_application_action"
+    assert {j["id"] for j in client.get("/api/jobs").json()} == before
+
+
+def test_an_area_keeps_to_the_rights_of_the_person(client):
+    for role, there in ((Role.OPERATOR, False), (Role.ADMIN, True)):
+        person = Session("", "demo", "Demo", role, "", float("inf"), "en")
+        offered = server.allowed(person, FOR_ZOREC)
+        merged = {s.name: s for s in areas.merge(specs(*(t.name for t in offered)), lead="")}
+        values = merged["prepare_subscription"].schema["properties"]["what"]["enum"]
+        assert ("disconnect_vault" in values) is there
