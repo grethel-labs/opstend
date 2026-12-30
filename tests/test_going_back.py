@@ -73,8 +73,8 @@ def test_a_waiting_change_that_asks_for_a_proof_is_named(tmp_path):
 def test_a_chosen_memory_limit_is_named(tmp_path):
     store = _store(tmp_path)
     store.put("workload", "m", {"id": "m", "name": "Docs", "memory": {"web": 3072}})
-    assert ("Docs", "memory") in _lost(tmp_path, "1.213.12")
-    assert ("Docs", "memory") not in _lost(tmp_path, "1.214.0")
+    assert ("Docs", "memory") in _lost(tmp_path, "1.214.0")
+    assert ("Docs", "memory") not in _lost(tmp_path, "1.215.0")
     assert "Docs" in going_back.said([["Docs", "memory"]])
 
 

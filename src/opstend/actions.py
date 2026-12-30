@@ -5906,7 +5906,10 @@ class LiveBackend:
             room: dict[str, str] = {}
             if p.get("no_room"):
                 room["skip"] = tr("There is no room to try it beside the running application.")
-            return dict(await ops.configure(current, target, untried=_untried(p), **room))
+            done = dict(await ops.configure(current, target, untried=_untried(p), **room))
+            if note := sizing.said(current, target, done.get("note") or ""):
+                done["note"] = note
+            return done
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend
             from opstend.workloads.models import NetworkPolicy

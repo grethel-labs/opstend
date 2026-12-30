@@ -1,4 +1,10 @@
 {
+ "A backup first. If the change fails, it goes back.": {
+  "de": "Zuerst ein Backup. Scheitert die Änderung, wird zurückgesetzt.",
+  "es": "Primero una copia de seguridad. Si el cambio falla, se vuelve atrás.",
+  "fr": "D'abord une sauvegarde. Si le changement échoue, on revient en arrière.",
+  "it": "Prima un backup. Se la modifica fallisce, si torna indietro."
+ },
  "A memory limit is chosen by a person on the application's page, never by an AI.": {
   "de": "Eine Speichergrenze wählt ein Mensch auf der Seite der Anwendung, nie eine KI.",
   "es": "Un límite de memoria lo elige una persona en la página de la aplicación, nunca una IA.",
@@ -130,6 +136,12 @@
   "es": "{said}. Memoria: {sizes}",
   "fr": "{said}. Mémoire : {sizes}",
   "it": "{said}. Memoria: {sizes}"
+ },
+ "{service} now has at most {mb} MB.": {
+  "de": "{service} hat jetzt höchstens {mb} MB.",
+  "es": "{service} tiene ahora como máximo {mb} MB.",
+  "fr": "{service} a maintenant au plus {mb} Mo.",
+  "it": "{service} ha ora al massimo {mb} MB."
  },
  "{service} stays at the {chosen} MB you chose; the new version suggests {suggested} MB": {
   "de": "{service} bleibt bei den gewählten {chosen} MB; die neue Version schlägt {suggested} MB vor",

@@ -2284,6 +2284,8 @@ def routes(
             s.user,
             reason=not_tried()
             if w.state == WorkloadState.FAILED
+            else tr("A backup first. If the change fails, it goes back.")
+            if sizes.get("no_room")
             else joined(
                 [
                     tried_reason(

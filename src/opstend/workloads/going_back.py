@@ -66,7 +66,7 @@ SINCE: dict[str, str] = {
     "closed-off": "0.30.0",
     "name-access": "0.41.0",
     "name-sign-in": "1.50.0",
-    sizing.FEATURE: "1.214.0",
+    sizing.FEATURE: "1.215.0",
 }
 
 

@@ -140,6 +140,15 @@ def test_a_job_changes_only_what_it_asked_for_whatever_happened_since():
     assert reset.memory == {"broker": 64} and limits(reset)["web"] == limits(w)["web"]
 
 
+def test_the_finished_job_says_the_new_limits_first():
+    w, adapter = installed()
+    after = sizing.sized(w, adapter, {"broker": 256})
+    assert sizing.said(w, after, "The backup stayed here.") == (
+        "broker now has at most 256 MB. The backup stayed here."
+    )
+    assert sizing.said(w, w, "The backup stayed here.") == "The backup stayed here."
+
+
 @pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "the adapter's"])
 def test_running_out_of_memory_names_the_chosen_limit_and_offers_the_suggested_one(chosen):
     w, adapter = installed()
@@ -270,6 +279,7 @@ def test_no_room_to_try_it_beside_the_running_one_is_said_before(client):
     alone = ask(client, memory={"app": wanted}, allow_without_trial=True)
     assert alone.status_code == 200, alone.text
     assert "changed without a trial" in alone.json()["steps"][0]["effect"]
+    assert alone.json()["reason"] == "A backup first. If the change fails, it goes back."
     params = alone.json()["steps"][0]["params"]
     assert (
         params["untried"] is True

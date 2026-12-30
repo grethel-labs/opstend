@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 
 if TYPE_CHECKING:
     from opstend.workloads.catalog import Adapter
@@ -67,6 +67,17 @@ def sized(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> Workload:
     _set(out, {name: defaults[name] for name in w.memory if name in defaults} | chosen)
     out.memory = dict(chosen)
     return out
+
+
+def said(before: Workload, after: Workload, then: str) -> str:
+    """What a finished change says: the new limits first, then `then`."""
+    old = {s.name: s.memory_mb for s in before.services}
+    new = [
+        tr("{service} now has at most {mb} MB.", service=s.name, mb=s.memory_mb)
+        for s in after.services
+        if old.get(s.name, s.memory_mb) != s.memory_mb
+    ]
+    return joined([*new, then], " ") if new else then
 
 
 def put_on(target: Workload, chosen: dict[str, int]) -> None:
