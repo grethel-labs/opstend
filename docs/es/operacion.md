@@ -358,7 +358,7 @@ Para devolver una copia: detenga la aplicación en OpsTend y después, en su ser
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
 sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
-sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
 ```
 
 Se reemplaza lo que hay ahora en el volumen; la copia se queda. Los archivos pasan al rango de usuarios del contenedor de la aplicación, aunque haya cambiado desde la copia. Inicie la aplicación en OpsTend.

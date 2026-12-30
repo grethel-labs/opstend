@@ -409,7 +409,7 @@ To put a copy back: stop the application in OpsTend, then on its server, with th
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
 sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
-sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
 ```
 
 What the volume holds now is replaced; the copy stays. The files move to the user range of the application's container, also when that changed since the copy was made. Start the application in OpsTend.

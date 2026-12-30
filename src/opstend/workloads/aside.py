@@ -138,7 +138,7 @@ def how_to_get_back(db: Store, entry: dict[str, Any]) -> str:
         host=name_of(db, str(entry["host"])),
         until=str(entry["until"])[:10],
         command=f"sudo opstend volume-aside-back {PREFIX}{entry['id']} "
-        f"opstend-{entry['application']}-{entry['name']}",
+        f"opstend-{entry['application']}-{entry['name']} --replace",
     )
 
 

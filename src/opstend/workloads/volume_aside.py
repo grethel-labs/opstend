@@ -262,7 +262,14 @@ def put_back(source: str, target: str) -> None:
     _sync(folder)
 
 
-def cli_back(source: str, target: str) -> int:
+def cli_back(source: str, target: str, replace: bool = False) -> int:
+    if not replace:
+        print(
+            f"This replaces what {target} holds now with {source}. What is there now is not "
+            "kept. Stop the application first, then run the command with --replace.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         put_back(source, target)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:

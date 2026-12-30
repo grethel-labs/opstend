@@ -370,7 +370,7 @@ Eine Kopie zurücklegen: die Anwendung in OpsTend stoppen, dann auf ihrem Server
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
 sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
-sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
 ```
 
 Was jetzt im Volume liegt, wird ersetzt; die Kopie bleibt. Die Dateien wandern in den Benutzerbereich des Containers der Anwendung, auch wenn der sich seit der Kopie geändert hat. Danach die Anwendung in OpsTend starten.

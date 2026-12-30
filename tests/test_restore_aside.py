@@ -252,5 +252,8 @@ async def test_the_finished_job_says_what_is_kept_and_how_to_get_it_back(monkeyp
     [kept] = aside.entries(store)
     said = str(result[NOTE])
     assert "1.0 GB" in said and kept["until"][:10] in said and "a" in said
-    assert f"sudo opstend volume-aside-back opstend-aside-{kept['id']} opstend-notes-db" in said
+    assert (
+        f"sudo opstend volume-aside-back opstend-aside-{kept['id']} opstend-notes-db --replace"
+        in said
+    )
     assert "Delete now" in said and "Stop the application" in said

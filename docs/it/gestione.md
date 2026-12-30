@@ -363,7 +363,7 @@ Per rimettere una copia: fermare l'applicazione in OpsTend, poi sul suo server, 
 ```sh
 sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
 sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
-sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
 ```
 
 Ciò che il volume contiene ora viene sostituito; la copia resta. I file passano nell'intervallo di utenti del contenitore dell'applicazione, anche se è cambiato dopo la copia. Poi avviare l'applicazione in OpsTend.

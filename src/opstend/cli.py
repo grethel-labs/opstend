@@ -436,6 +436,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     back.add_argument("copy", help="the kept copy, opstend-aside-…")
     back.add_argument("volume", help="the application's volume, opstend-<application>-<name>")
+    back.add_argument(
+        "--replace", action="store_true", help="yes: what the volume holds now is not kept"
+    )
     sub.add_parser(
         "storage-mounts",
         help="say whether the file systems of the volumes are mounted (reads only, root)",
@@ -832,7 +835,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "volume-aside-back":
         from opstend.workloads import volume_aside
 
-        return volume_aside.cli_back(args.copy, args.volume)
+        return volume_aside.cli_back(args.copy, args.volume, args.replace)
     if args.command == "storage-mounts":
         from opstend.workloads import storage_mounts
 

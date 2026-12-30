@@ -245,3 +245,12 @@ def test_the_agent_takes_the_command_without_arguments_only():
                  [OWN_COMMAND, "volume-aside-back"]):  # a person's command alone  # fmt: skip
         with pytest.raises(PermissionError):
             check(argv)
+
+
+def test_the_command_replaces_only_when_told_to(host, monkeypatch, capsys):
+    done = []
+    monkeypatch.setattr(volume_aside, "put_back", lambda source, target: done.append(target))
+    assert volume_aside.cli_back(TARGET, SOURCE) == 1 and done == []
+    said = capsys.readouterr().err
+    assert "replaces what" in said and "is not kept" in said and "--replace" in said
+    assert volume_aside.cli_back(TARGET, SOURCE, replace=True) == 0 and done == [SOURCE]
