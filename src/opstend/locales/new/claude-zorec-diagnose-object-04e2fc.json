@@ -17,12 +17,6 @@
   "fr": "Vérifiez que la machine est allumée et qu'OpsTend peut la joindre",
   "it": "Controlla che la macchina sia accesa e che OpsTend possa raggiungerla"
  },
- "Check the name and version of the image, and whether it needs a sign-in": {
-  "de": "Prüfe Name und Version des Images und ob dafür eine Anmeldung nötig ist",
-  "es": "Comprueba el nombre y la versión de la imagen y si requiere iniciar sesión",
-  "fr": "Vérifiez le nom et la version de l'image, et si une connexion est nécessaire",
-  "it": "Controlla il nome e la versione dell'immagine e se richiede un accesso"
- },
  "Exit codes of its containers and memory kills right now were not looked at.": {
   "de": "Exit-Codes ihrer Container und Abbrüche wegen Speichermangel wurden gerade nicht angesehen.",
   "es": "No se miraron los códigos de salida de sus contenedores ni los cierres por falta de memoria.",
@@ -34,12 +28,6 @@
   "es": "Trabajo fallido «{title}»: {cause}",
   "fr": "Tâche échouée « {title} » : {cause}",
   "it": "Lavoro fallito «{title}»: {cause}"
- },
- "Give it more memory or free memory on the machine, then try again": {
-  "de": "Gib ihr mehr Speicher oder mach Speicher auf der Maschine frei und versuche es dann erneut",
-  "es": "Dale más memoria o libera memoria en la máquina y vuelve a intentarlo",
-  "fr": "Donnez-lui plus de mémoire ou libérez de la mémoire sur la machine, puis réessayez",
-  "it": "Dalle più memoria o libera memoria sulla macchina, poi riprova"
  },
  "It needs the {service} service: {reason}": {
   "de": "Sie braucht den Dienst {service}: {reason}",
@@ -202,12 +190,6 @@
   "es": "No hay ninguna aplicación, máquina ni servicio con este ID.",
   "fr": "Aucune application, machine ni service n'a cet identifiant.",
   "it": "Non esiste alcuna applicazione, macchina o servizio con questo ID."
- },
- "Wait some hours, or use a mirror of the registry, then run the job again": {
-  "de": "Warte einige Stunden oder nutze einen Spiegel des Registers und starte den Auftrag dann erneut",
-  "es": "Espera unas horas o usa un espejo del registro y vuelve a ejecutar el trabajo",
-  "fr": "Attendez quelques heures, ou utilisez un miroir du registre, puis relancez la tâche",
-  "it": "Attendi qualche ora, o usa un mirror del registro, poi esegui di nuovo il lavoro"
  },
  "Whether its containers run right now was not looked at: that needs the role operator or more.": {
   "de": "Ob ihre Container gerade laufen, wurde nicht angesehen: dafür braucht es mindestens die Rolle Operator.",

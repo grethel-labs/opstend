@@ -568,3 +568,20 @@ def test_restarts_just_now_are_read_as_the_case_at_hand():
     now = (utcnow() - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S.123456 +0000 UTC")
     found = of_app(units=restarted(now), logs={"w1-app": "bind: address already in use"})
     assert top(found)["kind"] == "port_in_use"
+
+
+def test_a_next_step_names_only_what_can_really_be_done():
+    # A port cannot be given to an installed application, its memory limit cannot be
+    # changed, and OpsTend keeps no mirror of a registry.
+    steps = [
+        top(run(failed_job(error="listen: address already in use")))["next_step"],
+        top(run(failed_job(trial=trial(container(oom=True)))))["next_step"],
+        top(run(failed_job(error="toomanyrequests")))["next_step"],
+        top(run(failed_job(error="Vault is sealed")))["next_step"],
+    ]
+    assert "choose another host" in steps[0] and "give the application" not in steps[0]
+    assert "more memory to" not in steps[1] and "host with more memory" in steps[1]
+    assert not steps[1].startswith("Give")
+    assert "mirror" not in steps[2]
+    assert "Settings, Secrets" in steps[3]
+    assert not any("run the job again" in step for step in steps)
