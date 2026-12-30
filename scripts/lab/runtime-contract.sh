@@ -10,7 +10,8 @@
 # or guests on it. scripts/lab/proxmox-lab.sh makes such machines (8 GB for `proxmox`,
 # 6 GB for `debian`), scripts/lab/pve-node-install.sh turns one into a Proxmox VE server.
 #
-# RUNTIMES picks some of them, e.g. RUNTIMES=libvirt-vm. Further arguments go to pytest.
+# RUNTIMES picks some of them, e.g. RUNTIMES=libvirt-vm. IMAGE_STORE is a folder that may
+# hold the images already (scripts/ci/test-registry.sh fills it). Further arguments go to pytest.
 # Not shown by it: a new virtual machine joining the fleet (tests/runtime_contract/contract_real.py).
 set -eu
 KIND="${1:-}"
@@ -39,7 +40,7 @@ registry() {
   store="$(mktemp -d)"
   grep -E '/(haproxy|curl):' scripts/ci/images.txt >"$store/images.txt"
   IMAGES="$store/images.txt" MAIN_IMAGES="$store/images.txt" TEST_REGISTRY_ADDRESS="$REGISTRY" \
-    scripts/ci/test-registry.sh "$(command -v docker-registry)" "$store/data"
+    scripts/ci/test-registry.sh "$(command -v docker-registry)" "${IMAGE_STORE:-$store/data}"
   export OPSTEND_CONTRACT_REGISTRY="$REGISTRY"  # for the virtual machines made here
 }
 

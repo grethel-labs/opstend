@@ -270,6 +270,29 @@ def test_the_host_jobs_get_their_images_before_their_tests():
         assert images < run < checked, name
 
 
+def test_the_contract_of_the_runtimes_runs_with_real_programs():
+    """Podman on every pull request, after the images are there; a virtual machine every
+    night and when what makes it changes."""
+    steps = jobs("ci.yml")["rehearsal"]["steps"]
+    podman = next(i for i, s in enumerate(steps) if "tests/runtime_contract" in s.get("run", ""))
+    images = next(
+        i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/test-images"
+    )
+    checked = next(
+        i for i, s in enumerate(steps) if "test-registry.sh --missing" in s.get("run", "")
+    )
+    assert images < podman < checked and steps[podman]["env"] == {"OPSTEND_CONTRACT": "podman"}
+    assert jobs("nightly.yml")["contract"] == {"uses": "./.github/workflows/runtime-contract.yml"}
+    text = (ROOT / ".github/workflows/runtime-contract.yml").read_text()
+    changes = yaml.safe_load(text)[True]["pull_request"]["paths"]  # YAML reads `on` as true
+    for name in changes:
+        assert (ROOT / name.removesuffix("/**")).exists(), name
+    # The cache ci.yml fills: a key of its own would never be found.
+    key = re.compile(r"key: (test-images-.*)")
+    action = (ROOT / ".github/actions/test-images/action.yml").read_text()
+    assert set(key.findall(text)) == set(key.findall(action))
+
+
 REGISTRY = ROOT / "scripts/ci/test-registry.sh"
 
 
@@ -1049,7 +1072,7 @@ def test_the_whole_suite_runs_every_night_and_only_the_report_may_write():
     assert workflow["jobs"]["ci"] == {"uses": "./.github/workflows/ci.yml"}
     report = workflow["jobs"]["report"]
     assert workflow["jobs"]["images"]["steps"][-1]["run"] == "scripts/ci/test-registry.sh --tags"
-    assert report["needs"] == ["ci", "images"]
+    assert report["needs"] == ["ci", "contract", "images"]
     assert report["if"] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
     assert report["permissions"] == {"contents": "read", "issues": "write"}
 

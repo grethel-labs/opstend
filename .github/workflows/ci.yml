@@ -330,6 +330,13 @@ jobs:
         env:
           ENTRY_HOST: "1"
         run: uv run pytest -m entry -n 0 tests/integration/test_rehearsal_host.py -v -s --durations=5
+      # What the contract of the runtimes promises, with real Podman. Virtual machines with
+      # libvirt: runtime-contract.yml; Proxmox VE: scripts/lab/runtime-contract.sh.
+      - name: The contract of the runtimes, with Podman
+        if: ${{ !cancelled() }}
+        env:
+          OPSTEND_CONTRACT: podman
+        run: uv run pytest -m entry -n 0 tests/runtime_contract -v --durations=5
       - name: No test asked for an image that is not listed
         if: ${{ !cancelled() }}
         run: scripts/ci/test-registry.sh --missing /tmp/test-registry/data

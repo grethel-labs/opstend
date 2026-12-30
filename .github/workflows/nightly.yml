@@ -14,6 +14,9 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  contract:
+    uses: ./.github/workflows/runtime-contract.yml
+
   # The tests on a real host keep the digests of scripts/ci/images.txt; here it is seen
   # when a tag has moved on, without holding up a pull request.
   images:
@@ -27,7 +30,7 @@ jobs:
 
   report:
     name: Report a red run
-    needs: [ci, images]
+    needs: [ci, contract, images]
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-24.04
     permissions:
