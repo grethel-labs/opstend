@@ -156,3 +156,26 @@ def test_a_noted_hole_is_only_punched_where_there_is_nothing(tmp_path, monkeypat
     (tmp_path / VOLUME / "a").write_bytes(b"x" * 4 * M)
     sparse_restore.refill(tmp_path, {VOLUME: {"a": f"{M}:{M}"}})
     assert (tmp_path / VOLUME / "a").read_bytes() == b"x" * 4 * M
+
+
+def test_where_nothing_can_be_punched_the_rest_is_still_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "KEEP_FREE_BYTES", 0)
+    monkeypatch.setattr(transfer, "KEEP_FREE_SHARE", 0.0)
+    (tmp_path / VOLUME).mkdir()
+    path = tmp_path / VOLUME / "a"
+    with open(path, "wb") as f:  # zeros where a hole is noted, nothing allocated after it
+        f.write(bytes(M))
+        f.truncate(4 * M)
+    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    real = sparse_restore._allocate
+
+    def no_punching(fd, offset, length, mode=0):
+        if mode:
+            raise OSError(95, "not supported")
+        real(fd, offset, length, mode)
+
+    monkeypatch.setattr(sparse_restore, "_allocate", no_punching)
+    sparse_restore.refill(tmp_path, {VOLUME: {"a": f"0:{M}"}})
+    assert used(path) >= 3 * M + M
+    assert os.stat(path).st_mtime_ns == 1_000_000_000
+    assert path.read_bytes() == bytes(4 * M)

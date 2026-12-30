@@ -12,6 +12,7 @@ that may be damaged: what cannot be right counts as no note.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import logging
@@ -98,13 +99,11 @@ BLOCK = 1024 * 1024
 def _punch(fd: int, offset: int, length: int) -> None:
     """Give up the room of a noted hole, only where nothing but zeros is."""
     end = offset + length
-    while offset < end:
-        data = os.pread(fd, min(BLOCK, end - offset), offset)
-        if not data:
-            return
-        if data == bytes(len(data)):
-            _allocate(fd, offset, len(data), _KEEP_SIZE | _PUNCH_HOLE)
-        offset += len(data)
+    with contextlib.suppress(OSError):  # a file system that cannot: it keeps the room
+        while offset < end and (data := os.pread(fd, min(BLOCK, end - offset), offset)):
+            if data == bytes(len(data)):
+                _allocate(fd, offset, len(data), _KEEP_SIZE | _PUNCH_HOLE)
+            offset += len(data)
 
 
 def _files(folder: Path, noted: Noted) -> list[tuple[str, os.stat_result, sparse.Holes]]:
@@ -138,14 +137,16 @@ def _refill(path: str, info: os.stat_result, holes: sparse.Holes) -> None:
         except OSError:
             capability = None
         at = 0
-        for offset, length in [*holes, (info.st_size, 0)]:
-            _punch(fd, offset, length)  # first: what it frees may be needed below
-            if missing and offset > at:
-                _allocate(fd, at, offset - at)
-            at = offset + length
-        if capability is not None:
-            os.setxattr(fd, "security.capability", capability)
-        os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns))
+        try:
+            for offset, length in [*holes, (info.st_size, 0)]:
+                _punch(fd, offset, length)  # first: what it frees may be needed below
+                if missing and offset > at:
+                    _allocate(fd, at, offset - at)
+                at = offset + length
+        finally:
+            if capability is not None:
+                os.setxattr(fd, "security.capability", capability)
+            os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
 def refill(folder: Path, noted: Noted) -> None:
