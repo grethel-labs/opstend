@@ -3,7 +3,7 @@
 // nothing on the machine is changed. Names in it are chosen by others and shown as text.
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, Field, List, Section, Switch, Table, Text } from "../elements";
+import { Button, Field, List, Section, Switch, Table, Text, Waits } from "../elements";
 import { gb, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { useJobFlow } from "./jobFlow";
 import "./hostmemory.css";
@@ -60,7 +60,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const t = useT();
   const tn = useTn();
   const lang = useLang();
-  const { data } = useData<Memory>(`/api/hosts/${encodeURIComponent(hostId)}/memory`, []);
+  const { data, waiting } = useData<Memory>(`/api/hosts/${encodeURIComponent(hostId)}/memory`, []);
   const [all, setAll] = useState(false);
   const [left, setLeft] = useState<Set<string>>(new Set());
   const [extra, setExtra] = useState(false);
@@ -68,7 +68,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const [ceiling, setCeiling] = useState("");
   const canAct = useCan("operator");
   const flow = useJobFlow();
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   const title = t("Who holds the memory");
   if (!data.known)
     return (

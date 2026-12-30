@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type Job } from "../../api";
 import { Loading } from "../../components/Loading";
 import { useJobFlow } from "../../components/jobFlow";
-import { Button, Choice, Dialog, Field, Link, List, Section, Switch, type ActionResult, Waits } from "../../elements";
+import { Button, Choice, Dialog, Field, Link, List, Section, Switch, type ActionResult, useHold, Waits } from "../../elements";
 import { useCan, useData, useT } from "../../lib";
 import { AccessChoice, asksSignIn, PathsChoice, Preflight, sent, SignInDefault, TargetCheckChoice, withClosed, type Rule, type TargetCheck } from "./choices";
 import { PublicEntryLine } from "./line";
@@ -108,18 +108,22 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
   );
 }
 
-/** "Publish a port" on a guest's or host's page: the same form, with the target chosen. */
+/** "Publish a port" on a guest's or host's page: the same form, with the target chosen. The
+ * button stands there from the start and says why it cannot be pressed: coming or going with
+ * the answer, it would move what stands beside and below it (#1201). */
 export function PublishPort({ preset }: { preset: PublishPreset }) {
   const t = useT();
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const [open, setOpen] = useState(false);
-  const { data: state, waiting } = useData<EntryState>("/api/public-entry");
-  if (!canAct || !state || state.provider === "none") return <Waits on={waiting} />;
+  const { data: state, error, waiting } = useData<EntryState>(canAct ? "/api/public-entry" : null);
+  useHold(waiting);
+  if (!canAct) return null;
+  const reason = state ? state.provider === "none" && t("There is no public entry. Set one up under Settings, Public access.") : error ?? t("Loading …");
   return (
     <>
-      <Button id="public/publish-port" name={t("Publish a port")} effect="look" data-testid="publish-port" onPress={() => setOpen(true)} />
-      {open && <PublishDialog preset={preset} managed={state.provider === "managed"} onClose={() => setOpen(false)} start={flow.start} />}
+      <Button id="public/publish-port" name={t("Publish a port")} effect="look" data-testid="publish-port" disabled={reason} onPress={() => setOpen(true)} />
+      {open && state && <PublishDialog preset={preset} managed={state.provider === "managed"} onClose={() => setOpen(false)} start={flow.start} />}
       {flow.dialog}
     </>
   );
