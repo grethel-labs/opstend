@@ -2164,9 +2164,11 @@ class Runtime:
         ]
         why = []
         if leaving:
-            if watch.held("ip_forward", not way_out.ip_forward()):
+            forwards = way_out.ip_forward()
+            if watch.held("ip_forward", not forwards):
                 why.append("ip_forward")
-            if watch.held("bridge", bool(await asyncio.to_thread(forwarding.off))):
+            # Without ip_forward every bridge is off too: one cause, said once.
+            if watch.held("bridge", forwards and bool(await asyncio.to_thread(forwarding.off))):
                 why.append("bridge")
             if watch.held("route", not way_out.default_route()):
                 why.append("route")

@@ -120,6 +120,16 @@ async def test_a_computer_nothing_gets_out_of_is_one_incident(monkeypatch, seen,
     assert incident.target == "host/linux:a" and said in incident.detail
 
 
+async def test_a_computer_that_forwards_nothing_is_not_told_of_its_bridges_too(monkeypatch):
+    # The kernel switches every bridge off with ip_forward (seen in the lab).
+    rt, now = fleet(monkeypatch, forward=False, bridges=["opstend-who"])
+    await rt._watch_workloads()
+    now[0] = way_out.HOLD_S + 1
+    await rt._watch_workloads()
+    (incident,) = rt._no_way_out()
+    assert "bridge" not in incident.detail
+
+
 async def test_nothing_is_asked_of_a_computer_whose_applications_stay_inside(monkeypatch):
     rt, now = fleet(monkeypatch, egress=Egress.NONE, route=False)
     await rt._watch_workloads()
