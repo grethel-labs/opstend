@@ -28,7 +28,7 @@
     }
   },
   "about_web_access": {
-    "about": "What opens in a browser and what is published.",
+    "about": "What opens in a browser, is published or reachable from outside.",
     "what": {
       "list_web_apps": ["web_apps", "addresses a person can open"],
       "list_services": ["services", "services OpsTend checks, up or down"],
