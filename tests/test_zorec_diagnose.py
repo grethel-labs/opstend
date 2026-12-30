@@ -585,3 +585,12 @@ def test_a_next_step_names_only_what_can_really_be_done():
     assert "mirror" not in steps[2]
     assert "Settings, Secrets" in steps[3]
     assert not any("run the job again" in step for step in steps)
+
+
+def test_a_machine_that_is_silent_is_not_said_to_be_asked_later(client):
+    doc = client.rt.store.get("workload", "kuma")
+    host = client.rt.store.get("host", doc["host_id"])
+    client.rt.store.put("host", doc["host_id"], {**host, "health": "unknown"})
+    found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
+    assert any("could not be asked" in said for said in found["not_checked"])
+    assert not any("not looked at yet" in said for said in found["not_checked"])

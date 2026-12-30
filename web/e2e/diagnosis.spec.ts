@@ -74,21 +74,41 @@ test("without a cause there is still a next step", async ({ page }) => {
   await expect(why.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", /jobs\/earlier$/);
 });
 
-test("nothing below moves while the host is still being asked", async ({ page }) => {
+test("a slow host does not hold the page back, and its late answer moves nothing", async ({ page }) => {
   const asked: string[] = [];
   await sick(page, asked);
   let answer = () => {};
   const held = new Promise<void>((done) => { answer = done; });
   await page.route("**/api/diagnose/objects/kuma", async (route) => {
     await held;
-    await route.fulfill({ json: found({ not_checked: ["a", "b", "c", "d"] }) });
+    await route.fulfill({ json: found({ not_checked: ["a", "b", "c", "d"], causes: [], summary: "Something else now." }) });
   });
   await page.goto("/#/apps/kuma");
   const why = page.getByTestId("diagnosis");
   await expect(why).toContainText("Asking the host …");
-  // what stands below is not drawn yet, so it cannot be pressed and then move away
   const below = page.getByTestId("app-flows");
-  await expect(below).toBeHidden();
+  await expect(below).toBeVisible({ timeout: 4000 });
+  const where = () => below.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+  const before = await where();
   answer();
-  await expect(below).toBeVisible();
+  const show = why.getByRole("button", { name: "New finding, show it" });
+  await expect(show).toBeVisible();
+  await expect(why).toContainText("Port 3001");
+  expect(await where()).toBe(before);
+  await show.press("Enter");
+  await expect(why).toContainText("Something else now.");
+});
+
+test("a host that is down is not asked", async ({ page }) => {
+  const asked: string[] = [];
+  await sick(page, asked);
+  await page.route("**/api/workloads/kuma", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, workload: { ...body.workload, host_down: true } } });
+  });
+  await settled(page, "/apps/kuma");
+  await expect(page.getByTestId("diagnosis")).toContainText("Port 3001");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((query) => query === "?live=0")).toBe(true);
 });

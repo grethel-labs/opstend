@@ -149,6 +149,8 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             if RANK[s.role] >= RANK[Role.OPERATOR]:
                 if live:
                     units, logs, no_look = await look(w)
+                elif (host_doc(w.host_id or "") or {}).get("health") == "unknown":
+                    no_look = tr("Its machine could not be asked now.")
                 else:
                     no_look = tr("Whether its containers run right now was not looked at yet.")
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]

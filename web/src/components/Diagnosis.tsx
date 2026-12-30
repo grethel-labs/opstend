@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Button, Link, Section, Text, Waits, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
@@ -18,6 +18,10 @@ type Found = {
 /** Causes whose next step is taken on the machine. */
 const ON_THE_MACHINE = ["disk_full", "out_of_memory", "file_watchers", "name_resolution", "unreachable", "host_silent", "port_in_use"];
 
+/** How long the page below waits for the live look; after that the stored answer stays
+ * until the person asks for the newer one. */
+const PATIENCE_MS = 2000;
+
 export function Diagnosis({ id, title, path, live, lines, there, host }: {
   id: string; title: string; path: string; live?: string; lines?: string;
   /** The page of the machine it runs on, where the page knows it. */
@@ -32,7 +36,17 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
   // Asked once: every event would otherwise ask the machine again.
   const now = useData<Found>(live ?? null, []);
   const [read, setRead] = useState<Found | null>(null);
-  const found = read ?? now.data ?? stored.data;
+  const [late, setLate] = useState(false);
+  const [taken, setTaken] = useState(false);
+  useEffect(() => {
+    if (!live) return;
+    const patience = setTimeout(() => setLate(true), PATIENCE_MS);
+    return () => clearTimeout(patience);
+  }, [live]);
+  useEffect(() => { if (now.data && !late) setTaken(true); }, [now.data, late]);
+  const inTime = taken || !late ? now.data : null;
+  const found = read ?? inTime ?? stored.data;
+  const newer = !read && !inTime && now.data && JSON.stringify(now.data) !== JSON.stringify(stored.data);
   // What stands below is drawn when this is there, so nothing moves under a finger.
   if (!found) return <Waits on={!stored.error} />;
   const facts = new Map(found.facts.map((f) => [f.id, f]));
@@ -66,7 +80,13 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
   const rest = found.facts.filter((f) => !used.has(f.id));
   const section = (
     <Section id={id} name={title} data-testid="diagnosis">
-      {live && <div role="status" className="diagnosis-status muted small">{!now.data && !now.error ? t("Asking the host …") : " "}</div>}
+      {live && (
+        <div role="status" className="diagnosis-status muted small">
+          {!now.data && !now.error ? t("Asking the host …")
+            : newer ? <Button id={`${id}/newer`} name={t("New finding, show it")} small effect="look" onPress={() => { setTaken(true); }} />
+              : " "}
+        </div>
+      )}
       {found.causes.length === 0 && (
         <>
           <Text id={`${id}/summary`} name={title}>{found.summary}</Text>
@@ -119,7 +139,7 @@ export function Diagnosis({ id, title, path, live, lines, there, host }: {
   return (
     <>
       {section}
-      <Waits on={Boolean(live) && !now.data && !now.error && !read} />
+      <Waits on={Boolean(live) && !now.data && !now.error && !late} />
     </>
   );
 }
