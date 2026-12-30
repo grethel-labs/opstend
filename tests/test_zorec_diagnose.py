@@ -700,3 +700,11 @@ def test_the_live_look_carries_how_a_unit_ended(client, monkeypatch):
     found = client.get("/api/diagnose/objects/kuma").json()
     assert found["causes"][0]["kind"] == "out_of_memory"
     assert any("exit code 137" in said["text"] for said in found["facts"])
+
+
+def test_an_application_is_found_by_the_name_its_own_service_shares(client):
+    client.rt.store.put(
+        "service", "wl-kuma", {"id": "wl-kuma", "name": "Uptime Kuma", "workload_id": "kuma"}
+    )
+    found = client.get("/api/diagnose/objects/Uptime Kuma").json()
+    assert found["target"]["kind"] == "application"

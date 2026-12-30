@@ -137,7 +137,9 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             str(doc["id"])
             for kind in kinds
             for doc in rt.store.list(kind)
-            if asked.casefold()
+            # An application's own service bears its name: the application is meant.
+            if not (kind == "service" and doc.get("workload_id"))
+            and asked.casefold()
             == str(name_of(rt.store, doc["id"]) if kind == "host" else doc.get("name")).casefold()
         ]
         return found[0] if len(found) == 1 else asked
