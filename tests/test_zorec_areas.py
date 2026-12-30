@@ -149,3 +149,14 @@ def test_an_area_keeps_to_the_rights_of_the_person(client):
         merged = {s.name: s for s in areas.merge(specs(*(t.name for t in offered)), lead="")}
         values = merged["prepare_subscription"].schema["properties"]["what"]["enum"]
         assert ("disconnect_vault" in values) is there
+
+
+def test_what_the_server_checks_anyway_is_not_told_the_model_again():
+    merged = areas.merge(every(), lead="")
+    said = json.dumps([s.schema for s in merged])
+    for word in ("minLength", "maxLength", '"additionalProperties": false', "as a list tool"):
+        assert word not in said
+    # a parameter may be called like a word of the schema
+    group = next(s for s in merged if s.name == "prepare_directory_group")
+    assert "description" in group.schema["properties"]
+    assert every()[0].schema == next(s for s in every()).schema  # the originals stay

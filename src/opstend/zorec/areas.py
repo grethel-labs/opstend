@@ -27,6 +27,27 @@ def _values(area: str, offered: dict[str, ToolSpec]) -> dict[str, str]:
     return {what: name for name, (what, _) in AREAS[area]["what"].items() if name in offered}
 
 
+# What the server checks anyway, and what every list and id say alike.
+_LIMITS = ("minLength", "maxLength", "minimum", "maximum")
+_PLAIN = ("id", "search", "limit")
+
+
+def _short(schema: dict[str, Any], name: str = "") -> dict[str, Any]:
+    """A schema in fewer words. The bridge checks the arguments, whatever the model is told."""
+    found: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key in _LIMITS or (key == "additionalProperties" and value is False):
+            continue
+        if key == "description" and (name in _PLAIN or str(value).startswith("The id of the ")):
+            continue
+        if key == "properties":
+            value = {k: _short(v, k) for k, v in value.items()}
+        elif isinstance(value, dict):
+            value = _short(value)
+        found[key] = value
+    return found
+
+
 def _merged(area: str, offered: dict[str, ToolSpec], lead: str) -> ToolSpec:
     said = AREAS[area]
     lines: list[str] = []
@@ -49,7 +70,6 @@ def _merged(area: str, offered: dict[str, ToolSpec], lead: str) -> ToolSpec:
             "type": "object",
             "properties": {"what": {"type": "string", "enum": list(values)}, **properties},
             "required": ["what"],
-            "additionalProperties": False,
         },
     )
 
@@ -57,12 +77,12 @@ def _merged(area: str, offered: dict[str, ToolSpec], lead: str) -> ToolSpec:
 def merge(specs: Sequence[ToolSpec], *, lead: str) -> list[ToolSpec]:
     """The tools as Zorec sees them. `lead`: what the offers for a change begin with, said
     once for an area instead of once for each of its tools."""
-    offered = {s.name: s for s in specs}
+    offered = {s.name: replace(s, schema=_short(s.schema)) for s in specs}
     found, done = [], set()
     for spec in specs:
         area = _AREA_OF.get(spec.name)
         if area is None:
-            found.append(spec)
+            found.append(offered[spec.name])
         elif area not in done:
             done.add(area)
             changes = area.startswith("prepare_")
