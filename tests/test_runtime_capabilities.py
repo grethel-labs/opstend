@@ -1,0 +1,256 @@
+"""What the backends say they can do is what the code finds out by a runtime's name today.
+
+Every line of tests/architecture/runtime-names.txt that waits for stage 1 is here with the
+question it will ask instead. The comparison is read from the code at that place and worked
+out for each runtime, so an answer that differs from today's shows before anything asks
+for it. A place that asks its backend goes from both lists.
+"""
+
+import ast
+import sys
+from pathlib import Path
+
+import pytest
+
+from opstend import i18n
+from opstend.workloads import backends, backups
+from opstend.workloads.backends import Can, Traits
+
+ROOT = Path(__file__).parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests/runtime_contract")]
+from test_runtime_contract import GAPS  # noqa: E402
+
+import architecture  # noqa: E402
+
+SRC = ROOT / "src/opstend"
+RUNTIMES = frozenset(backends.RUNTIMES)
+
+MACHINE, BEHIND, SHARES = "own_machine", "behind_server", "shares_host_ports"
+VOLUMES, FIREWALL, BOOT = "volumes_on_host", "own_firewall", "held_at_boot"
+
+
+def only(runtime: str) -> str:
+    """The matter of one backend: a method of it, not a question, will be there."""
+    return f"only {runtime}"
+
+
+def part(what: Can, runtime: str) -> str:
+    """One of several comparisons in a row, each for one runtime that cannot do it."""
+    return f"{what} not {runtime}"
+
+
+LXC, PVE, LIBVIRT = only("proxmox-lxc"), only("proxmox-vm"), only("libvirt-vm")
+PODMAN = only("podman")  # also what an empty name stands for
+
+# file, function -> the question of each comparison there, in the order of the code.
+ASKED: dict[tuple[str, str], list[str]] = {
+    ("actions.py", "LiveBackend._deploy_from_sandbox"): [MACHINE, MACHINE],
+    ("actions.py", "LiveBackend._ports_taken_on"): [BEHIND],
+    ("actions.py", "LiveBackend._remove"): [MACHINE],
+    ("actions.py", "LiveBackend._reshape"): [LXC],
+    ("actions.py", "LiveBackend._workload"): [BEHIND, MACHINE, Can.OWN_GATEWAY, BEHIND],
+    ("actions.py", "_and_new_ports"): [BEHIND],
+    ("actions.py", "_pause"): [Can.READ_WHILE_RUNNING],
+    ("actions.py", "brief"): [PODMAN],
+    ("actions.py", "descriptions"): [Can.READ_WHILE_RUNNING],
+    ("actions.py", "goes_elsewhere"): [SHARES],
+    ("api/containers_api.py", "chosen_runtime"): [PODMAN, MACHINE, PODMAN],
+    ("api/containers_api.py", "runtimes_for"): [PODMAN],
+    ("api/workloads.py", "made_on"): [PVE, LXC],
+    ("api/workloads.py", "routes.discard_with_machine"): [MACHINE],
+    ("api/workloads.py", "routes.look_lost"): [MACHINE],
+    ("api/workloads.py", "routes.preview"): [LXC],
+    ("api/workloads.py", "routes.stage"): [PVE, PVE],
+    ("appaccess.py", "network_limit_refusal"): [Can.SEE_CALLERS],
+    ("cluster/follow.py", "_machines"): [BEHIND],
+    ("cluster/guest_probe.py", "_machine"): [BEHIND],
+    ("cluster/moved.py", "_machine"): [BEHIND],
+    ("entry/seen_from.py", "server_of"): [PVE],
+    ("entry/service.py", "_udp_problem"): [
+        part(Can.PUBLISH_UDP, "libvirt-vm"),
+        part(Can.PUBLISH_UDP, "proxmox-lxc"),
+    ],
+    ("entry/service.py", "overview"): [Can.SERVE_ENTRY],
+    ("runtime.py", "Runtime._fit_guest_networks"): [FIREWALL],
+    ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
+    ("runtime.py", "Runtime._heal_guest_images"): [LXC],
+    ("runtime.py", "Runtime._watch_workloads"): [LXC],
+    ("selfmanage/backups.py", "_due"): [Can.READ_WHILE_RUNNING],
+    ("selfmanage/backups.py", "_tests"): [Can.TRY_ONLINE],
+    ("selfmanage/workloads.py", "lost_data"): [VOLUMES],
+    ("workloads/backup_ops.py", "BackupOps._pass_on"): [BEHIND],
+    ("workloads/backups.py", "sealed_copy"): [Can.TRY_ONLINE],
+    ("workloads/backups.py", "yes_needed"): [Can.TRY_ONLINE],
+    ("workloads/clone_address.py", "told"): [SHARES],
+    ("workloads/declined.py", "failed_machine"): [PVE],
+    ("workloads/entry_ports.py", "apply"): [FIREWALL],
+    ("workloads/entry_ports.py", "refusal"): [FIREWALL],
+    ("workloads/fence.py", "release"): [BOOT],
+    ("workloads/gone_data.py", "survey"): [VOLUMES],
+    ("workloads/guest_door.py", "guests_behind_nat"): [BEHIND],
+    ("workloads/guest_images.py", "heal"): [LXC],
+    ("workloads/guest_network.py", "apply"): [FIREWALL],
+    ("workloads/guest_reach.py", "through_host"): [BEHIND],
+    ("workloads/guests.py", "action"): [PVE],
+    ("workloads/guests.py", "backend_of"): [PVE],
+    ("workloads/guests.py", "is_vm"): [MACHINE],
+    ("workloads/guests.py", "make"): [PVE],
+    ("workloads/guests.py", "unmake"): [PVE, PVE],
+    ("workloads/host_ufw.py", "_look"): [SHARES],
+    ("workloads/lost.py", "asker"): [PVE],
+    ("workloads/made_machine.py", "look"): [MACHINE],
+    ("workloads/manager.py", "address_refusal"): [
+        Can.FIXED_ADDRESS,
+        Can.OWN_GATEWAY,
+        Can.OWN_GATEWAY,
+    ],
+    ("workloads/models.py", "Workload.in_own_machine"): [BEHIND],
+    ("workloads/plan.py", "host_ports_on"): [SHARES],
+    ("workloads/plan.py", "read_only_stopped"): [Can.READ_WHILE_RUNNING],
+    ("workloads/plan.py", "volume_ref"): [LXC],
+    ("workloads/relocate.py", "_set_policies"): [PODMAN],
+    ("workloads/relocate.py", "preview"): [MACHINE],
+    ("workloads/relocate.py", "restore_forwarders"): [SHARES],
+    ("workloads/relocate_job.py", "Relocate._target"): [PODMAN, MACHINE],
+    ("workloads/relocate_job.py", "Relocate.preview"): [
+        Can.READ_WHILE_RUNNING,
+        MACHINE,
+        PVE,
+        MACHINE,
+    ],
+    # Asked for machines only, and shown so far for those of Proxmox.
+    ("workloads/relocate_job.py", "_port_would_stop"): [PVE],
+    ("workloads/relocate_job.py", "refusal"): [MACHINE, MACHINE],
+    ("workloads/removal.py", "_machine"): [PVE, PVE],
+    ("workloads/removal.py", "_old"): [MACHINE],
+    ("workloads/removal.py", "drop_old"): [MACHINE],
+    ("workloads/runtime_resume.py", "_made"): [MACHINE],
+    ("workloads/runtime_resume.py", "_what"): [MACHINE],
+    ("workloads/runtime_resume.py", "go_back"): [MACHINE],
+    ("workloads/silent_machine.py", "_move"): [PVE, MACHINE],
+    ("workloads/update_ops.py", "UpdateOps._switch"): [VOLUMES],
+}
+# Read otherwise: a constant, which has a test of its own below, and the web app, which
+# gets the answers from the API.
+OTHERWISE = {
+    ("workloads/backups.py", "-"),
+    ("web/src/components/RelocationOffers.tsx", "-"),
+    ("web/src/shop/InstallWizard.tsx", "-"),
+}
+
+
+def answer(question: str) -> frozenset[str]:
+    """The runtimes that answer yes (for `part`: the one that says no there)."""
+    if question.startswith("only "):
+        return frozenset({question.removeprefix("only ")})
+    if " not " in question:
+        what, _, runtime = question.partition(" not ")
+        assert runtime not in answer(what)
+        return frozenset({runtime})
+    if question in set(Can):
+        return frozenset(r for r in RUNTIMES if not backends.load(r).why_not(Can(question), "x"))
+    return frozenset(r for r in RUNTIMES if getattr(backends.traits_of(r), question))
+
+
+def named(node: ast.expr) -> tuple[str, ...]:
+    """The runtimes the right side of a comparison names; "" is the default one."""
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        inner = (e.value if isinstance(e, ast.Starred) else e for e in node.elts)
+        return tuple(name for e in inner for name in named(e))
+    if isinstance(node, ast.Constant):
+        return (node.value or backends.DEFAULT_RUNTIME,) if isinstance(node.value, str) else ()
+    word = ast.unparse(node).rpartition(".")[2]
+    return {
+        "VM_RUNTIMES": backends.VM_RUNTIMES,
+        "DEFAULT_RUNTIME": (backends.DEFAULT_RUNTIME,),
+    }.get(word, ())
+
+
+def compared(file: str, function: str) -> list[tuple[str, frozenset[str]]]:
+    """The comparisons with a runtime's name in this function, and for which it is true."""
+    found: list[tuple[str, frozenset[str]]] = []
+
+    def look(node: ast.AST, where: str) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            where = f"{where}.{node.name}".strip(".")
+        elif isinstance(node, ast.Compare) and where == function:
+            names = frozenset(named(node.comparators[0]))
+            if names and names <= RUNTIMES:
+                no = isinstance(node.ops[0], (ast.NotEq, ast.NotIn))
+                found.append((ast.unparse(node), RUNTIMES - names if no else names))
+        for child in ast.iter_child_nodes(node):
+            look(child, where)
+
+    look(ast.parse((SRC / file).read_text()), "")
+    return found
+
+
+def test_every_place_that_waits_for_stage_1_is_here():
+    waiting = {
+        place
+        for place, _, why in map(
+            architecture.place_of, architecture.entries("runtime-names.txt", architecture.LISTS)
+        )
+        if why.startswith("stage 1")
+    }
+    assert ASKED.keys() | OTHERWISE == waiting
+
+
+@pytest.mark.parametrize("place", ASKED, ids=" ".join)
+def test_the_answer_is_what_the_name_says_today(place: tuple[str, str]):
+    found = compared(*place)
+    assert len(found) == len(ASKED[place]), found
+    for (code, true_for), question in zip(found, ASKED[place], strict=True):
+        yes = answer(question)
+        # Asked either way round ("has none" or "has one"): the same runtimes on each side.
+        assert true_for in (yes, RUNTIMES - yes), f"{code}: {sorted(true_for)}, {sorted(yes)}"
+
+
+def test_every_refusal_of_a_row_is_known():
+    """UDP is refused runtime by runtime: together those are all that cannot."""
+    refused = {true for _, true in compared("entry/service.py", "_udp_problem")}
+    assert frozenset().union(*refused) == RUNTIMES - answer(Can.PUBLISH_UDP)
+
+
+def test_a_sandbox_is_there_where_it_is_said():
+    assert {r or backends.DEFAULT_RUNTIME for r in backups.SANDBOXED} == answer(Can.TRY_ON_COPY)
+
+
+@pytest.mark.parametrize("runtime", backends.RUNTIMES)
+def test_a_backend_agrees_with_itself(runtime: str):
+    backend = backends.load(runtime)
+    assert isinstance(backend.traits, Traits)
+    assert backend.traits.own_machine == (backend.kind == backends.Kind.VM)
+    assert backend.traits.own_machine or not backend.traits.behind_server
+
+
+def test_who_starts_a_crashed_application_again():
+    """Podman and its agent do, in a virtual machine too; Proxmox does not for its
+    containers. (What the health checks do about it is something else.)"""
+    again = {r for r in backends.RUNTIMES if backends.traits_of(r).restarts_crashed}
+    assert again == RUNTIMES - {"proxmox-lxc"}
+
+
+@pytest.mark.parametrize(
+    "what, case",
+    [
+        (Can.RUN_BESIDE, "test_a_command_beside_the_service_sees_its_data"),
+        (Can.CONSOLE, "test_a_console_can_be_opened"),
+    ],
+)
+def test_the_contract_tests_know_the_same_gaps(what: Can, case: str):
+    """There the backend is tried out, on stand-ins and on real machines."""
+    assert {r for r, c in GAPS if c == case} == RUNTIMES - answer(what)
+
+
+@pytest.mark.parametrize("lang", ["en", "de", "es", "fr", "it"])
+@pytest.mark.parametrize("runtime", backends.RUNTIMES)
+def test_what_it_cannot_do_is_said_in_every_language_with_what_to_do(runtime: str, lang: str):
+    backend = backends.load(runtime)
+    for what in Can:
+        if not (english := backend.why_not(what, "Notes")):
+            continue
+        assert isinstance(english, i18n.I18nStr)
+        said = i18n.render(english.meta(), lang)
+        assert "{" not in said and len(said.rstrip(".").split(". ")) > 1, said
+        assert lang == "en" or said != english

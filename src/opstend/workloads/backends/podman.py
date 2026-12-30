@@ -15,7 +15,7 @@ from opstend.adapters.runner import CommandError
 from opstend.core import inflight
 from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
-from opstend.workloads.backends import Kind, Recovered, UnitState
+from opstend.workloads.backends import Can, Kind, Recovered, Traits, UnitState
 from opstend.workloads.backends.podman_restart import COLUMN
 
 if TYPE_CHECKING:
@@ -123,11 +123,26 @@ def parse_states(text: str) -> dict[str, UnitState]:
     return out
 
 
+def no_gateway() -> str:
+    return tr(
+        "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
+        "Leave the gateway empty."
+    )
+
+
 class PodmanBackend:
     """Applications as rootful Podman containers on a Linux host."""
 
     name: str = "podman"
     kind: Kind = Kind.CONTAINER
+    traits: Traits = Traits(
+        shares_host_ports=True, volumes_on_host=True, held_at_boot=True, restarts_crashed=True
+    )
+
+    def why_not(self, what: Can, name: str) -> str:
+        if what == Can.OWN_GATEWAY:
+            return no_gateway()
+        return ""
 
     def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
         """Podman runs wherever the host does: `plan.candidates` says what the host lacks."""

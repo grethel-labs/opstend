@@ -1,0 +1,50 @@
+{
+ "A copy of an application in Proxmox containers cannot reach the internet. Check for yourself what {name} needs from there after a change.": {
+  "de": "Eine Kopie einer Anwendung in Proxmox-Containern erreicht das Internet nicht. Prüfe nach einer Änderung selbst, was {name} von dort braucht.",
+  "es": "Una copia de una aplicación en contenedores de Proxmox no puede llegar a internet. Comprueba tú, después de un cambio, lo que {name} necesita de allí.",
+  "fr": "Une copie d'une application dans des conteneurs Proxmox ne peut pas accéder à internet. Après un changement, vérifiez vous-même ce dont {name} a besoin sur internet.",
+  "it": "Una copia di un'applicazione in container Proxmox non può raggiungere internet. Dopo una modifica controlla tu ciò che serve a {name} da lì."
+ },
+ "A public entry in a Proxmox container never loads its configuration. Move {name} to Podman: its certificates go with it.": {
+  "de": "Ein öffentlicher Eingang in einem Proxmox-Container lädt seine Konfiguration nie. Zieh {name} zu Podman um: Die Zertifikate ziehen mit.",
+  "es": "Una entrada pública en un contenedor de Proxmox nunca carga su configuración. Mueve {name} a Podman: sus certificados van con ella.",
+  "fr": "Une entrée publique dans un conteneur Proxmox ne charge jamais sa configuration. Déplacez {name} vers Podman : ses certificats la suivent.",
+  "it": "Un ingresso pubblico in un container Proxmox non carica mai la sua configurazione. Sposta {name} su Podman: i certificati lo seguono."
+ },
+ "Nothing runs beside a Proxmox container with its data. Start {name}: commands run inside it.": {
+  "de": "Neben einem Proxmox-Container läuft nichts mit seinen Daten. Starte {name}: Befehle laufen darin.",
+  "es": "Junto a un contenedor de Proxmox no se ejecuta nada con sus datos. Inicia {name}: los comandos se ejecutan dentro.",
+  "fr": "Rien ne s'exécute à côté d'un conteneur Proxmox avec ses données. Démarrez {name} : les commandes s'exécutent à l'intérieur.",
+  "it": "Accanto a un container Proxmox non viene eseguito nulla con i suoi dati. Avvia {name}: i comandi vengono eseguiti al suo interno."
+ },
+ "OpsTend cannot pass a UDP port on to a virtual machine on libvirt yet. To publish one, install {name} with Podman or in a virtual machine on Proxmox VE.": {
+  "de": "OpsTend kann einen UDP-Port noch nicht an eine virtuelle Maschine auf libvirt weiterreichen. Um einen zu veröffentlichen, installiere {name} mit Podman oder in einer virtuellen Maschine auf Proxmox VE.",
+  "es": "OpsTend todavía no puede pasar un puerto UDP a una máquina virtual en libvirt. Para publicar uno, instala {name} con Podman o en una máquina virtual en Proxmox VE.",
+  "fr": "OpsTend ne peut pas encore transmettre un port UDP à une machine virtuelle sur libvirt. Pour en publier un, installez {name} avec Podman ou dans une machine virtuelle sur Proxmox VE.",
+  "it": "OpsTend non può ancora inoltrare una porta UDP a una macchina virtuale su libvirt. Per pubblicarne una, installa {name} con Podman o in una macchina virtuale su Proxmox VE."
+ },
+ "OpsTend cannot pass a UDP port on to an application in Proxmox containers yet. To publish one, move {name} to Podman.": {
+  "de": "OpsTend kann einen UDP-Port noch nicht an eine Anwendung in Proxmox-Containern weiterreichen. Um einen zu veröffentlichen, zieh {name} zu Podman um.",
+  "es": "OpsTend todavía no puede pasar un puerto UDP a una aplicación en contenedores de Proxmox. Para publicar uno, mueve {name} a Podman.",
+  "fr": "OpsTend ne peut pas encore transmettre un port UDP à une application dans des conteneurs Proxmox. Pour en publier un, déplacez {name} vers Podman.",
+  "it": "OpsTend non può ancora inoltrare una porta UDP a un'applicazione in container Proxmox. Per pubblicarne una, sposta {name} su Podman."
+ },
+ "The data of a Proxmox container cannot be read while it runs. Let {name} stand still while its data is copied, or move it to Podman.": {
+  "de": "Die Daten eines Proxmox-Containers lassen sich nicht lesen, während er läuft. Lass {name} stillstehen, während die Daten kopiert werden, oder zieh die Anwendung zu Podman um.",
+  "es": "Los datos de un contenedor de Proxmox no se pueden leer mientras funciona. Deja {name} parada mientras se copian sus datos, o muévela a Podman.",
+  "fr": "Les données d'un conteneur Proxmox ne peuvent pas être lues pendant qu'il fonctionne. Laissez {name} à l'arrêt pendant la copie de ses données, ou déplacez l'application vers Podman.",
+  "it": "I dati di un container Proxmox non si possono leggere mentre è in funzione. Lascia {name} ferma mentre i suoi dati vengono copiati, oppure spostala su Podman."
+ },
+ "There is no console in a Proxmox container yet. Look at the log of {name}, or move it to Podman and open one there.": {
+  "de": "In einem Proxmox-Container gibt es noch keine Konsole. Sieh dir das Protokoll von {name} an, oder zieh die Anwendung zu Podman um und öffne dort eine.",
+  "es": "Todavía no hay consola en un contenedor de Proxmox. Mira el registro de {name}, o muévela a Podman y abre una allí.",
+  "fr": "Il n'y a pas encore de console dans un conteneur Proxmox. Consultez le journal de {name}, ou déplacez l'application vers Podman et ouvrez-en une là-bas.",
+  "it": "In un container Proxmox non c'è ancora una console. Guarda il registro di {name}, oppure sposta l'applicazione su Podman e aprine una lì."
+ },
+ "{name} runs in a virtual machine of its own, where it does not see the address a request comes from. Where it has to see it, install it with Podman.": {
+  "de": "{name} läuft in einer eigenen virtuellen Maschine und sieht dort nicht, von welcher Adresse eine Anfrage kommt. Wenn das nötig ist, installiere die Anwendung mit Podman.",
+  "es": "{name} funciona en una máquina virtual propia, donde no ve desde qué dirección llega una solicitud. Si necesita verla, instálala con Podman.",
+  "fr": "{name} fonctionne dans sa propre machine virtuelle, où l'application ne voit pas de quelle adresse vient une requête. Si elle doit la voir, installez-la avec Podman.",
+  "it": "{name} è in esecuzione in una macchina virtuale propria, dove non vede da quale indirizzo arriva una richiesta. Se deve vederlo, installala con Podman."
+ }
+}
