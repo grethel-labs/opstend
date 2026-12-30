@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from opstend.core.jobs import Job, JobError, JobState
+from opstend.core.store import Store
 from opstend.workloads import comeback, relocate, relocate_job, runtime_resume
 from opstend.workloads.backends import proxmox_vm as pv
 from opstend.workloads.models import Workload
@@ -151,3 +152,35 @@ def test_a_move_without_an_address_offers_only_what_there_is(monkeypatch, moving
         assert "DHCP" in text
         assert ("fixed address" in text) is not moving
         assert ("stays in its old place" in text) is moving
+
+
+@pytest.mark.parametrize("days", [0, 1, 14])
+@pytest.mark.parametrize("ports", [True, False])
+@pytest.mark.parametrize("runtime", ["proxmox-lxc", "proxmox-vm", "libvirt-vm"])
+async def test_without_a_hold_time_nobody_is_promised_a_way_back(monkeypatch, runtime, ports, days):
+    """With 0 days the old copy goes at once: a person must not say yes to a way back."""
+
+    async def nothing(*_a):
+        return []
+
+    monkeypatch.setattr(relocate_job, "refusal", lambda *a: "")
+    monkeypatch.setattr(relocate_job, "ports_can_be_kept", nothing)
+    monkeypatch.setattr(relocate_job.guest_reach, "notes", nothing)
+    monkeypatch.setattr(relocate_job, "_port_in_use", lambda *a: ports)
+    monkeypatch.setattr(relocate_job.Relocate, "_offered", lambda self, w: {})
+    store = Store(":memory:")
+    store.put("workload", "notes", workload(id="notes", name="Notes"))
+    move = relocate_job.Relocate(SimpleNamespace(store=store))
+    said = await move.preview({"workload": "notes", "runtime": runtime, "hold_days": days}, None)
+    now = "is deleted as soon as Notes runs in the new place. After that there is no way back"
+    assert (now in said) is (days == 0)
+    assert ("one click brings it back" in said) is (days > 0)
+    # What else it says is the same for every hold time.
+    assert ("Its ports on the host stay" in said) is (ports or runtime == "proxmox-lxc")
+    assert ("by DHCP" in said) is (ports and runtime == "proxmox-vm")
+    shown = relocate.preview(
+        workload(), runtime, from_runtime="podman", target_host_name="a", data_bytes=None,
+        stateless=False, hold_days=days,
+    )  # fmt: skip
+    assert ("no way back" in shown["old_copy"]["text"]) is (days == 0)
+    assert ("one click" in shown["old_copy"]["text"]) is (days > 0)

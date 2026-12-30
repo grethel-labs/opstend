@@ -219,6 +219,11 @@ def preview(
                 "with it.",
                 by="days",
                 days=hold_days,
+            )
+            if hold_days
+            else tr(
+                "The old copy is deleted as soon as the application runs in the new place. "
+                "After that there is no way back to it."
             ),
         },
         "problems": problems,
