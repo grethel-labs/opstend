@@ -451,3 +451,60 @@ def test_the_sentence_names_the_application_not_the_job():
     job = failed_job(error="connect: no route to host")
     job.title = "Install App"
     assert top(run(job, subject="App"))["text"].startswith("App could not reach")
+
+
+def test_values_of_a_machine_with_room_are_not_told():
+    host = {
+        "id": "linux:a",
+        "shown_name": "a",
+        "capacity": {"disk_gb": 100, "memory_mb": 8000},
+        "usage": {"disk_gb": 30, "memory_mb": 1000},
+    }
+    texts = " ".join(f["text"] for f in run(failed_job(), host=host)["facts"])
+    assert "Disk of" not in texts and "Memory of" not in texts
+    # asked about the machine itself, its values are the answer
+    said = " ".join(f["text"] for f in diagnose.machine(host)["facts"])
+    assert "30 of 100" in said and "1000 of 8000" in said
+
+
+def ended(job, name, of=None, limit=False):
+    at = int(job.steps[0].finished_at.timestamp())
+    return {"at": at - 30, "name": name, "of": of, "limit": limit}
+
+
+def test_memory_that_ended_something_of_the_application_is_the_likely_cause():
+    job = failed_job()
+    of = {"kind": "container", "name": "w1-db", "app": "w1"}
+    found = checked(run(job, memory=[ended(job, "postgres", of)]))
+    cause = top(found)
+    assert (cause["kind"], cause["certainty"]) == ("out_of_memory", "likely")
+
+
+def test_memory_that_ended_something_else_leaves_it_open():
+    job = failed_job()
+    other = {"kind": "container", "name": "other-db", "app": "other"}
+    cause = top(checked(run(job, memory=[ended(job, "postgres", other)])))
+    assert (cause["kind"], cause["certainty"]) == ("out_of_memory", "open")
+    # another one that only reached its own limit says nothing about the machine
+    assert run(job, memory=[ended(job, "postgres", other, limit=True)])["causes"] == []
+
+
+def test_the_sentences_carry_no_clock_time_the_page_shows_it():
+    job = failed_job(job_id="now")
+    earlier = failed_job(job_id="old", ago=30)
+    changed = failed_job(job_id="changed", ago=5)
+    changed.state = JobState.SUCCEEDED
+    found = run(job, others=[job, earlier, changed], memory=[ended(job, "app-db")])
+    timed = [f for f in found["facts"] if "at" in f]
+    assert len(timed) >= 4
+    assert not any("UTC" in f["text"] for f in found["facts"])
+
+
+def test_an_application_hit_by_memory_lately_says_so_an_old_end_does_not():
+    now = int(utcnow().timestamp())
+    of = {"kind": "container", "name": "w1-app", "app": "w1"}
+    app = app_facts(state="failed", services=[{"name": "app"}])
+    recent = of_app(app=app, memory=[{"at": now - 3600, "name": "java", "of": of}])
+    assert (top(recent)["kind"], top(recent)["certainty"]) == ("out_of_memory", "likely")
+    old = of_app(app=app, memory=[{"at": now - 20 * 86400, "name": "java", "of": of}])
+    assert "out_of_memory" not in [c["kind"] for c in old["causes"]]

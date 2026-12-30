@@ -11,12 +11,6 @@
   "fr": "Un port dont {where} a besoin est déjà pris sur la machine",
   "it": "Una porta che serve a {where} è già occupata sulla macchina"
  },
- "Changed before this job: {title} ({date})": {
-  "de": "Vor diesem Auftrag geändert: {title} ({date})",
-  "es": "Cambiado antes de este trabajo: {title} ({date})",
-  "fr": "Modifié avant cette tâche : {title} ({date})",
-  "it": "Modificato prima di questo lavoro: {title} ({date})"
- },
  "Check that the other side is up and the firewall allows it": {
   "de": "Prüfe, ob die Gegenstelle läuft und die Firewall den Weg erlaubt",
   "es": "Comprueba que el otro extremo funciona y que el cortafuegos lo permite",
@@ -118,18 +112,6 @@
   "es": "La máquina terminó {name} en ese momento porque faltaba memoria",
   "fr": "La machine a arrêté {name} à ce moment-là faute de mémoire",
   "it": "La macchina ha terminato {name} in quel momento perché la memoria scarseggiava"
- },
- "The same step failed {count} time before, most recently on {date}": {
-  "de": "Schon {count} früherer Versuch dieses Schritts ist fehlgeschlagen, zuletzt am {date}",
-  "es": "El mismo paso falló {count} vez antes, la última el {date}",
-  "fr": "{count} essai antérieur de cette étape a échoué, le dernier le {date}",
-  "it": "Lo stesso passo è fallito {count} volta prima, l'ultima il {date}"
- },
- "The same step failed {count} times before, most recently on {date}": {
-  "de": "Schon {count} frühere Versuche dieses Schritts sind fehlgeschlagen, zuletzt am {date}",
-  "es": "El mismo paso falló {count} veces antes, la última el {date}",
-  "fr": "{count} essais antérieurs de cette étape ont échoué, le dernier le {date}",
-  "it": "Lo stesso passo è fallito {count} volte prima, l'ultima il {date}"
  },
  "The secret store is sealed, so {where} could not read its secrets": {
   "de": "Der Geheimnisspeicher ist versiegelt, deshalb konnte {where} seine Geheimnisse nicht lesen",

@@ -5,6 +5,12 @@
   "fr": "Un service dont {name} a besoin est absent",
   "it": "Manca un servizio che serve a {name}"
  },
+ "Changed before this job: {title}": {
+  "de": "Vor diesem Auftrag geändert: {title}",
+  "es": "Cambiado antes de este trabajo: {title}",
+  "fr": "Modifié avant cette tâche : {title}",
+  "it": "Modificato prima di questo lavoro: {title}"
+ },
  "Check that the machine is on and that OpsTend can reach it": {
   "de": "Prüfe, ob die Maschine läuft und OpsTend sie erreicht",
   "es": "Comprueba que la máquina está encendida y que OpsTend puede alcanzarla",
@@ -28,6 +34,12 @@
   "es": "Trabajo fallido «{title}»: {cause}",
   "fr": "Tâche échouée « {title} » : {cause}",
   "it": "Lavoro fallito «{title}»: {cause}"
+ },
+ "Give it more memory or free memory on the machine, then try again": {
+  "de": "Gib ihr mehr Speicher oder mach Speicher auf der Maschine frei und versuche es dann erneut",
+  "es": "Dale más memoria o libera memoria en la máquina y vuelve a intentarlo",
+  "fr": "Donnez-lui plus de mémoire ou libérez de la mémoire sur la machine, puis réessayez",
+  "it": "Dalle più memoria o libera memoria sulla macchina, poi riprova"
  },
  "It needs the {service} service: {reason}": {
   "de": "Sie braucht den Dienst {service}: {reason}",
@@ -70,6 +82,12 @@
   "es": "Mira el servicio en su máquina",
   "fr": "Regardez le service sur sa machine",
   "it": "Guarda il servizio sulla sua macchina"
+ },
+ "Look at what was ended and how much memory the machine has": {
+  "de": "Sieh nach, was beendet wurde und wie viel Speicher die Maschine hat",
+  "es": "Mira qué se terminó y cuánta memoria tiene la máquina",
+  "fr": "Regardez ce qui a été arrêté et combien de mémoire a la machine",
+  "it": "Guarda che cosa è stato terminato e quanta memoria ha la macchina"
  },
  "No cause found: nothing that was looked at explains it.": {
   "de": "Keine Ursache gefunden: nichts Geprüftes erklärt es.",
@@ -119,6 +137,12 @@
   "fr": "Le redémarrage de {name} sur {host} n'a pas fonctionné. Le message d'erreur dit : « {reason} »",
   "it": "Riavviare {name} su {host} non ha funzionato. Il messaggio di errore dice: «{reason}»"
  },
+ "The application was probably stopped because memory ran short": {
+  "de": "Die Anwendung wurde wahrscheinlich beendet, weil der Speicher knapp war",
+  "es": "La aplicación probablemente se detuvo por falta de memoria",
+  "fr": "L'application a probablement été arrêtée parce que la mémoire manquait",
+  "it": "L'applicazione è stata probabilmente fermata perché la memoria scarseggiava"
+ },
  "The check of {service} does not pass. It reports: “{detail}”": {
   "de": "Die Prüfung von {service} besteht nicht. Sie meldet: „{detail}“",
   "es": "La comprobación de {service} no se supera. Informa: «{detail}»",
@@ -143,17 +167,35 @@
   "fr": "La liste des mises à jour de {host} est peut-être incomplète",
   "it": "L'elenco degli aggiornamenti di {host} potrebbe essere incompleto"
  },
- "The machine ended {name} on {date} because memory ran short": {
-  "de": "Die Maschine hat {name} am {date} beendet, weil der Speicher knapp wurde",
-  "es": "La máquina terminó {name} el {date} porque faltaba memoria",
-  "fr": "La machine a arrêté {name} le {date} faute de mémoire",
-  "it": "La macchina ha terminato {name} il {date} perché la memoria scarseggiava"
+ "The machine ended {name} because memory ran short": {
+  "de": "Die Maschine hat {name} beendet, weil der Speicher knapp war",
+  "es": "La máquina terminó {name} por falta de memoria",
+  "fr": "La machine a arrêté {name} parce que la mémoire manquait",
+  "it": "La macchina ha terminato {name} perché la memoria scarseggiava"
+ },
+ "The machine ran short of memory; whether that stopped it is not known": {
+  "de": "Der Maschine ging der Speicher aus; ob das der Grund war, ist nicht bekannt",
+  "es": "A la máquina le faltó memoria; no se sabe si eso la detuvo",
+  "fr": "La mémoire de la machine a manqué ; on ne sait pas si c'est ce qui l'a arrêtée",
+  "it": "Alla macchina è mancata la memoria; non si sa se sia stato questo a fermarla"
  },
  "The registry does not hand out an image that was asked for": {
   "de": "Das Register gibt ein angefragtes Image nicht heraus",
   "es": "El registro no entrega una imagen que se pidió",
   "fr": "Le registre ne fournit pas une image demandée",
   "it": "Il registro non consegna un'immagine richiesta"
+ },
+ "The same step failed {count} time before": {
+  "de": "Derselbe Schritt ist schon {count} Mal fehlgeschlagen",
+  "es": "El mismo paso ya falló {count} vez",
+  "fr": "La même étape a déjà échoué {count} fois",
+  "it": "Lo stesso passo è già fallito {count} volta"
+ },
+ "The same step failed {count} times before": {
+  "de": "Derselbe Schritt ist schon {count} Male fehlgeschlagen",
+  "es": "El mismo paso ya falló {count} veces",
+  "fr": "La même étape a déjà échoué {count} fois auparavant",
+  "it": "Lo stesso passo è già fallito {count} volte"
  },
  "There is no application, machine or service with this id.": {
   "de": "Es gibt keine Anwendung, Maschine und keinen Dienst mit dieser ID.",

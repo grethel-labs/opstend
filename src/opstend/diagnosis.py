@@ -9,7 +9,7 @@ job's own error.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -197,10 +197,6 @@ def _short(text: str, limit: int = ERROR_CHARS) -> str:
     return clean if len(clean) <= limit else f"{clean[:limit]}…"
 
 
-def _day(at: datetime) -> str:
-    return at.strftime("%Y-%m-%d %H:%M UTC")
-
-
 def _href(job: Job) -> str:
     return f"#/jobs/{job.id}"
 
@@ -249,8 +245,12 @@ def job(
     if failed:
         _earlier(found, job, step, others)
     _changes(found, job, others)
+    ident = job.target.removeprefix("workload/")
+    trial = step.output.get("trial") if step else None
+    tried = trial.get("containers") or [] if isinstance(trial, dict) else []
+    names = {f"{ident}-{c.get('service')}" for c in tried if isinstance(c, dict)}
+    _memory(found, memory, when, ident, names)
     _weigh_disk(found, disk, _host(found, host, not_checked))
-    _memory(found, memory, when)
     _incidents(found, {job.target}, incidents)
     target = {
         "kind": "job",
@@ -385,8 +385,9 @@ def application(
             top = last["causes"][0]
             certainty = LIKELY if top["certainty"] == SURE else top["certainty"]
             found.cause(top["kind"], certainty, top["text"], top["next_step"], fact)
+    names = {f"{app['id']}-{x.get('name')}" for x in app.get("services") or []}
+    _memory_now(found, memory, str(app["id"]), names)
     _host(found, host, not_checked, judge=True)
-    _memory_now(found, memory)
     _incidents(found, {f"workload/{app['id']}", *(str(s.get("id")) for s in services)}, incidents)
     if app.get("state") == "failed":
         found.cause(
@@ -458,7 +459,7 @@ def machine(
     not_checked: list[str] = []
     ident, name = str(host.get("id")), str(host.get("shown_name") or host.get("id"))
     href = f"#/object/{quote(ident, safe=':')}"
-    _host(found, host, not_checked, judge=True)
+    _host(found, host, not_checked, judge=True, always=True)
     if host.get("health") == "unknown":
         fact = found.fact(tr("{host} does not report", host=name), href=href, current=True)
         found.cause(
@@ -532,19 +533,30 @@ def _incidents(found: _Found, targets: set[str], incidents: Sequence[dict[str, A
             found.fact(tr("Open incident: {title}", title=incident.get("title", "")), href="#/")
 
 
-def _memory_now(found: _Found, events: Sequence[dict[str, Any]]) -> None:
-    """What a machine last ended for lack of memory."""
-    last = sorted((e for e in events if isinstance(e.get("at"), int)), key=lambda e: -e["at"])
+def _memory_now(
+    found: _Found,
+    events: Sequence[dict[str, Any]],
+    ident: str = "",
+    names: Collection[str] = (),
+) -> None:
+    """What a machine last ended for lack of memory; a cause only when it was the
+    application itself, and lately."""
+    since = datetime.now(UTC) - RECENT
+    last = sorted(
+        (e for e in events if isinstance(e.get("at"), int)),
+        key=lambda e: (not _ours(e, ident, names), -e["at"]),
+    )
     for event in last[:2]:
         at = datetime.fromtimestamp(event["at"], tz=UTC)
-        found.fact(
+        fact = found.fact(
             tr(
-                "The machine ended {name} on {date} because memory ran short",
+                "The machine ended {name} because memory ran short",
                 name=event.get("name") or tr("a process"),
-                date=_day(at),
             ),
             at=at,
         )
+        if at >= since and _ours(event, ident, names):
+            _short_of_memory(found, fact, True)
 
 
 def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | None) -> None:
@@ -667,10 +679,9 @@ def _earlier(found: _Found, job: Job, step: Step | None, others: Sequence[Job]) 
     last = max(same, key=lambda j: j.created_at)
     found.fact(
         trn(
-            "The same step failed {count} time before, most recently on {date}",
-            "The same step failed {count} times before, most recently on {date}",
+            "The same step failed {count} time before",
+            "The same step failed {count} times before",
             count=len(same),
-            date=_day(last.created_at),
         ),
         at=last.created_at,
         href=_href(last),
@@ -689,9 +700,8 @@ def _changes(found: _Found, job: Job, others: Sequence[Job]) -> None:
     for other in sorted(changed, key=lambda j: j.updated_at, reverse=True)[:3]:
         found.fact(
             tr(
-                "Changed before this job: {title} ({date})",
+                "Changed before this job: {title}",
                 title=_short(other.stored_text("title")),
-                date=_day(other.updated_at),
             ),
             at=other.updated_at,
             href=_href(other),
@@ -715,8 +725,18 @@ def _weigh_disk(found: _Found, disk: float | None, fact: str) -> None:
                 cause["evidence"].append(fact)
 
 
+def _told(found: _Found, kind: str, used: float, size: float, always: bool) -> bool:
+    """A value of the machine is told when it is high, when a cause speaks of it, or when
+    the machine itself is asked about; a harmless one only leads to guesses."""
+    return always or used >= size * ROOM or any(c["kind"] == kind for c in found.causes)
+
+
 def _host(
-    found: _Found, host: dict[str, Any] | None, not_checked: list[str], judge: bool = False
+    found: _Found,
+    host: dict[str, Any] | None,
+    not_checked: list[str],
+    judge: bool = False,
+    always: bool = False,
 ) -> str:
     """The machine as it is now, which need not be as it was then; returns the fact
     about its disk. `judge`: the question is about now, so a full disk is a cause."""
@@ -727,7 +747,11 @@ def _host(
     name = str(host.get("shown_name") or host.get("id") or "")
     href = f"#/object/{quote(str(host.get('id')), safe=':')}"
     size, used = host.get("capacity") or {}, host.get("usage") or {}
-    if size.get("disk_gb") and used.get("disk_gb") is not None:
+    if (
+        size.get("disk_gb")
+        and used.get("disk_gb") is not None
+        and _told(found, "disk_full", used["disk_gb"], size["disk_gb"], always)
+    ):
         disk_fact = found.fact(
             tr(
                 "Disk of {host} today: {used} of {size} GB used",
@@ -746,7 +770,11 @@ def _host(
                 Cause(Kind.DISK_FULL, name).next_step(),
                 disk_fact,
             )
-    if size.get("memory_mb") and used.get("memory_mb") is not None:
+    if (
+        size.get("memory_mb")
+        and used.get("memory_mb") is not None
+        and _told(found, "out_of_memory", used["memory_mb"], size["memory_mb"], always)
+    ):
         found.fact(
             tr(
                 "Memory of {host} today: {used} of {size} MB used",
@@ -766,14 +794,52 @@ def _host(
     return disk_fact
 
 
-def _memory(found: _Found, events: Sequence[dict[str, Any]], when: datetime) -> None:
+def _ours(event: dict[str, Any], ident: str, names: Collection[str]) -> bool:
+    """Whether what was ended belongs to the application (memory_guard.events)."""
+    of = event.get("of") or {}
+    return bool(ident) and (
+        of.get("app") == ident or (of.get("kind") == "container" and of.get("name") in names)
+    )
+
+
+def _short_of_memory(found: _Found, fact: str, ours: bool) -> None:
+    if ours:
+        found.cause(
+            "out_of_memory",
+            LIKELY,
+            tr("The application was probably stopped because memory ran short"),
+            tr("Give it more memory or free memory on the machine, then try again"),
+            fact,
+        )
+    else:
+        found.cause(
+            "out_of_memory",
+            OPEN,
+            tr("The machine ran short of memory; whether that stopped it is not known"),
+            tr("Look at what was ended and how much memory the machine has"),
+            fact,
+        )
+
+
+def _memory(
+    found: _Found,
+    events: Sequence[dict[str, Any]],
+    when: datetime,
+    ident: str,
+    names: Collection[str],
+) -> None:
+    """What the machine ended for lack of memory around the failure."""
     at = when.timestamp()
     near = [e for e in events if isinstance(e.get("at"), int) and abs(e["at"] - at) <= AROUND]
-    for event in near[:3]:
-        found.fact(
+    for event in sorted(near, key=lambda e: not _ours(e, ident, names))[:3]:
+        fact = found.fact(
             tr(
                 "The machine ended {name} around then because memory ran short",
                 name=event.get("name") or tr("a process"),
             ),
             at=datetime.fromtimestamp(event["at"], tz=when.tzinfo),
         )
+        ours = _ours(event, ident, names)
+        # Another one that reached only its own limit says nothing about this one.
+        if ours or not event.get("limit"):
+            _short_of_memory(found, fact, ours)
