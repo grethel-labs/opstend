@@ -37,6 +37,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
@@ -63,6 +64,9 @@ OPERATIONS = (
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
 RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
+UNREAD = 3  # `restic backup`: a snapshot was written, but not all files are in it
+INCOMPLETE_TAG = "incomplete"  # names a snapshot that misses files (see `_backup`)
+NOTE_TAG = "opstend-incomplete"  # the small snapshot that does so
 STATE_TAG = "opstend-state"  # OpsTend's own encrypted state, next to the applications
 VERIFIED = "opstend-verified"  # on the newest copy that was read back and checked; pruning keeps it
 STATE_KEEP = 7
@@ -130,6 +134,7 @@ class OffsiteError(RuntimeError):
         self.remote = ""
         self.gone = ""  # what restic found missing or changed (`_gone`), "" if nothing
         self.damage: dict[str, Any] | None = None  # which copies a failed check touches
+        self.code, self.stdout = 0, ""  # restic's exit code and answer, where it ran
 
 
 # Who holds the lock in the way, as restic names it.
@@ -559,6 +564,7 @@ class Restic:
             # restic names the cause in its last lines; it never prints the password.
             failed = self._failed(done.stderr)
             failed.gone = _gone(done.stderr)
+            failed.code, failed.stdout = done.returncode, done.stdout
             if not failed.kind and _NOT_WHAT_WAS_STORED.search(done.stderr):
                 failed.kind = "damaged"  # read here in full: what is passed on is its end
             raise failed
@@ -651,14 +657,15 @@ class Restic:
             raise OffsiteError("the repository password is wrong", kind="password")
         raise self._failed(found.stderr)
 
+    def listed(self, *tags: str) -> list[dict[str, Any]]:
+        """The snapshots with all of `tags`, without the incomplete ones: those are no
+        copy of anything."""
+        return _whole(_with_notes(self, *tags), tags)
+
     def snapshots(self, *tags: str) -> list[dict[str, Any]]:
-        args = ["snapshots", "--json", "--host", HOST_TAG]
-        if tags:
-            args += ["--tag", ",".join(tags)]
-        found = json.loads(self(*args).stdout or "[]")
         out = []
-        for item in found or []:
-            marks = dict(t.split("=", 1) for t in item.get("tags") or [] if "=" in t)
+        for item in _whole(_with_notes(self, *tags), tags):
+            marks = _marks(item)
             if "app" in marks and "backup" in marks:
                 out.append(
                     {
@@ -673,6 +680,29 @@ class Restic:
                     }
                 )
         return out
+
+
+def _marks(item: dict[str, Any]) -> dict[str, str]:
+    return dict(t.split("=", 1) for t in item.get("tags") or [] if "=" in t)
+
+
+def _with_notes(restic: Callable[..., Any], *tags: str) -> list[dict[str, Any]]:
+    """The snapshots with all of `tags` (all without any), and the notes that name
+    incomplete ones: restic takes a second `--tag` as "or"."""
+    args = ["snapshots", "--json", "--host", HOST_TAG]
+    if tags:
+        args += ["--tag", ",".join(tags), "--tag", NOTE_TAG]
+    return json.loads(restic(*args).stdout or "[]") or []
+
+
+def _incomplete(found: list[dict[str, Any]]) -> set[str]:
+    """The snapshots the list itself names as missing files (see `_backup`)."""
+    return {m for i in found if (m := _marks(i).get(INCOMPLETE_TAG))}
+
+
+def _whole(found: list[dict[str, Any]], tags: tuple[str, ...]) -> list[dict[str, Any]]:
+    skip = _incomplete(found)
+    return [i for i in found if i.get("id") not in skip and set(tags) <= set(i.get("tags") or [])]
 
 
 # What says that the storage was not reached or is busy: that is no finding about the data.
@@ -745,7 +775,9 @@ def _would_remove(restic: Restic, rule: list[str]) -> bool:
         return True
 
 
-def thin(restic: Restic, rule: list[str], held: bool = False) -> dict[str, str] | None:
+def thin(
+    restic: Restic, rule: list[str], held: bool = False, first: Callable[[], None] | None = None
+) -> dict[str, str] | None:
     """Remove what `rule` (arguments of `forget`) no longer keeps, only while the
     repository passes its check: in a damaged one restic removes the snapshots before it
     fails to prune, and newer copies may miss data that only look whole (#1128). With
@@ -755,6 +787,8 @@ def thin(restic: Restic, rule: list[str], held: bool = False) -> dict[str, str] 
         return None
     if why := unsound(restic):
         return why
+    if first:
+        first()
     restic("forget", *rule, "--prune")
     return None
 
@@ -782,6 +816,40 @@ def _full_id(restic: Restic, given: str) -> str:
     return str(found[0]["id"])
 
 
+def _backup(restic: Restic, tags: str, path: str) -> Any:
+    """One `restic backup` into a storage. Where restic could not read all of it, the
+    snapshot it wrote all the same is taken out, or, where nothing can be removed, named
+    as incomplete by a snapshot of its own: in the storage, so that it is known also
+    after every machine is lost."""
+    try:
+        return restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, path)
+    except OffsiteError as exc:
+        if exc.code != UNREAD:
+            raise
+        said = f"some files could not be read, the copy is incomplete: {exc}"
+        written = ""
+        for line in exc.stdout.splitlines():
+            if line.startswith("{") and '"summary"' in line:
+                written = str(json.loads(line).get("snapshot_id") or "")
+        if written and not _taken_out(restic, _full_id(restic, written)):
+            said = f"{said}. It stays in the storage, marked, and is never offered"
+        raise OffsiteError(said) from exc
+
+
+def _taken_out(restic: Restic, snapshot: str) -> bool:
+    """Whether the incomplete `snapshot` is gone; where it is not, it is marked. Asked
+    of the list: restic before 0.17 ends well although it removed nothing."""
+    restic("forget", snapshot, check=False)
+    if all(i.get("id") != snapshot for i in restic.listed()):
+        return True
+    with tempfile.TemporaryDirectory(prefix="opstend-mark-") as folder:
+        note = Path(folder) / "incomplete"
+        note.write_text(f"{snapshot}\n")
+        tags = f"opstend,{NOTE_TAG},{INCOMPLETE_TAG}={snapshot}"
+        restic("backup", "--host", HOST_TAG, "--tag", tags, str(note))
+    return False
+
+
 def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     workload, backup = str(request.get("workload")), str(request.get("backup"))
     found = transfer.backup_source(workload, backup)
@@ -799,7 +867,7 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
         # Removes only locks that no running restic holds any more (a node that died).
         restic("unlock", check=False)
         tags = f"opstend,app={workload},backup={backup}"
-        done = restic("backup", "--json", "--host", HOST_TAG, "--tag", tags, str(directory))
+        done = _backup(restic, tags, str(directory))
     finally:
         if working:  # the record belongs to this copy, not to the next backup
             record.unlink(missing_ok=True)
@@ -902,8 +970,19 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
         if count:
             rules += [f"--keep-{name}", str(count)]
     rule = ["--host", HOST_TAG, "--tag", f"app={workload}", "--group-by", "host", *rules]
-    held = thin(restic, rule, bool(request.get("held")))
+    # Where something is to go, incomplete copies go before the rule counts what it is
+    # given: one of them would take the place of a whole copy.
+    first = partial(_clear_incomplete, restic, workload)
+    held = thin(restic, rule, bool(request.get("held")), first)
     return {"kept": restic.snapshots(f"app={workload}"), "held": held}
+
+
+def _clear_incomplete(restic: Restic, workload: str) -> None:
+    """Remove the incomplete copies of `workload` that stayed."""
+    found = _with_notes(restic, f"app={workload}")
+    marked = _incomplete(found)
+    if stayed := [i["id"] for i in found if i.get("id") in marked]:
+        restic("forget", *stayed, check=False)
 
 
 def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
@@ -1468,8 +1547,7 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
     group = STATE_TAG if what == "state" else f"app={request.get('workload')}"
     if what == "app":
         transfer.backup_directory(str(request.get("workload")), "0" * 12)  # checks the name
-    items = json.loads(restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout)
-    items = [i for i in items or [] if isinstance(i, dict)]
+    items = restic.listed(group)
     found = [i for i in items if i.get("id") == snapshot]
     if not found and what == "app":
         found = [i for i in items if f"backup={request.get('backup')}" in (i.get("tags") or [])]

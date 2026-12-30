@@ -303,6 +303,13 @@ def _stored(restic: Local, arguments: tuple[str, ...]) -> Any:
             if line.startswith("{") and '"summary"' in line:
                 if snapshot := json.loads(line).get("snapshot_id"):
                     restic("forget", str(snapshot), check=False)
+                    # Asked of the list: a removal that did not happen is not always said.
+                    listed = json.loads(restic("snapshots", "--json").stdout or "[]") or []
+                    if any(str(i.get("id", "")).startswith(str(snapshot)) for i in listed):
+                        raise StoreError(
+                            "some files of the backup could not be read, and the incomplete "
+                            "snapshot stayed in the repository"
+                        )
     return done
 
 
