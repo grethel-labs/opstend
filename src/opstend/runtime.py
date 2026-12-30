@@ -2079,8 +2079,8 @@ class Runtime:
             entry = app_health.record(w, found, previous)
             seen = outside_view.of_host(records, self._on_host(w.host_id or ""), present)
             entry.outside = seen.get(w.id, {})
-            host = (self.store.get("host", w.host_id or "") or {}).get("name") or w.host_id
-            outside_view.tell(entry, self._node_labels(), str(host), outside_view.all_silent(seen))
+            host = name_of(self.store, w.host_id or "")
+            outside_view.tell(entry, self._node_labels(), host, outside_view.all_silent(seen))
             data = self._followed(w, entry, previous, history)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
@@ -2112,7 +2112,7 @@ class Runtime:
             if not outside_view.all_silent(seen):
                 continue
             askers = {n for ports in seen.values() for port in ports.values() for n in port["by"]}
-            name = str(host.get("name") or host["id"])
+            name = name_of(self.store, host["id"])
             found.append(
                 Incident(
                     f"outside:{host['id']}",

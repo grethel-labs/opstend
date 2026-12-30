@@ -943,6 +943,26 @@ systemd lo da por activo mientras tanto. Si tú o una actualización lo reinici�
 al momento, y una versión nueva cuenta desde cero. Los errores al importar y un proceso
 terminado por una señal se siguen reintentando cada cinco segundos.
 
+## Si se llega a una aplicación desde fuera de su equipo
+
+Un equipo pregunta a sus propios puertos sin pasar por su propio cortafuegos, así que eso
+no dice nada. En cada ronda de comprobación (30 segundos), otro equipo gestionado
+conectado a la misma red abre por ello una conexión a cada puerto publicado de una
+aplicación en marcha. Tras tres rondas sin respuesta, la aplicación muestra un aviso que
+nombra la dirección y el equipo que preguntó; si no responde ningún puerto publicado de un
+equipo, es un solo mensaje para el equipo. Por ello no se reinicia ni se cambia nada:
+revisa el cortafuegos de ese equipo y la red intermedia.
+
+Lo que **no** se comprueba, y el diagnóstico de una aplicación lo dice:
+
+- una flota de un solo equipo, o un equipo con el que ningún otro comparte red;
+- los puertos que solo ciertas direcciones o redes pueden abrir, cuando el equipo que
+  pregunta no está entre ellas;
+- los puertos UDP;
+- las aplicaciones en su propia máquina o contenedor de Proxmox o libvirt, y los entornos
+  de prueba;
+- el camino de entrada desde Internet: el equipo que pregunta está en la misma red.
+
 ## Solución de problemas
 
 | Síntoma | Dónde mirar |

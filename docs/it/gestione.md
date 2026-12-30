@@ -945,6 +945,26 @@ nel frattempo systemd lo dà per attivo. Un riavvio tuo o di un aggiornamento lo
 subito, e una nuova versione riparte da zero. Gli errori di importazione e un processo
 terminato da un segnale vengono ancora ritentati ogni cinque secondi.
 
+## Se un'applicazione è raggiunta dall'esterno del suo computer
+
+Un computer interroga le proprie porte senza passare dal proprio firewall, quindi questo
+non dice nulla. A ogni giro di controllo (30 secondi) un altro computer gestito collegato
+alla stessa rete apre perciò una connessione verso ogni porta pubblicata di
+un'applicazione in esecuzione. Dopo tre giri senza risposta l'applicazione mostra un
+avviso che nomina l'indirizzo e il computer che ha chiesto; se nessuna porta pubblicata di
+un computer risponde, è un solo messaggio per il computer. Per questo nulla viene
+riavviato o modificato: controlla il firewall di quel computer e la rete intermedia.
+
+Che cosa **non** viene controllato, e la diagnosi di un'applicazione lo dice:
+
+- una flotta con un solo computer, o un computer con cui nessun altro condivide una rete;
+- le porte che solo certi indirizzi o reti possono aprire, quando il computer che chiede
+  non ne fa parte;
+- le porte UDP;
+- le applicazioni in una macchina o un container proprio di Proxmox o libvirt, e le
+  sandbox;
+- la via d'ingresso da Internet: il computer che chiede è nella stessa rete.
+
 ## Risoluzione dei problemi
 
 | Sintomo | Dove guardare |
