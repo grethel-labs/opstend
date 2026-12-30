@@ -59,8 +59,9 @@ def make(podman: Podman, clock: Clock, copying: bool = False) -> podman_restart.
     return podman_restart.Restarts(podman.run, writes, now=lambda: clock.now, sleep=clock.sleep)
 
 
-def event(status: str, ident: str = ID, name: str = NAME) -> str:
-    return json.dumps({"ID": ident, "Name": name, "Status": status, "Type": "container"})
+def event(status: str, ident: str = ID, name: str = NAME, label: str = "opstend.workload") -> str:
+    said = {"ID": ident, "Name": name, "Status": status, "Type": "container"}
+    return json.dumps(said | {"Attributes": {label: "shop"}})
 
 
 async def settle() -> None:
@@ -198,6 +199,13 @@ async def test_an_answer_of_another_command_is_left_as_it_is():
     assert restarts.answer(["cat", "x"], podman_restart.COLUMN) == podman_restart.COLUMN
 
 
+async def test_a_container_opstend_did_not_make_is_left_alone():
+    podman, clock = Podman(), Clock()
+    make(podman, clock).happened(event("restart", label="somebody.else"))
+    await settle()
+    assert podman.starts == []
+
+
 async def test_what_is_no_event_is_left_alone():
     podman, clock = Podman(), Clock()
     restarts = make(podman, clock)
@@ -212,7 +220,7 @@ async def test_a_start_seen_after_the_stop_releases():
     podman, clock = Podman(), Clock()
     restarts = make(podman, clock)
     await restarts.saw(["podman", "stop", NAME])
-    later = {"ID": ID, "Name": NAME, "Status": "start", "timeNano": 4_000_000_000 * 10**9}
+    later = json.loads(event("start")) | {"timeNano": 4_000_000_000 * 10**9}
     restarts.happened(json.dumps(later))
     await crash(restarts, podman)
     assert len(podman.starts) == 1

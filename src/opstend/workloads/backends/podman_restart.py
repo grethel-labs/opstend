@@ -29,8 +29,10 @@ log = logging.getLogger(__name__)
 # Fixed commands: only the ID of a container Podman named is ever put behind them.
 EVENTS = [
     "podman", "events", "--format", "json", "--filter", "type=container",
-    "--filter", "event=restart", "--filter", "event=start", "--filter", "label=opstend.workload",
+    "--filter", "event=restart", "--filter", "event=start",
 ]  # fmt: skip
+# Only containers OpsTend made. Podman's own label filter wants a value, so it is here.
+LABEL = "opstend.workload"
 SHOWN = "{{.Id}}\t{{.State.Status}}\t{{.HostConfig.RestartPolicy.Name}}\t{{.State.ExitCode}}"
 # The last column of the state query: podman prints it as it is, the agent fills it in.
 COLUMN = "opstend-recovered"
@@ -136,9 +138,10 @@ class Restarts:
             event = json.loads(line)
             ident, name, status = event["ID"], event["Name"], event["Status"]
             at = int(event.get("timeNano") or 0) / 1e9
+            ours = LABEL in event["Attributes"]
         except (ValueError, KeyError, TypeError):
             return
-        if not _ID.match(str(ident)):
+        if not ours or not _ID.match(str(ident)):
             return
         self._names[ident] = name
         if status == "start":
