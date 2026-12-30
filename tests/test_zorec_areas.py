@@ -216,3 +216,31 @@ def test_an_old_name_still_works_and_a_button_carries_it(client):
     )
     assert pressed.status_code == 200, pressed.text
     assert len({j["id"] for j in client.get("/api/jobs").json()} - before) == 1
+
+
+def test_a_name_means_one_kind_of_value_within_an_area():
+    """One parameter of an area is shown with the first tool's kind and choices: another
+    tool that takes something else under that name would be shown wrongly."""
+
+    def bare(value):
+        if not isinstance(value, dict):
+            return value
+        return {k: bare(v) for k, v in value.items() if k != "description"}
+
+    def kind(schema):
+        return bare({k: schema[k] for k in ("type", "enum", "items", "properties") if k in schema})
+
+    offered = {s.name: s for s in every()}
+    for area, said in areas.AREAS.items():
+        seen = {}
+        for name in said["what"]:
+            for key, schema in (offered[name].schema.get("properties") or {}).items():
+                assert seen.setdefault(key, kind(schema)) == kind(schema), (area, key, name)
+
+
+def test_an_area_says_whose_id_it_takes():
+    merged = {s.name: s for s in areas.merge(every(), lead="")}
+    said = merged["prepare_application"].description
+    for what in ("install", "assess", "trial"):
+        assert "catalog entry" in said.split(f"{what}: ")[1].split(";")[0]
+    assert "installed application" in said.split("action: ")[1].split(";")[0]

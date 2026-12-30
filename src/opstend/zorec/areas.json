@@ -97,13 +97,13 @@
   "prepare_application": {
     "about": "Install and change applications.",
     "what": {
-      "prepare_application_install": ["install", "install one from the catalog"],
-      "prepare_application_action": ["action", "start, stop, restart, update, back up, restore, remove"],
-      "prepare_application_settings": ["settings", "change its settings"],
-      "prepare_application_egress": ["outgoing", "which hosts it may connect to on the internet"],
-      "prepare_application_assessment": ["assess", "assess a catalog entry on a host"],
-      "prepare_application_trial": ["trial", "try a catalog entry on a host"],
-      "prepare_update_review": ["update_review", "try its update before it is applied"]
+      "prepare_application_install": ["install", "install one from the catalog, id = catalog entry"],
+      "prepare_application_action": ["action", "start, stop, restart, update, back up, restore, remove, id = installed application"],
+      "prepare_application_settings": ["settings", "change its settings, id = installed application"],
+      "prepare_application_egress": ["outgoing", "which hosts it may connect to on the internet, id = installed application"],
+      "prepare_application_assessment": ["assess", "assess on a host, id = catalog entry"],
+      "prepare_application_trial": ["trial", "try on a host, id = catalog entry"],
+      "prepare_update_review": ["update_review", "try its update before it is applied, id = installed application"]
     }
   },
   "prepare_subscription": {
