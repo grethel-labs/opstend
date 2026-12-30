@@ -4,6 +4,7 @@ takes the newest backup whole (#1128)."""
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import subprocess
@@ -296,3 +297,77 @@ def test_a_backup_that_is_only_in_a_repository_set_aside_is_not_gone(root):  # n
     config.unlink()
     config.write_bytes(b"not a repository any more")
     assert ask("has", OLDER) == {"held": False}, "one that cannot be read holds nothing"
+
+
+def test_a_repository_so_damaged_that_the_backup_itself_fails_is_set_aside_too(root):  # noqa: F811
+    """Without the listings of the last backup restic ends as if a file of the source
+    could not be read. That was said, and every backup after failed the same way."""
+    made(OLDER, os.urandom(200_000))
+    for pack in packs():
+        pack.unlink()
+    content = os.urandom(1000)
+
+    done = made(NEWER, content)
+
+    [old] = aside()
+    assert done["set_aside"]["name"] == old.name
+    assert readable(NEWER) == content
+
+
+def snapshots_of(backup: str) -> list[dict]:
+    env = {"RESTIC_PASSWORD": PASSWORD}
+    found = []
+    for path in [folder() / transfer.REPOSITORY, *aside()]:
+        restic = offsite.Restic(str(path), env, ["--no-cache"])
+        args = ("snapshots", "--json", "--tag", f"backup={backup}")
+        found += json.loads(restic(*args).stdout or "[]") or []
+    return found
+
+
+def with_an_unreadable_file(backup: str, run=subprocess.run) -> None:
+    """A backup one of whose files really cannot be read when it is stored."""
+    ask("begin", backup, run)
+    write_backup(backup, {backup: b"x" * 1000, "closed": b"y" * 1000}, None)
+    closed = folder() / transfer.MIRROR / VOLUME / "closed"
+    closed.chmod(0)
+    try:
+        ask("commit", backup, run, volumes=[VOLUME])
+    finally:
+        closed.chmod(0o600)
+
+
+def test_a_file_that_cannot_be_read_is_still_said_and_nothing_is_set_aside(root):  # noqa: F811
+    made(OLDER, os.urandom(1000))
+
+    with pytest.raises(backup_store.StoreError, match=r"could not be read$"):
+        with_an_unreadable_file(NEWER)
+
+    assert not aside()
+    assert snapshots_of(NEWER) == [], "what was stored of it must never count as a backup"
+
+
+def test_after_a_backup_that_failed_on_a_damaged_repository_no_part_of_it_stays(root):  # noqa: F811
+    made(OLDER, os.urandom(200_000))
+    for pack in packs():
+        pack.unlink()
+
+    made(NEWER, os.urandom(1000))
+
+    assert len(snapshots_of(NEWER)) == 1, "the whole one, in the fresh repository"
+
+
+def test_a_check_that_cannot_be_made_sets_nothing_aside_and_is_said(root):  # noqa: F811
+    made(OLDER, os.urandom(200_000))
+    for pack in packs():
+        pack.unlink()
+
+    def no_check(argv, **kwargs):
+        if "check" in argv:
+            raise subprocess.TimeoutExpired(argv, 1)
+        return subprocess.run(argv, **kwargs)
+
+    with pytest.raises(backup_store.StoreError, match="could not be checked"):
+        made(NEWER, os.urandom(1000), no_check)
+
+    assert not aside()
+    assert snapshots_of(NEWER) == []
