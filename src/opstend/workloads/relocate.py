@@ -706,10 +706,12 @@ async def relocate(
     if hold_days == 0:
 
         async def clear_away() -> None:
-            await clean_up_old(current, backend, source, purge=True)
-            await keep_reach(moved, target.side)
-            if target.reach is not None:  # the old copy took the old ports with it
-                await target.reach()
+            await clean_up_old(current, backend, source, moved)
+            try:
+                await ports_stay(moved, source, vault, target.reach)
+            except Exception as exc:  # it did move, and the old copy is gone
+                log.warning("the ports of %s after the old copy went: %s", moved.id, exc)
+                record.message = joined([record.message, shut_since(moved, exc)], " ")
 
         await inflight.past_return(clear_away())
     return record
@@ -747,9 +749,60 @@ async def keep_reach(w: Workload, side: Side) -> None:
         await manager.forward_ports(w, side.runner, w.bind(side.address))
 
 
-async def clean_up_old(old: Workload, backend: Backend, side: Side, *, purge: bool = True) -> None:
-    """The old copy goes for good: its units and (with `purge`) its data."""
-    await backend.remove(old, side.runner, purge=purge)
+async def clean_up_old(
+    old: Workload, backend: Backend, side: Side, now: Workload | None = None
+) -> None:
+    """A copy that is not used any more goes for good, with its data. `now`: the application
+    where it runs. What passes its ports on has the same names in both places; on the same
+    host it is left alone, for it is not this copy's any more."""
+    held: frozenset[str] = frozenset()
+    if now is not None:
+        held = guest_forward.held_by(now, side.host_id, publishes_on_host(now))
+    if held:
+        await manager.remove(old, side.runner, True, held)
+    else:
+        await backend.remove(old, side.runner, purge=True)
+
+
+def shut_since(w: Workload, exc: BaseException) -> str:
+    return tr(
+        "The old copy of {name} is removed, but its ports do not answer. Start {name} again; "
+        "that opens them. {why}",
+        name=w.name,
+        why=said(exc, 300),
+    )
+
+
+async def ports_stay(
+    now: Workload,
+    side: Side,
+    vault: Vault,
+    reach: Callable[[], Awaitable[Any]] | None = None,
+) -> None:
+    """After another copy of a running application went from `side`: its ports there still
+    answer. What passes them on is made again only where it is missing."""
+    from opstend.workloads.backends import backend_for
+
+    if now.guest:
+        if reach is None:
+            return  # nothing here passes anything on to its machine
+        if (now.guest.get("forwarded") or {}).get("way") == "host":
+            await reach()  # not by containers: opened again, and measured there
+            return
+    ports = ingress.ports(now)
+    if now.state == "stopped" or not ports:
+        return
+    names = [ingress.container_name(now.id, port.container) for _, port in ports]
+    found = await backend_for().states(side.runner, names, timeout=60, strict=True)
+    if not all(n in found and found[n].running for n in names):
+        if reach is not None:
+            await reach()
+        else:
+            await old_ways_in(backend_of(now), now, side, vault)
+    # Asked as for Podman: where its units have addresses of their own, `verify_ingress`
+    # would make the forwarders anew first, and nothing answered for that moment.
+    here = now.model_copy(update={"runtime": "", "guest": None, "host_id": side.host_id})
+    await manager.verify_ingress(here, side.runner, now.bind(side.address))
 
 
 async def restore_forwarders(
@@ -975,16 +1028,17 @@ async def go_back(
         if commit is not None:
             await commit(before)
         try:
+            same = new.side.host_id == old_side.host_id
             try:
-                await new_backend.remove(now_workload, new.side.runner, purge=True)
+                await clean_up_old(now_workload, new_backend, new.side, before if same else None)
             except Exception as exc:
                 if new.discard is None:
                     raise
                 log.warning("units of %s stay until their machine goes: %s", before.id, exc)
             if new.discard is not None:
                 await new.discard(True)
-            if new.side.host_id == old_side.host_id:
-                await old_ways_in(old_backend, before, old_side, vault, restore_old)
+            if same:
+                await ports_stay(before, old_side, vault, restore_old)
         except Exception as exc:
             record.state = State.LEFT
             record.guest = dict(now_workload.guest or record.guest)

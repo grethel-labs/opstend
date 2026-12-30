@@ -829,10 +829,11 @@ class Clean:
             await guests.unmake(rt, gone, guest, purge=True)
         else:
             side, _host = side_of(rt, record.to_host)
-            await backends.backend_for(gone).remove(gone, side.runner, purge=True)
+            here = w if record.to_host == record.from_host else None
+            await relocate.clean_up_old(gone, backends.backend_for(gone), side, here)
         old_side = side_of(rt, record.from_host)[0]
         if record.to_host == record.from_host:
-            await relocate.old_ways_in(backends.backend_for(w), w, old_side, rt.vault)
+            await relocate.ports_stay(w, old_side, rt.vault)
         else:
             await relocate.keep_reach(w, old_side)
 
@@ -901,12 +902,9 @@ class Clean:
         await self._data_is_there(_workload(rt.store, {"workload": record.workload}))
         before = Workload.model_validate(record.before)
         side, _host = side_of(rt, record.from_host)
-        await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
         now = _workload(rt.store, {"workload": record.workload})
-        await relocate.keep_reach(now, side)
-        if (now.guest or {}).get("forwarded"):  # the old copy took the old ports with it
-            await guest_reach.reach(rt, now)
-            await self._save_guest(now)
+        await relocate.clean_up_old(before, backends.backend_for(before), side, now)
+
         await self._say_no_more(record)
         record.state = relocate.State.DONE
         await rt.write(
@@ -917,6 +915,16 @@ class Clean:
                 "data": record.model_dump(mode="json"),
             }
         )
+
+        async def reach() -> None:
+            await guest_reach.reach(rt, now)
+            await self._save_guest(now)
+
+        passed = bool((now.guest or {}).get("forwarded"))
+        try:
+            await relocate.ports_stay(now, side, rt.vault, reach if passed else None)
+        except Exception as exc:
+            raise JobError(relocate.shut_since(now, exc)) from exc
         return {"workload": record.workload}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:

@@ -776,8 +776,9 @@ async def test_a_failed_way_back_on_the_same_host_gives_the_new_place_its_ports_
     assert "forwarders to proxmox-lxc" in log[stopped:], log
 
 
+@pytest.mark.parametrize("missing", [False, True])
 async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_old_copy(
-    monkeypatch,
+    monkeypatch, missing
 ):
     from types import SimpleNamespace
 
@@ -785,7 +786,9 @@ async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_ol
 
     log: list[str] = []
     w = workload()
-    old, _new = sides(log)
+    old = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    if missing:
+        old.runner.gone.add("mqtt-in-1883")
     record = relocate.Relocation(
         workload=w.id, from_runtime="podman", to_runtime="proxmox-lxc",
         from_host=w.host_id, to_host=w.host_id, state=relocate.State.LEFT,
@@ -794,10 +797,10 @@ async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_ol
     store = SimpleNamespace(get=lambda *_: w.model_dump(mode="json"))
     monkeypatch.setattr(relocate_job, "side_of", lambda *_: (old, None))
     await relocate_job.Clean(SimpleNamespace(store=store, vault=None))._remove_left(record)
-    removed = max(i for i, x in enumerate(log) if "podman rm" in x and "mqtt-in-1883" in x)
-    after = log[removed + 1 :]
-    assert any("--name mqtt-in-1883" in x for x in after), log
-    assert any(x.startswith("a: podman start") and "mqtt-in-1883" in x for x in after), log
+    assert not any("podman rm" in x and "mqtt-in-1883" in x for x in log), log
+    made = [x for x in log if "--name mqtt-in-1883" in x]
+    assert bool(made) is missing, log
+    assert old.runner.gone == set()
 
 
 class Ports(Host):
@@ -1146,3 +1149,134 @@ async def test_the_way_back_runs_as_it_does_today(stopped):
 
     assert any(x.startswith("a: podman start mqtt-broker") for x in log) is not stopped
     assert "remake" not in log  # nothing about its access changed
+
+
+# -- removing one copy never takes what passes the ports of the running one on ----------------
+
+
+OWN = ("mqtt-in-1883", "opstend-mqtt-in-1883-config")
+
+
+def place(w, kind, host="linux:a"):
+    """The application in one of its places on the server `host`."""
+    if kind == "podman":
+        return w.model_copy(update={"runtime": "", "host_id": host})
+    if kind == "proxmox-lxc":
+        return w.model_copy(update={"runtime": kind, "host_id": host})
+    passed: dict[str, Any] = {"host": host, "ports": [1883]}
+    if kind == "libvirt-vm":
+        passed["way"] = "host"
+    guest = {"address": "10.0.0.9", "forwarded": passed}
+    return w.model_copy(update={"runtime": kind, "host_id": "linux:vm", "guest": guest})
+
+
+PLACES = ("podman", "proxmox-lxc", "proxmox-vm")
+
+
+@pytest.mark.parametrize(("old", "new"), [(a, b) for a in PLACES[:2] for b in PLACES if a != b])
+async def test_the_old_copy_leaves_the_forwarders_of_the_running_one(old, new):
+    """Seen live: the clean-up of a Proxmox container took the forwarder Podman had made
+    under the same name, and nobody reached the application for 84 seconds."""
+    log: list[str] = []
+    w = workload()
+    here = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    before, now = place(w, old), place(w, new)
+    await relocate.clean_up_old(before, backends.backend_for(before), here, now)
+    assert not any(line.endswith(OWN) for line in log), log
+    # Its network goes with whatever of the old copy is still in it, unless it is shared.
+    gin, own = "opstend-wl-mqtt-gin", "opstend-wl-mqtt-in"
+    gone = {name for name in (gin, own) if f"a: podman network rm -f {name}" in log}
+    assert gone == ({own} if old == "podman" else {gin} if new == "podman" else set())
+
+
+@pytest.mark.parametrize(
+    ("old", "now"),
+    [
+        ("podman", None),
+        ("proxmox-lxc", None),
+        ("podman", place(workload(), "podman", "linux:b")),
+        ("podman", place(workload(), "libvirt-vm")),
+    ],
+)
+async def test_what_nobody_uses_any_more_goes_whole(old, now):
+    log: list[str] = []
+    before = place(workload(), old)
+    here = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    await relocate.clean_up_old(before, backends.backend_for(before), here, now)
+    for name in OWN:
+        assert any(line.endswith(name) and " rm" in line for line in log), log
+
+
+@pytest.mark.parametrize("new", PLACES)
+@pytest.mark.parametrize("missing", [False, True])
+async def test_the_ports_are_asked_and_only_made_again_where_they_are_missing(
+    monkeypatch, new, missing
+):
+    log: list[str] = []
+    now = place(workload(), new)
+    here = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    if missing:
+        here.runner.gone.add("mqtt-in-1883")
+    made: list[str] = []
+
+    async def again(*_args):
+        made.append("again")
+        here.runner.gone.clear()
+
+    monkeypatch.setattr(relocate, "old_ways_in", again)
+    await relocate.ports_stay(now, here, None, again if now.guest else None)
+    assert made == (["again"] if missing else [])
+    assert any("ingress-probe" in line for line in log)
+    assert not any("podman run" in line for line in log)
+
+
+async def test_what_was_let_through_a_ufw_stays_for_the_new_place():
+    log: list[str] = []
+    w = workload(opens={"ports": ["1883/tcp"], "out": False})
+    here = Side("linux:a", "node-a", "10.0.0.1", Ports(log))
+    before = place(w, "podman")
+    backend = backends.backend_for(before)
+    await relocate.clean_up_old(before, backend, here, place(w, "proxmox-lxc"))
+    assert not any("guest-forward" in line for line in log)
+    await relocate.clean_up_old(before, backend, here)
+    assert any("guest-forward" in line for line in log)
+
+
+async def test_a_port_that_stays_shut_after_the_old_copy_went_is_said(monkeypatch):
+    """The move is done and the old copy gone: it must be noted where it runs now."""
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    async def shut(*_args):
+        raise RuntimeError("nothing answers")
+
+    monkeypatch.setattr(relocate, "ports_stay", shut)
+    record = await relocate.relocate(
+        w, old, target_for(w, new), None, Pulls(log), hold_days=0, settle=0
+    )
+    assert record.state == relocate.State.DONE
+    assert "its ports do not answer" in record.message and "nothing answers" in record.message
+
+
+@pytest.mark.parametrize("kind", ["podman", "proxmox-lxc"])
+def test_every_step_of_a_removal_names_one_thing_at_its_end(kind):
+    """`guest_forward.leaves` goes by that name: one step for several would be left out, or
+    run, as a whole."""
+    from opstend.workloads import guest_forward
+
+    w = workload(
+        secrets={"KEY": "id"},
+        connections=[{"to_workload": "db", "to_service": "db", "port": 5432}],
+    )
+    w.services.append(w.services[0].model_copy(update={"name": "second"}))
+    w = place(w, kind)
+    steps = [*backends.backend_for(w).removal_plan(w, True), *guest_forward.removal_plan(w)]
+    removed = [cmd.argv for cmd in steps if cmd.argv[0] == "podman" and "rm" in cmd.argv[1:3]]
+    assert removed
+    for argv in removed:
+        rest = argv[argv.index("rm") + 1 :]
+        if "--time" in rest:
+            at = rest.index("--time")
+            del rest[at : at + 2]
+        assert [x for x in rest if not x.startswith("-")] == argv[-1:], argv

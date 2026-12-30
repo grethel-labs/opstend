@@ -282,6 +282,35 @@ def close_plan(w: Workload, port: int) -> list[list[str]]:
     ]
 
 
+OPEN_IN_UFW = "ufw"  # among the names of `held_by`: what ufw lets through for it
+
+
+def held_by(w: Workload, host_id: str, own_units: bool) -> frozenset[str]:
+    """What passes the ports of `w` on carries the same names wherever `w` runs. The names
+    that are its own on this host now, so that removing another copy of it there leaves
+    them. `own_units`: with Podman, whose forwarders are in a network of another name."""
+    passed = (w.guest or {}).get("forwarded") or {}
+    if passed.get("way") == "host":
+        return frozenset()  # libvirt: no container passes them on
+    if (passed.get("host") if w.guest else w.host_id) != host_id:
+        return frozenset()
+    names = {OPEN_IN_UFW}  # what a person let through is asked for by the application
+    for _, port in ingress.offered(w):
+        names |= {ingress.container_name(w.id, port.container)}
+        names |= {ingress.config_name(w.id, port.container)}
+    if w.guest or not own_units:
+        names.add(network_name(w))
+    return frozenset(names)
+
+
+def leaves(cmd: Command, held: frozenset[str]) -> bool:
+    """Whether this step of a removal would take something of `held_by`. A forwarder of the
+    copy that goes, where there still is one, goes with the network it is in."""
+    if cmd.argv[:2] == [OPSTEND, "guest-forward"]:
+        return OPEN_IN_UFW in held and json.loads(cmd.stdin_text or "{}")["action"] == "revoke"
+    return cmd.argv[0] == "podman" and "rm" in cmd.argv[1:3] and cmd.argv[-1] in held
+
+
 def drop_network(w: Workload) -> list[list[str]]:
     """Take the forwarders' network away, and what the host's rules say of it."""
     return [["podman", "network", "rm", "-f", network_name(w)], [OPSTEND, "isolate"]]
