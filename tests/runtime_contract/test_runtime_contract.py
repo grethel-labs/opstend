@@ -25,7 +25,7 @@ import contract_stands
 import pytest
 
 from opstend.workloads import backends
-from opstend.workloads.backends import Kind, Unsupported
+from opstend.workloads.backends import Kind, UnitState, Unsupported
 
 CONTAINERS_ONLY = "OpsTend runs commands inside a Proxmox container, not beside it (run_one_off)"
 GAPS: dict[tuple[str, str], str] = {
@@ -33,6 +33,7 @@ GAPS: dict[tuple[str, str], str] = {
     ("proxmox-lxc", "test_a_console_can_be_opened"): "a Proxmox container has no console yet",
     ("proxmox-lxc", "test_the_published_ports_can_be_listed"): "published_ports is missing",
     ("proxmox-lxc", "test_a_volume_says_whose_it_is"): "volume_application is missing",
+    ("proxmox-lxc", "test_the_exit_code_of_a_stopped_unit_is_known"): "LXC does not keep it",
 }
 # What a runtime does wrong today: the case, and where that is written down.
 WRONG: dict[tuple[str, str], str] = {}
@@ -174,6 +175,28 @@ def test_stopped_units_are_there_and_start_again(running: Application) -> None:
     running.do(running.backend.start_all(running.runner, running.names, network))
     assert running.running() == dict.fromkeys(running.names, True)
     running.until_it_answers()
+
+
+def ended(running: Application) -> UnitState:
+    """The application's own unit after it was stopped."""
+    state = running.do(running.backend.states(running.runner, [app.UNIT]))[app.UNIT]
+    assert state.exit_code is None and state.out_of_memory is None, "it runs"
+    running.do(running.backend.stop(running.runner, running.names, grace=5))
+    for _ in range(10):  # a Proxmox container takes a moment until its end is written down
+        state = running.do(running.backend.states(running.runner, [app.UNIT]))[app.UNIT]
+        if state.out_of_memory is not None:
+            break
+        running.do(asyncio.sleep(0.5))
+    return state
+
+
+def test_a_stopped_unit_did_not_run_out_of_memory(running: Application) -> None:
+    assert ended(running).out_of_memory is False
+
+
+def test_the_exit_code_of_a_stopped_unit_is_known(running: Application) -> None:
+    if ended(running).exit_code is None:
+        raise Unsupported("the exit code is not known")
 
 
 def test_a_restart_starts_the_program_again(running: Application) -> None:

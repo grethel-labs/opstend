@@ -2286,3 +2286,38 @@ def test_a_range_counts_only_as_a_line_of_its_own(host: Host) -> None:
     (host.ctx.etc / "subuid").write_text(f"# not\x0b{entry}\x0bhere\n")
     assert g.restore_ranges(host.ctx) == [g.id_base(9700)]
     assert (host.ctx.etc / "subuid").read_text().split("\n")[-2] == entry
+
+
+@pytest.mark.parametrize(
+    "ended, killed, said",
+    [
+        ("1000.9", "1000.1", True),
+        ("1000.9", "", False),
+        ("1000.9", "800.0", False),  # in a run before
+        ("1000.9", "1500.0", False),  # another guest with this number
+        ("800.0", "", None),  # the end of the run before
+        ("", "1000.1", None),  # the journal does not reach so far
+    ],
+)
+def test_a_guest_that_ran_out_of_memory_says_so(
+    host: Host, ended: str, killed: str, said: bool | None
+) -> None:
+    deploy(host, unit())
+    run = host.run
+
+    def journal(argv: list[str], **kw: Any) -> g.Out:
+        if argv[0] != "journalctl":
+            return run(argv, **kw)
+        if "UNIT=pve-container@9700.service" in argv:
+            assert "UNIT=pve-container-debug@9700.service" in argv
+            found = "900.0" if "Started" in argv[-1] else ended
+        else:
+            assert "/lxc/9700[,/]" in argv[-1]
+            found = killed
+        return g.Out(0, f"{found} host kernel: x\n") if found else g.Out(1)
+
+    host.ctx.run = journal
+    asked = g.Request(action="state", names=["app-server"])
+    assert g.handle(asked, host.ctx)["units"][0]["out_of_memory"] is None  # it runs
+    host.running.clear()
+    assert g.handle(asked, host.ctx)["units"][0]["out_of_memory"] is said

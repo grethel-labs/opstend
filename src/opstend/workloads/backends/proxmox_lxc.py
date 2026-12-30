@@ -765,6 +765,7 @@ class ProxmoxLxcBackend:
                 restarts=0,
                 addresses={"lxc": str(u["address"])},
                 health_every="0s" if u.get("check") else "",
+                out_of_memory=u.get("out_of_memory"),  # missing: an older OpsTend there
             )
             for u in found.get("units", [])
         }

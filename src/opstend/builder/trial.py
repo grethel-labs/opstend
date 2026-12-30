@@ -155,9 +155,9 @@ async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
                     **known,
                     "name": name,
                     "status": unit.status if unit else "missing",
-                    "exit": 0,
+                    "exit": unit.exit_code if unit else None,
                     "restarts": unit.restarts if unit else 0,
-                    "oom": False,
+                    "oom": bool(unit and unit.out_of_memory),
                 }
             )
             continue
@@ -288,7 +288,7 @@ def attachment(outcome: Outcome) -> dict[str, Any]:
         return {
             "service": c["service"],
             "status": c["status"],
-            "exit": c["exit"],
+            **({"exit": c["exit"]} if c["exit"] is not None else {}),
             "restarts": c["restarts"],
             "oom": c["oom"],
             "memory_mb": c.get("memory_mb"),
@@ -348,7 +348,8 @@ def report(outcome: Outcome) -> str:
     for c in outcome.containers:
         extra = " killed: out of memory" if c["oom"] else ""
         lines.append(
-            f"container {c['name']}: {c['status']}, exit code {c['exit']}, "
+            f"container {c['name']}: {c['status']}, "
+            f"exit code {'not known' if c['exit'] is None else c['exit']}, "
             f"restarts {c['restarts']}{extra}"
         )
     for name, text in outcome.logs.items():

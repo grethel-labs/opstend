@@ -1,0 +1,8 @@
+{
+ "On the copy, {service} is {status}, exit code not known": {
+  "de": "Auf der Kopie ist {service} {status}, Exit-Code nicht bekannt",
+  "es": "En la copia, {service} está {status}, código de salida desconocido",
+  "fr": "Sur la copie, {service} est {status}, code de sortie inconnu",
+  "it": "Nella copia, {service} è {status}, codice di uscita sconosciuto"
+ }
+}

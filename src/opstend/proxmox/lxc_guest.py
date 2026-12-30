@@ -2377,6 +2377,30 @@ def status_of(ctx: Ctx, vmid: int) -> str:
     return found.out.split(":", 1)[-1].strip() if found.code == 0 else "unknown"
 
 
+def _said_at(ctx: Ctx, *asked: str) -> float | None:
+    """When the journal last said this; None where it does not, or does not reach so far."""
+    argv = ["journalctl", "-q", "--no-pager", "-o", "short-unix", "-n", "1", *asked]
+    found = ctx.run(argv, check=False, timeout=20)
+    try:
+        return float(found.out.split()[0]) if found.code == 0 else None
+    except (IndexError, ValueError):
+        return None
+
+
+def out_of_memory(ctx: Ctx, vmid: int) -> bool | None:
+    """Whether a stopped guest reached its memory limit in its last run, so that the kernel
+    ended a program of it: what Podman says of a container too. None: the journal no longer
+    says when the guest ran. LXC keeps no exit code of a guest (`lxc-start` ends with 0)."""
+    # The unit OpsTend starts a guest in (`pct start --debug`), and Proxmox's own at boot.
+    units = [f"UNIT=pve-container{kind}@{vmid}.service" for kind in ("", "-debug")]
+    started = _said_at(ctx, *units, "-g", "^Started ")
+    ended = _said_at(ctx, *units, "-g", "Deactivated|Failed with")
+    if started is None or ended is None or ended < started:
+        return None
+    killed = _said_at(ctx, "_TRANSPORT=kernel", "-g", f"^oom-kill:.*,oom_memcg=/lxc/{vmid}[,/]")
+    return killed is not None and started <= killed <= ended
+
+
 def stop_guest(ctx: Ctx, vmid: int, grace: int = 30) -> None:
     if status_of(ctx, vmid) == "running":
         ctx.run(["pct", "shutdown", str(vmid), "--timeout", str(grace), "--forceStop", "1"],
@@ -2979,7 +3003,9 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
         volumes = [v["name"] for v in m.get("volumes", [])]
         if m.get("replaced") and not (volumes := _keeps(ctx, m)):
             continue
-        out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status_of(ctx, int(m["vmid"])),
+        status = status_of(ctx, int(m["vmid"]))
+        out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status,
+                    "out_of_memory": out_of_memory(ctx, int(m["vmid"])) if status == "stopped" else None,
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
                     "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),

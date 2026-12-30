@@ -198,6 +198,7 @@ class PodmanHost(Runner):
                 podman.STATES: "\t".join([
                     c.name, str(c.running).lower(), "running" if c.running else "exited", "0",
                     json.dumps({n: {"IPAddress": "10.89.0.2"} for n in c.networks}), "0s",
+                    "2026-01-01 00:00:00 +0000 UTC", "0" if c.running else "143", "false",
                 ]),
                 "{{.ImageDigest}}": DIGEST,
                 "{{json .State.Health}}": json.dumps(health),
