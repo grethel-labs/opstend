@@ -776,6 +776,20 @@ async def test_a_failed_way_back_on_the_same_host_gives_the_new_place_its_ports_
     assert "forwarders to proxmox-lxc" in log[stopped:], log
 
 
+async def test_a_move_fetches_the_forwarders_image_before_the_application_stops(monkeypatch):
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+
+    async def fetch(moved, _runner):
+        log.append(f"fetch for {moved.id}")
+
+    monkeypatch.setattr(relocate.manager, "fetch_forwarder", fetch)
+    await relocate.relocate(w, old, target_for(w, old), None, Pulls(log), settle=0)
+    stop = next(i for i, x in enumerate(log) if x.startswith("a: podman stop"))
+    assert log.index(f"fetch for {w.id}") < stop
+
+
 @pytest.mark.parametrize("missing", [False, True])
 async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_old_copy(
     monkeypatch, missing

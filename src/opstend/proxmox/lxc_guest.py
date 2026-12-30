@@ -2111,6 +2111,18 @@ class Plan:
     trial: str = ""  # the trial it belongs to: sealed, without a network card
 
 
+def write_hosts(path: Path, name: str, address: str, peers: dict[str, str]) -> None:
+    """The names a guest finds without a name server: the application's other services and,
+    as Podman does it, its own. A program that looks up its own name at its start (squid,
+    hundreds of times) would else ask the name server outside, and wait for it."""
+    found = path.read_text().splitlines() if path.exists() else []
+    keep = [x for x in found if "# opstend" not in x]
+    if not any("localhost" in x.split("#")[0].split()[1:] for x in keep):
+        keep.insert(0, "127.0.0.1 localhost")
+    lines = [f"{address} {name}", *(f"{a} {n}" for n, a in sorted(peers.items()))]
+    path.write_text("\n".join([*keep, *(f"{x} # opstend" for x in lines)]) + "\n")
+
+
 def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                peers: dict[str, str], proxy: str | None, order: int, boot: bool,
                ) -> dict[str, Any]:  # fmt: skip
@@ -2229,11 +2241,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 raise Failed(f"/etc/{own.name} in the image is a folder; no file is put there")
             if own.is_symlink() or (own.exists() and not own.is_file()):
                 own.unlink()  # a file of the guest's own takes its place
-        lines = [f"{a} {n}" for n, a in sorted(peers.items())]
-        hosts_file = etc / "hosts"
-        keep = [x for x in hosts_file.read_text().splitlines() if "# opstend" not in x] \
-            if hosts_file.exists() else ["127.0.0.1 localhost"]  # fmt: skip
-        hosts_file.write_text("\n".join([*keep, *(f"{x} # opstend" for x in lines)]) + "\n")
+        write_hosts(etc / "hosts", unit.name, address, peers)
         if settings.net.nameservers:
             (etc / "resolv.conf").write_text(
                 "".join(f"nameserver {s}\n" for s in settings.net.nameservers)

@@ -548,6 +548,7 @@ async def relocate(
         begun = True
         await there.execute(steps, target.side.runner, vault)
         await there.fetch_probe(target.side.runner)
+        await manager.fetch_forwarder(moved, target.side.runner)
         owners = {
             v: (volume_ref(backend, current, v, c), volume_ref(there, moved, v, c))
             for v, c in volumes.items()

@@ -796,6 +796,32 @@ def test_peers_are_written_to_the_hosts_file_outside_the_block_of_proxmox(host: 
     assert "PVE" not in hosts
 
 
+def test_a_container_finds_its_own_name_without_a_name_server(host: Host):
+    """squid looks its own name up hundreds of times before it listens: asked outside, the
+    application behind it waited more than a minute for its start."""
+    deploy(host, unit(), unit(name="app-db", service="db", secret_env={}, volumes=[], ports=[]))
+    for vmid, address, name in ((9700, "192.0.2.10", "app-server"), (9701, "192.0.2.11", "app-db")):
+        hosts = (host.tmp / "lxc" / str(vmid) / "rootfs" / "etc" / "hosts").read_text()
+        assert hosts.startswith("127.0.0.1 localhost\n")
+        assert f"{address} {name} # opstend\n" in hosts
+
+
+@pytest.mark.parametrize(
+    "image, first",
+    [("", "127.0.0.1 localhost"), ("# localhost\n", "127.0.0.1 localhost"),
+     ("::1 localhost\n", "::1 localhost"), ("127.0.0.1\tlocalhost\n", "127.0.0.1\tlocalhost")],
+)  # fmt: skip
+def test_the_hosts_file_of_an_image_is_kept_and_names_localhost(tmp_path: Path, image, first):
+    path = tmp_path / "hosts"
+    path.write_text(image + "192.0.2.99 db # opstend\n")
+    for _ in range(2):  # the same again
+        g.write_hosts(path, "app-server", "192.0.2.10", {"db": "192.0.2.11"})
+        lines = path.read_text().splitlines()
+        assert lines[0] == first
+        assert lines[-2:] == ["192.0.2.10 app-server # opstend", "192.0.2.11 db # opstend"]
+        assert not any("192.0.2.99" in x for x in lines)
+
+
 def test_a_pinned_image_is_checked_against_its_digest(host: Host):
     index = _index_json()
     host.archive_manifest = "sha256:" + "ee" * 32  # not the build the pin names
