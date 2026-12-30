@@ -638,6 +638,14 @@ def test_a_run_that_left_work_for_later_is_no_proof(tmp_path, job):
 
 
 CHANGES = ROOT / "scripts/ci/changes.py"
+QUEUE = {"grouping_strategy": "ALLGREEN", "max_entries_to_merge": 1, "merge_method": "SQUASH"}
+
+
+def fake_rules(bin_dir, rule):
+    """A `gh` that answers the rules of a branch; `rule` of False: it cannot be read."""
+    said = json.dumps([{"type": "deletion"}, {"type": "merge_queue", "parameters": rule}])
+    (bin_dir / "gh").write_text(f"#!/bin/sh\necho '{said}'\nexit {1 if rule is False else 0}\n")
+    (bin_dir / "gh").chmod(0o755)
 
 
 def changed(
@@ -649,6 +657,8 @@ def changed(
     labels=(),
     author="someone",
     now=None,
+    rule=None,
+    base=None,
 ):
     """Run changes.py on a repository whose pull request (or queue group) changes `files`.
     `earlier` is a commit ahead of it in the queue. `labels` are those of the event, `now`
@@ -656,10 +666,10 @@ def changed(
     import subprocess
     import sys
 
-    base = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.invalid"]
+    base_git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.invalid"]
 
     def git(*args):
-        subprocess.run([*base, *args], check=True, capture_output=True)
+        subprocess.run([*base_git, *args], check=True, capture_output=True)
 
     def commit(names):
         for name in names:
@@ -685,11 +695,16 @@ def changed(
         git("checkout", "-q", "main")
         git("merge", "-q", "--no-ff", "-m", "m", "change")
     request = {"number": 7, "user": {"login": author}, "labels": [{"name": n} for n in labels]}
-    (tmp_path / ".event").write_text(json.dumps({"pull_request": request}))
+    head_of = subprocess.run([*base_git, "rev-parse", "HEAD~1"], capture_output=True, text=True)
+    group = {"base_ref": "refs/heads/main", "base_sha": base or head_of.stdout.strip()}
+    payload = {"pull_request": request} | ({"merge_group": group} if rule is not None else {})
+    (tmp_path / ".event").write_text(json.dumps(payload))
     bin_dir = tmp_path / ".bin"
     bin_dir.mkdir()
     said = json.dumps([{"name": n} for n in now or ()])
     (bin_dir / "gh").write_text(f"#!/bin/sh\necho '{said}'\nexit {0 if now is not None else 1}\n")
+    if rule is not None:
+        fake_rules(bin_dir, rule)
     (bin_dir / "gh").chmod(0o755)
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
@@ -780,6 +795,38 @@ def test_in_the_queue_the_whole_group_counts(tmp_path):
     assert changed(tmp_path, DOCS, "merge_group", earlier=["src/a.py"]) == FULL
 
 
+BY_ENTRY = {**REDUCED, "by_entry": "true"}
+
+
+def test_documentation_behind_code_in_the_queue_is_judged_by_itself(tmp_path):
+    assert changed(tmp_path, DOCS, "merge_group", earlier=["src/a.py"], rule=QUEUE) == BY_ENTRY
+
+
+def test_code_behind_documentation_in_the_queue_runs_everything(tmp_path):
+    files = ["src/a.py"]
+    assert changed(tmp_path, files, "merge_group", earlier=DOCS, rule=QUEUE) == FULL
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        False,
+        {**QUEUE, "grouping_strategy": "HEADGREEN"},
+        {**QUEUE, "something_new": True},
+        {"merge_method": "SQUASH"},
+    ],
+    ids=["unreadable", "headgreen", "unknown-field", "no-grouping"],
+)
+def test_without_a_clear_rule_the_whole_group_counts(tmp_path, rule):
+    assert changed(tmp_path, DOCS, "merge_group", earlier=["src/a.py"], rule=rule) == FULL
+
+
+@pytest.mark.parametrize("base", ["not-a-commit", "0" * 40])
+def test_an_entry_whose_start_cannot_be_told_counts_with_the_whole_group(tmp_path, base):
+    found = changed(tmp_path, DOCS, "merge_group", earlier=["src/a.py"], rule=QUEUE, base=base)
+    assert found == FULL
+
+
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
 def test_other_events_run_everything(tmp_path, event):
     assert changed(tmp_path, DOCS, event) == FULL
@@ -862,6 +909,34 @@ def test_outside_a_pull_request_every_job_must_have_run(event):
     assert not gate(full="false", event=event)
     assert not gate(pythons='["3.15"]', event=event)
     assert not gate(pythons="", event=event)
+
+
+@pytest.mark.parametrize(
+    ("rule", "passes"),
+    [(QUEUE, True), (False, False), ({**QUEUE, "grouping_strategy": "HEADGREEN"}, False)],
+    ids=["holds", "unreadable", "changed"],
+)
+def test_the_gate_reads_the_rule_again_where_an_entry_was_judged_alone(tmp_path, rule, passes):
+    import subprocess
+    import sys
+
+    fake_rules(tmp_path, rule)
+    needs = {name: {"result": "success"} for name in jobs("ci.yml")["ci-ok"]["needs"]}
+    needs["changes"]["outputs"] = {
+        "docs_only": "true", "full": "false", "pythons": '["3.13"]', "by_entry": "true",
+    }  # fmt: skip
+    needs.update({name: {"result": "skipped"} for name in LEFT_OUT})
+    (tmp_path / ".event").write_text(json.dumps({"merge_group": {"base_ref": "refs/heads/main"}}))
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "NEEDS": json.dumps(needs),
+        "GITHUB_EVENT_NAME": "merge_group",
+        "GITHUB_EVENT_PATH": str(tmp_path / ".event"),
+        "GITHUB_REPOSITORY": "o/r",
+    }
+    done = subprocess.run([sys.executable, "-I", str(GATE)], env=env,
+                          capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
 
 
 def test_a_job_the_gate_does_not_know_is_required():

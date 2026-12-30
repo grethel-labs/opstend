@@ -39,7 +39,8 @@ jobs:
 
   # A pull request may run less, to keep the runners free: documentation leaves out what it
   # cannot affect, other changes leave some systems to the merge queue (scripts/ci/changes.py).
-  # The queue runs everything (unless its whole group is documentation), and "CI passed" checks that (scripts/ci/gate.py).
+  # The queue runs everything (unless its whole group, or what its entry adds, is only
+  # documentation), and "CI passed" checks that (scripts/ci/gate.py).
   changes:
     name: What changed
     runs-on: ubuntu-24.04
@@ -48,6 +49,7 @@ jobs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
       full: ${{ steps.changes.outputs.full }}
       pythons: ${{ steps.changes.outputs.pythons }}
+      by_entry: ${{ steps.changes.outputs.by_entry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,7 +57,7 @@ jobs:
           fetch-depth: 0
       - id: changes
         env:
-          GH_TOKEN: ${{ github.token }}  # to read the labels as they are now
+          GH_TOKEN: ${{ github.token }}  # to read the labels and the queue's rule
         run: python3 -I scripts/ci/changes.py
 
   audit:
@@ -649,4 +651,5 @@ jobs:
       - name: All jobs this change needs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}  # to read the queue's rule once more
         run: python3 -I scripts/ci/gate.py
