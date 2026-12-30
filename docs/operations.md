@@ -500,6 +500,12 @@ switches off no other machine: its name, tag and notes must say that this job ma
 this application. For an application with data nothing is switched off; the two offers,
 keep the new place or take it back, are made then.
 
+**A move that was cut off before its new virtual machine was finished** leaves the
+application running in its old place. The new leading node looks on the server for the
+machine this job made for this application, and offers “Clean up” for it; nothing was ever
+stored there. Clean up comes before the next move. Where the server does not answer, or it
+is not certain which machine it is, OpsTend names the place to look at and deletes nothing.
+
 A published application moves into a Proxmox VE machine too: before anything starts there,
 its ports are kept to the public entry at both places, and public access is down while it
 moves. Refused for now: a move into a libvirt machine for a published application, a UDP
