@@ -1161,8 +1161,8 @@ class Zorec:
             clear = any(c["certainty"] != "open" for c in looked[0][1]["causes"])
             if self.provider is None:
                 # For a service of a machine the commands that show its log say more.
-                shown = self._diagnose(question, question.lower(), mode)
-                return shown if shown and why.targets[0].kind == "service" else direct
+                looking = self._diagnose(question, question.lower(), mode)
+                return looking if looking and why.targets[0].kind == "service" else direct
             if not agent and not deeper and why.plain and clear:
                 direct.deeper = True
                 return direct

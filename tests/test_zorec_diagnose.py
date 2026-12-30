@@ -4,6 +4,7 @@ a model, and never quotes a line of a log."""
 import asyncio
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,10 @@ from test_ai_tools import Mcp, access
 from test_zorec_tools import Model
 
 SENTINEL = "zq-raw-log-line-7731"
+
+QUESTIONS = json.loads(
+    (Path(__file__).parent / "data/zorec_diagnose_questions.json").read_text("utf-8")
+)
 
 
 def failed_job(error="1 check failed", trial=None, job_id="j1", target="workload/w1", ago=0):
@@ -770,18 +775,7 @@ def test_without_a_cause_the_model_words_it_with_the_diagnosis(client, monkeypat
     assert said["source"] == "model" and "<diagnosis>" in sent(model)
 
 
-@pytest.mark.parametrize(
-    "question",
-    [
-        "Why should I install Uptime Kuma?",
-        "Why is Uptime Kuma better than Plex?",
-        "Warum sollte ich Uptime Kuma installieren?",
-        "Warum ist Uptime Kuma besser als Plex?",
-        "Pourquoi installer Uptime Kuma ?",
-        "Perché dovrei installare Uptime Kuma?",
-        "¿Por qué instalar Uptime Kuma?",
-    ],
-)
+@pytest.mark.parametrize("question", QUESTIONS["other"])
 def test_a_why_about_something_else_gets_no_diagnosis(client, monkeypatch, question):
     units_say(client, monkeypatch, "bind: address already in use")
     model = with_model(client, monkeypatch, Reply("Because.", "m"))
@@ -815,31 +809,7 @@ def meant(client, question):
     return [t.name for t in why.targets] if why else []
 
 
-@pytest.mark.parametrize(
-    "question, names",
-    [
-        ("Why is Go broken?", ["Go"]),
-        ("Why is Home Assistant down?", ["Home Assistant"]),  # not also "Home"
-        ("Why is Paper-less broken?", ["Paper-less"]),
-        ("Why is the going so slow, is something broken?", []),
-        ("Why is the homepage down?", []),
-        ("Why is my mood broken-hearted today?", ["Mood"]),
-        ("Why is the moodboard broken?", []),
-        ("Warum ist Homes Dienst kaputt?", ["Home"]),
-        ("Was stimmt nicht mit Moods Anzeige?", ["Mood"]),
-        ("Warum ist die Homepage kaputt?", []),
-        ("Warum ist Go ausgefallen?", ["Go"]),
-        ("Pourquoi Mood est en panne ?", ["Mood"]),
-        ("Pourquoi Google est en panne ?", []),
-        ("Perché Home non funziona?", ["Home"]),
-        ("Perché gomma non funziona?", []),
-        ("¿Por qué falla Go?", ["Go"]),
-        ("¿Por qué Go no funciona?", ["Go"]),
-        ("¿Por qué algo no funciona?", []),
-        ("Why can't Mood reach Home?", ["Mood", "Home"]),
-        ("Warum erreicht Mood die Go nicht?", ["Go", "Mood"]),
-    ],
-)
+@pytest.mark.parametrize("question, names", QUESTIONS["named"])
 def test_which_questions_name_what(client, question, names):
     apps(client, "Go", "Home", "Home Assistant", "Mood", "Paper-less")
     assert sorted(meant(client, question)) == sorted(names)
