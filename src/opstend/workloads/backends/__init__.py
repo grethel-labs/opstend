@@ -274,7 +274,8 @@ def runtime_of(w: Workload | None) -> str:
 
 
 def load(runtime: str, context: Context | None = None) -> Backend:
-    """The backend of a runtime by name, made by its factory from the context."""
+    """The backend of a runtime by name, made by its factory from what every backend is
+    given (`CONTEXT`: the Proxmox access) and what the caller adds to it."""
     import importlib
 
     target = RUNTIMES.get(runtime)
@@ -282,7 +283,7 @@ def load(runtime: str, context: Context | None = None) -> Backend:
         raise ValueError(f"unknown runtime {runtime!r}; known: {', '.join(sorted(RUNTIMES))}")
     module, _, attr = target.partition(":")
     factory: Callable[[Context], Backend] = getattr(importlib.import_module(module), attr)
-    return factory(CONTEXT if context is None else context)
+    return factory({**CONTEXT, **(context or {})})
 
 
 def backend_for(

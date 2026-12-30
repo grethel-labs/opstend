@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from opstend.adapters.proxmox import guest_id
 from opstend.adapters.runner import Result
-from opstend.i18n import said, tr, trn
+from opstend.i18n import joined, said, tr, trn
 from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads import hashed
@@ -720,18 +720,40 @@ class ProxmoxLxcBackend:
         return done
 
     async def pve_of(self, node: str, vmid: int) -> Proxmox:
-        """The Proxmox API client of the system that has this container."""
-        for pve in self.proxmox() if self.proxmox else []:
+        """The Proxmox API client of the system that has this container. Without one it is
+        said why: no access at all, an API that does not answer, or a container no API
+        lists."""
+        clients = self.proxmox() if self.proxmox else []
+        silent: list[str] = []
+        for pve in clients:
             try:
                 found = await firewall_job.resources_of(pve)
-            except Exception:  # noqa: S112 - the next system may be the one
+            except Exception as exc:  # the next system may be the one
+                logger.warning("a Proxmox API did not answer", exc_info=True)
+                silent.append(said(exc, 200))
                 continue
             if any(
                 r.get("type") == "lxc" and int(r.get("vmid", 0)) == vmid and r.get("node") == node
                 for r in found
             ):
                 return pve
-        raise LxcError(tr("OpsTend has no access to the Proxmox API of this server."))
+        if not clients:
+            raise LxcError(tr("OpsTend has no access to the Proxmox API of this server."))
+        if silent:
+            raise LxcError(
+                tr(
+                    "The Proxmox API of {node} did not answer ({reason}). Check OpsTend's access to it, then try again.",
+                    node=node,
+                    reason=joined(silent, "; "),
+                )
+            )
+        raise LxcError(
+            tr(
+                "The Proxmox API answers, but does not list container {vmid} on {node}. Check that OpsTend's access is to this server and may see its containers, then try again.",
+                vmid=vmid,
+                node=node,
+            )
+        )
 
     async def make_firewalls(
         self, answer: str, workload: str = "", runner: Runner | None = None

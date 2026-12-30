@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import contract_application as app
@@ -24,8 +25,9 @@ import contract_real
 import contract_stands
 import pytest
 
-from opstend.workloads import backends
+from opstend.workloads import backends, relocate_job
 from opstend.workloads.backends import Kind, UnitState, Unsupported
+from opstend.workloads.move import Side
 
 CONTAINERS_ONLY = "OpsTend runs commands inside a Proxmox container, not beside it (run_one_off)"
 GAPS: dict[tuple[str, str], str] = {
@@ -210,6 +212,26 @@ def test_a_restart_starts_the_program_again(running: Application) -> None:
 def test_the_same_plan_again_replaces_the_units(running: Application) -> None:
     running.deploy()
     assert running.running() == dict.fromkeys(running.names, True)
+
+
+def test_a_move_can_make_the_units_in_this_runtime(
+    stand: contract_stands.Stand, loop: asyncio.Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the backend put together as the job of a move does it, not by the stand: it had
+    no access to Proxmox there, while every test handed it over by itself."""
+    if (access := getattr(stand.backend, "proxmox", None)) is not None:
+        monkeypatch.setitem(backends.CONTEXT, "proxmox", access)  # as `Runtime` does
+    rt: Any = SimpleNamespace(store=None, runner_for=lambda _node: stand.runner)
+    side = Side("linux:a", "node-a", stand.bind, stand.runner)
+    moved = Application(stand, loop)
+    before = moved.w.model_copy(update={"runtime": "", "host_id": side.host_id})
+    target = relocate_job.Relocate(rt)._target(before, stand.runtime, side)
+    moved.backend, moved.w = target.backend, target.workload
+    try:
+        moved.deploy()
+        assert moved.running() == dict.fromkeys(moved.names, True)
+    finally:
+        moved.remove(data=True)
 
 
 # --- network and ports ---------------------------------------------------------------------
