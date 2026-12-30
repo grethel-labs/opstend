@@ -978,6 +978,17 @@ Che cosa **non** viene controllato, e la diagnosi di un'applicazione lo dice:
   sandbox;
 - la via d'ingresso da Internet: il computer che chiede è nella stessa rete.
 
+## Se qualcosa esce dalle applicazioni
+
+Ogni computer controlla anche se ciò che le sue applicazioni inviano può uscirne: il suo
+kernel inoltra i pacchetti (`ip_forward` e l'inoltro dei bridge delle applicazioni), c'è
+una rotta predefinita, e i suoi proxy in uscita raggiungono ancora qualcosa. Per saperlo non
+viene inviato nulla all'esterno. Viene segnalato solo ciò che resta così per dieci minuti,
+quindi il riavvio di un router o una breve interruzione non segnalano nulla, con un solo
+messaggio per il computer. I proxy contano solo per le applicazioni con una lista di
+destinazioni consentite, e solo con errori verso più destinazioni senza alcun successo nel
+mezzo. I computer senza un proprio nodo OpsTend non vengono controllati.
+
 ## Risoluzione dei problemi
 
 | Sintomo | Dove guardare |

@@ -976,6 +976,17 @@ Lo que **no** se comprueba, y el diagnóstico de una aplicación lo dice:
   de prueba;
 - el camino de entrada desde Internet: el equipo que pregunta está en la misma red.
 
+## Si algo sale de las aplicaciones
+
+Cada equipo mira además si lo que envían sus aplicaciones puede salir de él: si su núcleo
+reenvía paquetes (`ip_forward` y el reenvío de los puentes de las aplicaciones), si hay una
+ruta predeterminada y si sus proxies de salida todavía alcanzan algo. Para saberlo no se
+envía nada al exterior. Solo se avisa de lo que sigue así durante diez minutos, de modo que
+el reinicio de un router o un corte breve no avisan de nada, con un solo mensaje para el
+equipo. Los proxies solo cuentan para aplicaciones con lista de destinos permitidos, y solo
+con fallos hacia varios destinos sin ningún acierto entre medias. No se miran los equipos
+sin un nodo OpsTend propio.
+
 ## Solución de problemas
 
 | Síntoma | Dónde mirar |
