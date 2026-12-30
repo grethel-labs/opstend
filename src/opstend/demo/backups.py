@@ -146,7 +146,7 @@ def carry_out(store: Store, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return {"backup": p["snapshot"]}
     if action == "workload.disk_checked":
         return {}
-    if action == "workload.delete_aside":
+    if action in ("workload.delete_aside", "workload.put_back_aside"):
         return {}
     if action == "workload.delete_set_aside":
         return {"backups_deleted": 0}

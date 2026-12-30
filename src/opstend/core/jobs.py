@@ -141,6 +141,7 @@ PERSON_WITH = {
     "workload.deploy": ("replaces_vm", "empty"),
     "host.memory_guard": "on",  # it changes what a machine ends first (#568)
     "workload.restore": "unsaved",  # what is there now is lost
+    "workload.put_back_aside": "aside",  # it overwrites what the application holds
 }
 
 

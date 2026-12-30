@@ -179,3 +179,23 @@ def test_where_nothing_can_be_punched_the_rest_is_still_done(tmp_path, monkeypat
     assert used(path) >= 3 * M + M
     assert os.stat(path).st_mtime_ns == 1_000_000_000
     assert path.read_bytes() == bytes(4 * M)
+
+
+def test_a_later_backup_without_holes_leaves_no_note_of_the_earlier_one(root, monkeypatch):  # noqa: F811
+    if BINARY is None:
+        pytest.skip("restic is not installed")
+    monkeypatch.setenv("PATH", f"{os.path.dirname(BINARY)}:{os.environ['PATH']}")
+    monkeypatch.setattr(transfer, "KEEP_FREE_BYTES", 0)
+    monkeypatch.setattr(transfer, "KEEP_FREE_SHARE", 0.0)
+    backup(OLDER)
+    volume = backup_store.Path(transfer.mirror_directory("notes")) / VOLUME
+    with open(volume / "thin", "rb") as f:
+        if not sparse.holes(f.fileno(), 16 * M):
+            pytest.skip("the file system of the tests tells no holes")
+    assert note().is_file()
+    for name in ("thin", "small"):  # written again in full
+        data = (volume / name).read_bytes()
+        (volume / name).unlink()
+        (volume / name).write_bytes(data)
+    backup(NEWER)
+    assert not note().exists()

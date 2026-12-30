@@ -1,6 +1,8 @@
 """The host's part of a restore without a safety backup (#1187): the data about to be
 overwritten is copied into a volume of its own first."""
 
+import io
+import json
 import os
 import subprocess
 import time
@@ -220,7 +222,7 @@ def test_putting_back_replaces_the_data_and_moves_it_to_the_container_s_range(ho
         moved.append((v.name, records.owner(v), new))
 
     monkeypatch.setattr(volume_owner, "follow", follow)
-    volume_aside.put_back(TARGET, SOURCE)
+    volume_aside.put_back([(TARGET, SOURCE)])
     assert (root / SOURCE / "a").read_text() == "old data"
     assert not (root / SOURCE / "newer").exists()
     assert moved == [(SOURCE, was, now)]
@@ -235,9 +237,9 @@ def test_nothing_is_put_back_under_a_running_application(host, monkeypatch):
     maps = Maps([(0, 1, 1)], [(0, 1, 1)])
     monkeypatch.setattr(volume_aside, "_container", lambda _volume, _app: ("x-db", maps, True))
     with pytest.raises(ValueError, match="Stop the application"):
-        volume_aside.put_back(TARGET, SOURCE)
+        volume_aside.put_back([(TARGET, SOURCE)])
     with pytest.raises(ValueError, match="another application"):
-        volume_aside.put_back(TARGET, "opstend-other-db")
+        volume_aside.put_back([(TARGET, "opstend-other-db")])
     assert (root / SOURCE / "a").read_text() == "restored"
 
 
@@ -251,7 +253,7 @@ def test_the_agent_takes_the_command_without_arguments_only():
 
 def test_the_command_replaces_only_when_told_to(host, monkeypatch, capsys):
     done = []
-    monkeypatch.setattr(volume_aside, "put_back", lambda source, target: done.append(target))
+    monkeypatch.setattr(volume_aside, "put_back", lambda pairs: done.append(pairs[0][1]))
     assert volume_aside.cli_back(TARGET, SOURCE) == 1 and done == []
     said = capsys.readouterr().err
     assert "replaces what" in said and "is not kept" in said and "--replace" in said
@@ -286,3 +288,79 @@ def test_a_full_data_disk_is_no_reason_to_keep_no_copy(host, monkeypatch):
     assert volume_aside.room([SOURCE])["free"] == 10**12
     volume_aside.copy(SOURCE, TARGET, APP)
     assert (root / TARGET / "a").read_text() == "old data"
+
+
+def asked(monkeypatch, **request):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(request) + "\n"))
+    return volume_aside.cli()
+
+
+OTHER, SECOND = "opstend-notes-files", "opstend-aside-abcdefabcdef"
+
+
+def restored(host, monkeypatch, *, running=False):
+    """Two volumes with their copies, holding what a restore wrote since."""
+    root, _ = host
+    (root / OTHER).mkdir()
+    for volume, copy in ((SOURCE, TARGET), (OTHER, SECOND)):
+        (root / volume / "a").write_text("old data")
+        volume_aside.copy(volume, copy, APP)
+        (root / volume / "a").write_text("restored")
+    monkeypatch.setattr(volume_aside, "_container", lambda _v, _app: ("", None, running))
+    pairs = [{"copy": TARGET, "volume": SOURCE}, {"copy": SECOND, "volume": OTHER}]
+    return root, {"op": "back", "application": APP, "pairs": pairs, "keep": False, "check": False}
+
+
+def held(root):
+    return [(root / v / "a").read_text() for v in (SOURCE, OTHER)]
+
+
+def test_the_job_puts_copies_back_only_into_their_own_application(host, monkeypatch, capsys):
+    root, request = restored(host, monkeypatch)
+    assert asked(monkeypatch, **(request | {"application": "other"})) == 1
+    assert "another application" in capsys.readouterr().err
+    assert held(root) == ["restored", "restored"]
+    assert asked(monkeypatch, **request) == 0
+    assert held(root) == ["old data", "old data"]
+
+
+def test_a_look_beforehand_changes_nothing_under_a_running_application(host, monkeypatch, capsys):
+    root, request = restored(host, monkeypatch, running=True)
+    assert asked(monkeypatch, **(request | {"check": True})) == 0
+    assert json.loads(capsys.readouterr().out) == {"why": ""}
+    assert held(root) == ["restored", "restored"]
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_one_copy_missing_leaves_every_volume_as_it_is(host, monkeypatch, capsys, check):
+    root, request = restored(host, monkeypatch)
+    volume_aside.remove(SECOND)
+    assert asked(monkeypatch, **(request | {"check": check})) == 1
+    said = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+    assert said["reason"] == "untouched" and SECOND in said["error"]
+    assert held(root) == ["restored", "restored"]
+
+
+def test_what_is_kept_first_counts_with_what_is_put_back(host, monkeypatch, capsys):
+    root, request = restored(host, monkeypatch)
+    for volume in (SOURCE, OTHER):
+        (root / volume / "a").write_bytes(b"x" * 8192)
+    monkeypatch.setattr(volume_aside, "_free", lambda _f: (12_000, 1_000))
+    # Without keeping, putting the small copies back frees room; with it, 16 KiB do not fit.
+    assert asked(monkeypatch, **(request | {"check": True, "keep": True})) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["why"] == "room" and found["bytes"] >= 8192 and found["free"] == 12_000
+    assert asked(monkeypatch, **(request | {"check": True})) == 0
+    assert json.loads(capsys.readouterr().out) == {"why": ""}
+
+
+def test_after_the_first_file_is_gone_it_is_not_called_untouched(host, monkeypatch, capsys):
+    _root, request = restored(host, monkeypatch)
+
+    def broken(_source, _target):
+        raise OSError("the disk broke")
+
+    monkeypatch.setattr(volume_aside, "_copy_files", broken)
+    assert asked(monkeypatch, **request) == 1
+    said = capsys.readouterr().err
+    assert "the disk broke" in said and "untouched" not in said

@@ -28,6 +28,7 @@ from opstend.builder.built import containerfile_path, needs_build
 from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Job, JobError, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
+from opstend.core.store import Store
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import guard as entry_guard
@@ -283,6 +284,27 @@ def untried(step: Step) -> Step:
         return step
     params = {**step.params, "untried": True, "skip_trial": True, PERSON: True}
     return step.model_copy(update={"params": params})
+
+
+def _kept_copies(store: Store, application: str) -> list[dict[str, Any]]:
+    """The data from before restores without saving first, one row for each restore."""
+    sets: dict[str, list[dict[str, Any]]] = {}
+    for e in aside.entries(store):
+        if e["application"] == application and e["complete"]:
+            sets.setdefault(aside.set_of(e), []).append(e)
+    rows = []
+    for found in sets.values():
+        found.sort(key=lambda e: str(e["name"]))
+        rows.append(
+            {
+                "id": found[0]["id"],
+                "name": aside.names(found),
+                "bytes": sum(int(e["bytes"]) for e in found),
+                "until": found[0]["until"],
+                "host_name": name_of(store, found[0]["host"]),
+            }
+        )
+    return sorted(rows, key=lambda r: str(r["until"]))
 
 
 def routes(
@@ -1902,17 +1924,7 @@ def routes(
             # Damaged repositories kept aside on a keeping host (workloads.set_aside).
             "aside": [s.shown() for s in set_aside.told(rt.store) if s.application == w.id],
             # Data from before a restore without saving first (workloads.aside).
-            "kept_copies": [
-                {
-                    "id": e["id"],
-                    "name": e["name"],
-                    "bytes": e["bytes"],
-                    "until": e["until"],
-                    "host_name": name_of(rt.store, e["host"]),
-                }
-                for e in aside.entries(rt.store)
-                if e["application"] == w.id and e["complete"]
-            ],
+            "kept_copies": _kept_copies(rt.store, w.id),
             "suspects": [s.shown() for s in doubted(rt.store, w)],
             "backups": [
                 {
@@ -2521,6 +2533,23 @@ def routes(
             return await job(
                 "", target, [Step(action="workload.delete_aside", params=gone)], s.user
             )
+        if body.action == "put_back_aside":
+            back: dict[str, Any] = {"workload": w.id, "aside": body.aside or ""}
+            if aside.entry(rt.store, w.id, back["aside"]) is None:
+                raise HTTPException(404, tr("This copy no longer exists."))
+            keeps = {"why": ""}
+            if ops_of := getattr(rt.backend, "backup_ops", None):
+                keeps = {"why": "server"}
+                try:
+                    with contextlib.suppress(OSError):
+                        keeps = await ops_of().keeps_before_put_back(w.id, back["aside"])
+                except RuntimeError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            back["keep_old"] = not keeps["why"]
+            if keeps["why"]:
+                back["keep_why"] = keeps
+            step = Step(action="workload.put_back_aside", params=back)
+            return await job("", target, [step], s.user)
         if body.action == "delete_set_aside":
             if not set_aside.entry(rt.store, w.id, body.node or "", body.aside or ""):
                 raise HTTPException(404, tr("These damaged backups no longer exist."))

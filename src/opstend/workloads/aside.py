@@ -43,6 +43,26 @@ def entry(db: Store, application: str, ident: str) -> dict[str, Any] | None:
     return next((e for e in mine if e["id"] == ident), None)
 
 
+def set_of(entry: dict[str, Any]) -> str:
+    """The restore a copy is of: the copies of one belong together. Entries from before
+    that was written down share the end of their week."""
+    return str(entry.get("set") or f"{entry['host']}|{entry['until']}")
+
+
+def members(db: Store, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """The copies of the same restore that are still listed, `entry` among them."""
+    found = [
+        e
+        for e in entries(db)
+        if e["application"] == entry["application"] and set_of(e) == set_of(entry)
+    ]
+    return sorted(found, key=lambda e: str(e["name"]))
+
+
+def names(found: list[dict[str, Any]]) -> str:
+    return ", ".join(str(e["name"]) for e in found)
+
+
 async def _keep_entries(write: Write, found: list[dict[str, Any]]) -> None:
     await write({"op": "meta", "key": META, "value": json.dumps(found, sort_keys=True)})
 
@@ -70,6 +90,8 @@ def explain(stderr: str) -> str:
                     "Its files are halfway to another user range. Start the application "
                     "once, which finishes that."
                 )
+            case "copy":
+                return tr("The copy could not be made.")
             case "used":
                 return tr("The copy is in use by a container and stays.")
     except (IndexError, KeyError, ValueError, TypeError):
@@ -114,12 +136,15 @@ async def keep(
     Returns their entries."""
     until = (datetime.now(UTC) + timedelta(days=DAYS)).isoformat()
     made: list[dict[str, Any]] = []
+    together = secrets.token_hex(6)
     try:
         for name, volume in volumes.items():
             entry: dict[str, Any] = {
                 "id": secrets.token_hex(6),
                 "application": application,
                 "name": name,
+                "set": together,
+                "names": sorted(volumes),
                 "host": host,
                 "bytes": 0,
                 "made": datetime.now(UTC).isoformat(),
@@ -155,24 +180,90 @@ async def keep(
     return made
 
 
-def how_to_get_back(db: Store, entry: dict[str, Any]) -> str:
-    """What the finished job says of one copy."""
+class Untouched(RuntimeError):
+    """The host put nothing back and removed nothing."""
+
+
+def _back(application: str, found: list[dict[str, Any]], keep_old: bool, check: bool) -> Any:
+    pairs = [
+        {"copy": PREFIX + e["id"], "volume": f"opstend-{application}-{e['name']}"} for e in found
+    ]
+    return {
+        "op": "back",
+        "application": application,
+        "pairs": pairs,
+        "keep": keep_old,
+        "check": check,
+    }
+
+
+def _why_not(stderr: str, machine: str) -> str:
+    if "unknown operation" in stderr:
+        return tr(
+            "The OpsTend on {machine} is older and cannot put a copy back. Update it first.",
+            machine=machine,
+        )
+    try:
+        said = json.loads(stderr.strip().splitlines()[-1])
+        if said["reason"] == "untouched":
+            return str(said["error"])
+    except (IndexError, KeyError, ValueError, TypeError):
+        pass
+    return explain(stderr)
+
+
+async def look_back(
+    runner: Runner, application: str, found: list[dict[str, Any]], keep_old: bool, machine: str
+) -> dict[str, Any]:
+    """Whether the copies can go back: {"why": ""}, or "room" when what is there now cannot
+    be kept as well. Changes nothing; raises when they cannot."""
+    body = (json.dumps(_back(application, found, keep_old, True)) + "\n").encode()
+    result = await runner.run(
+        [OWN_COMMAND, "volume-aside"], input_data=body, check=False, timeout=900
+    )
+    if result.code != 0:
+        raise RuntimeError(_why_not(result.stderr or "", machine))
+    lines = (result.stdout or "").strip().splitlines()
+    return dict(json.loads(lines[-1])) if lines else {"why": ""}
+
+
+async def put_back(
+    runner: Runner, application: str, found: list[dict[str, Any]], machine: str
+) -> None:
+    """Replace what the volumes hold with the copies, all of them in one go."""
+    body = (json.dumps(_back(application, found, False, False)) + "\n").encode()
+    result = await runner.run(
+        [OWN_COMMAND, "volume-aside"], input_data=body, check=False, timeout=TIMEOUT
+    )
+    if result.code == 0:
+        return
+    stderr = result.stderr or ""
+    nothing = "unknown operation" in stderr or '"reason": "untouched"' in stderr
+    raise (Untouched if nothing else RuntimeError)(_why_not(stderr, machine))
+
+
+def how_to_get_back(db: Store, found: list[dict[str, Any]]) -> str:
+    """What the finished job says of the copies of one restore."""
+    commands = " && ".join(
+        f"sudo opstend volume-aside-back {PREFIX}{e['id']} "
+        f"opstend-{e['application']}-{e['name']} --replace"
+        for e in found
+    )
     return tr(
-        "Kept: the data ({name}, {size}) from before, on {host} until {until}. Delete it "
-        "earlier with “Delete now” on the Backups page. To put it back: Stop the "
-        "application, run on that server “{command}”, start it again.",
-        name=str(entry["name"]),
-        size=size_text(int(entry["bytes"])),
-        host=name_of(db, str(entry["host"])),
-        until=str(entry["until"])[:10],
-        command=f"sudo opstend volume-aside-back {PREFIX}{entry['id']} "
-        f"opstend-{entry['application']}-{entry['name']} --replace",
+        "Kept: the data ({name}, {size}) from before, on {host} until {until}. To put it "
+        "back or delete it earlier: “Put back” and “Delete now” on the Backups page. By "
+        "hand: Stop the application, run on that server “{command}”, start it again.",
+        name=names(found),
+        size=size_text(sum(int(e["bytes"]) for e in found)),
+        host=name_of(db, str(found[0]["host"])),
+        until=str(found[0]["until"])[:10],
+        command=commands,
     )
 
 
 async def expire(write: Write, db: Store, entry: dict[str, Any]) -> dict[str, Any]:
     """Its week is over now."""
-    entry = entry | {"until": datetime.now(UTC).isoformat()}
+    entry = entry | {"set": set_of(entry), "until": datetime.now(UTC).isoformat()}
     await _put(write, db, entry)
     return entry
 
