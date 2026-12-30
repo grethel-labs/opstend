@@ -1,0 +1,14 @@
+{
+ "OpsTend was restarted during the job, and the trial copy's secrets were lost. Check the target, then try the whole job again.": {
+  "de": "OpsTend wurde während des Auftrags neu gestartet, dabei gingen die Geheimnisse der Probekopie verloren. Prüfe das Ziel und versuche dann den ganzen Auftrag noch einmal.",
+  "es": "OpsTend se reinició durante el trabajo y se perdieron los secretos de la copia de prueba. Revisa el destino y vuelve a intentar el trabajo completo.",
+  "fr": "OpsTend a été redémarré pendant la tâche et les secrets de la copie d'essai ont été perdus. Vérifiez la cible, puis relancez la tâche entière.",
+  "it": "OpsTend è stato riavviato durante il lavoro e i segreti della copia di prova sono andati persi. Controlla la destinazione, poi ripeti l'intero lavoro."
+ },
+ "The trial copy's secrets were gone before it started. Nothing was changed; try the whole job again.": {
+  "de": "Die Geheimnisse der Probekopie waren vor ihrem Start verschwunden. Es wurde nichts geändert; versuche den ganzen Auftrag noch einmal.",
+  "es": "Los secretos de la copia de prueba habían desaparecido antes de que arrancara. No se cambió nada; vuelve a intentar el trabajo completo.",
+  "fr": "Les secrets de la copie d'essai avaient disparu avant son démarrage. Rien n'a été modifié ; relancez la tâche entière.",
+  "it": "I segreti della copia di prova erano spariti prima dell'avvio. Non è stato modificato nulla; ripeti l'intero lavoro."
+ }
+}
