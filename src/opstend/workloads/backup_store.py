@@ -54,6 +54,7 @@ CHECKED = ".checked"  # of earlier versions, which checked once a week
 LAST_ASIDE = ".set-aside"
 # When a person said they checked the disk: what was set aside until then counts no more.
 DISK_CHECKED = ".disk-checked"
+_USED = " used"  # behind it, once the damage found at the check is set aside
 ASIDE = f"{transfer.REPOSITORY}-damaged-"  # a damaged repository, kept as it is
 _ASIDE_NAME = re.compile(re.escape(ASIDE) + r"(\d{8}T\d{6}Z)")
 _STAMP = "%Y%m%dT%H%M%SZ"
@@ -199,7 +200,8 @@ def _last_aside(folder: Path) -> float:
     stamps = [m[1] for p in _asides(folder) if (m := _ASIDE_NAME.fullmatch(p.name))]
     stamps.append(_noted(folder / LAST_ASIDE))
     last = max(map(_stamped, stamps))
-    return last if last > _stamped(_noted(folder / DISK_CHECKED)) else 0.0
+    checked = _noted(folder / DISK_CHECKED).split(" ")[0]
+    return last if last > _stamped(checked) else 0.0
 
 
 def disk_checked(workload: str) -> dict[str, Any]:
@@ -227,6 +229,10 @@ def _set_aside(restic: Local, folder: Path, data: Path) -> Path:
     old = folder / (ASIDE + stamp)
     os.rename(restic.folder, old)
     (folder / LAST_ASIDE).write_text(stamp)
+    checked = _noted(folder / DISK_CHECKED)
+    if checked and not checked.endswith(_USED):
+        # What a person's check was about: it says nothing about the disk since.
+        (folder / DISK_CHECKED).write_text(stamp + _USED)
     restic("init")
     return old
 

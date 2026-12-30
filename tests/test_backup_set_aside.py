@@ -386,3 +386,41 @@ def test_a_person_who_checked_the_disk_lets_a_fresh_repository_start(root):  # n
     made(THIRD[::-1], b"f")
 
     assert len(aside()) == 2, "the damaged one is kept, not removed"
+
+
+def test_the_damage_the_check_was_about_does_not_count_against_the_disk(root, monkeypatch):  # noqa: F811
+    """After the check, what was damaged before it is set aside; damage found later is the
+    first one of the checked disk, the one after that the second."""
+    later = [0]
+    real = backup_store.time.time
+    monkeypatch.setattr(backup_store.time, "time", lambda: real() + later[0])
+
+    def backup_and_lose(backup: str) -> None:
+        later[0] += 5
+        before = packs()
+        made(backup, os.urandom(900_000))
+        lose_the_newest_data(before)
+
+    damaged_once(root)
+    later[0] += 5
+    made(THIRD, b"c")  # sets the first damaged one aside
+    backup_and_lose("111111111111")
+    with pytest.raises(backup_store.StoreError, match="damaged-again"):
+        made("222222222222", b"e")
+
+    later[0] += 5
+    ask("disk_checked")
+    later[0] += 5
+    made("333333333333", b"f")  # the damage the check was about
+    assert len(aside()) == 2
+
+    backup_and_lose("444444444444")
+    later[0] += 5
+    made("555555555555", b"g")  # damaged again after the check: the first time
+    assert len(aside()) == 3
+
+    backup_and_lose("666666666666")
+    later[0] += 5
+    with pytest.raises(backup_store.StoreError, match="damaged-again"):
+        made("777777777777", b"h")
+    assert len(aside()) == 3

@@ -386,3 +386,25 @@ async def test_the_refusal_names_the_way_out_and_does_not_say_itself_twice():
 async def test_the_refusal_keeps_what_restic_found():
     said = await refused("damaged-again: pack 3f2a: does not exist")
     assert said.endswith("What was found: pack 3f2a: does not exist")
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_after_the_disk_was_checked_nobody_is_told_to_check_it(monkeypatch, checked):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+
+    def answer(op, _fields):
+        if op == "commit":
+            return {"snapshot": "ab12" * 16, "set_aside": found(BID)}
+        return {"ok": True}
+
+    keeping(monkeypatch, answer)
+    if checked:
+        await set_aside.suspect(ops.write, store, "notes", "node-b")
+        await ops.disk_checked("notes", "node-b")
+    else:
+        await ops.backup("notes")
+
+    [said] = ops.aside_said
+    assert "kept aside" in said
+    assert ("Check the disk" in said) != checked

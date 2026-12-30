@@ -1,4 +1,10 @@
 {
+ "Check the disk of that machine.": {
+  "de": "Prüfe die Platte dieses Rechners.",
+  "es": "Revisa el disco de ese equipo.",
+  "fr": "Vérifiez le disque de cette machine.",
+  "it": "Controlla il disco di quella macchina."
+ },
  "I checked the disk of {machine}: start a new repository for the backups of {workload} there, keep the damaged one, and back up now (the application stops for a moment)": {
   "de": "Ich habe die Platte von {machine} geprüft: dort ein neues Repository für die Backups von {workload} beginnen, das beschädigte behalten und jetzt sichern (die Anwendung hält kurz an)",
   "es": "He revisado el disco de {machine}: empezar allí un repositorio nuevo para las copias de {workload}, conservar el dañado y hacer una copia ahora (la aplicación se detiene un momento)",
@@ -22,6 +28,12 @@
   "es": "El repositorio de sus copias se dañó dos veces en 30 días, así que el disco de {machine} probablemente está fallando y OpsTend no empieza otro por su cuenta. Si has revisado o reparado el disco, su cable o la memoria, dilo: entonces se empieza un repositorio nuevo y se conserva el dañado.",
   "fr": "Le dépôt de ses sauvegardes a été endommagé deux fois en 30 jours : le disque de {machine} est probablement défaillant et OpsTend n'en commence pas un autre de lui-même. Si vous avez vérifié ou réparé le disque, son câble ou la mémoire, dites-le : un nouveau dépôt est alors commencé et l'endommagé est conservé.",
   "it": "Il repository dei suoi backup si è danneggiato due volte in 30 giorni: il disco di {machine} è probabilmente guasto e OpsTend non ne inizia un altro da solo. Se hai controllato o riparato il disco, il cavo o la memoria, dillo: allora si inizia un nuovo repository e quello danneggiato resta."
+ },
+ "The repository of the backups of {name} on {machine} was damaged: it is kept aside as it is, and a fresh one holds this backup whole. The application's page says which older backups are only in the damaged one.": {
+  "de": "Das Repository der Backups von {name} auf {machine} war beschädigt: Es wird unverändert beiseitegelegt, und ein neues enthält dieses Backup vollständig. Die Seite der Anwendung nennt, welche älteren Backups nur im beschädigten liegen.",
+  "es": "El repositorio de las copias de seguridad de {name} en {machine} estaba dañado: se aparta tal como está, y uno nuevo contiene esta copia completa. La página de la aplicación indica qué copias anteriores están solo en el dañado.",
+  "fr": "Le dépôt des sauvegardes de {name} sur {machine} était endommagé : il est mis de côté tel quel, et un nouveau contient cette sauvegarde en entier. La page de l’application indique quelles sauvegardes plus anciennes ne se trouvent que dans le dépôt endommagé.",
+  "it": "Il repository dei backup di {name} su {machine} era danneggiato: viene messo da parte così com’è, e uno nuovo contiene questo backup per intero. La pagina dell’applicazione indica quali backup più vecchi si trovano solo in quello danneggiato."
  },
  "There is nothing to say here: no fresh repository was refused.": {
   "de": "Hier gibt es nichts zu bestätigen: es wurde kein neues Repository verweigert.",
