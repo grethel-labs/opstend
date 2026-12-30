@@ -10,7 +10,7 @@ import logging
 import re
 import secrets as pysecrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import Field
@@ -440,14 +440,69 @@ def _at_step(step: str, why: object) -> str:
     return tr("{step}: {reason}", step=step, reason=why)
 
 
-async def _undo(done: list[Command], runner: Runner) -> None:
+@dataclass
+class _Before:
+    """The containers a plan replaces, as they were before it: only what the plan itself
+    made may be taken away when it fails."""
+
+    known: bool = True  # False: Podman could not say, so all of them count as there
+    there: frozenset[str] = frozenset()
+    running: frozenset[str] = frozenset()
+    undone: bool = False
+
+    def had(self, name: str) -> bool:
+        return not self.known or name in self.there
+
+
+async def _look_before(plan: list[Command], runner: Runner) -> _Before:
+    names = [name for cmd in plan if (name := podman_backend.made(cmd.argv))]
+    if not names:
+        return _Before()
+    try:
+        found = await backend_for().states(runner, names, timeout=60, strict=True)
+    except Exception:
+        log.warning("could not see which containers are there", exc_info=True)
+        return _Before(known=False, running=frozenset(names))
+    running = frozenset(n for n, state in found.items() if state.running)
+    return _Before(there=frozenset(found), running=running)
+
+
+async def _undo(done: list[Command], runner: Runner, before: _Before) -> None:
+    """Newest first. What took the place of a container that was there and runs stays: the
+    one before it is gone, and the application needs it (its database, its way out)."""
+    before.undone = True
+    started = {name for c in done if (name := podman_backend.started(c.argv))}
+    stay = {name for name in started if before.had(name)}
     for prev in reversed(done):
-        if prev.undo:
-            data = prev.undo_stdin.encode() if prev.undo_stdin else None
-            await runner.run(prev.undo, check=False, input_data=data)
+        if not prev.undo or (podman_backend.is_podman(prev.undo) and prev.undo[-1] in stay):
+            continue
+        if prev.undo[1:] == ["service-address"] and (before.there or not before.known):
+            continue  # the application had it already
+        data = prev.undo_stdin.encode() if prev.undo_stdin else None
+        await runner.run(prev.undo, check=False, input_data=data)
 
 
-async def _make_room(name: str, runner: Runner) -> None:
+async def _not_as_before(runner: Runner, before: _Before) -> str:
+    """After a failed plan was undone: what ran before it and does not run now, and what to
+    do about it; empty when everything runs."""
+    if not before.running:
+        return ""
+    names = sorted(before.running)
+    try:
+        found = await backend_for().states(runner, names, timeout=60, strict=True)
+        names = [n for n in names if n not in found or not found[n].running]
+    except Exception:
+        log.warning("could not see what runs after a failed plan", exc_info=True)
+    if not names:
+        return ""
+    return tr(
+        "Not everything is as it was: {names} may not run any more. The data is kept. Start "
+        "the application again; that sets up what is missing.",
+        names=", ".join(names),
+    )
+
+
+async def _make_room(name: str, runner: Runner) -> bool:
     """Remove a Podman secret called `name` that a former deployment left, so it can be
     created again. Only the name goes into the commands, never the value.
 
@@ -458,11 +513,14 @@ async def _make_room(name: str, runner: Runner) -> None:
     always replaces the container, and the new one is created with the new value, in both ways.
     Not `secret create --replace`: Podman 4.9.3 (Ubuntu 24.04) fails with "no secret data with
     ID" when there is nothing to replace. Only a secret that is there is removed, so a first
-    deployment is a plain create.
+    deployment is a plain create. Says whether one was there: then a plan that fails keeps
+    the new one, as the old container may have to start again.
     """
     backend = backend_for()
-    if await backend.secret_exists(runner, name):
+    there = await backend.secret_exists(runner, name)
+    if there:
         await backend.discard_secret(runner, name)
+    return there
 
 
 async def execute(
@@ -473,12 +531,31 @@ async def execute(
     *,
     host_name: str = "",
 ) -> list[list[str]]:
-    """Run a plan; on failure undo what was done (newest first) and raise."""
+    """Run a plan; on failure undo what was done (newest first) and raise. What was there
+    before the plan stays, and what of it does not run any more is said."""
+    before = await _look_before(plan, runner)
+    try:
+        return await _execute(plan, runner, vault, log, before, host_name)
+    except RuntimeError as exc:
+        if not before.undone or not (more := await _not_as_before(runner, before)):
+            raise
+        why = i18n.said(exc, 500)
+        raise RuntimeError(i18n.joined([why, more], " " if why.endswith(".") else ". ")) from exc
+
+
+async def _execute(
+    plan: list[Command],
+    runner: Runner,
+    vault: Vault,
+    log: Callable[[str], Awaitable[None] | None] | None,
+    before: _Before,
+    host_name: str,
+) -> list[list[str]]:
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
-        if cmd.creates:
-            await _make_room(cmd.creates, runner)
+        if cmd.creates and await _make_room(cmd.creates, runner):
+            cmd = replace(cmd, undo=None)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
         held = store.get("secret", cmd.stdin_secret) if store and cmd.stdin_secret else None
         # A hash is made here: the node would read the password itself.
@@ -495,12 +572,12 @@ async def execute(
                 res = None
             except Exception as exc:
                 if why := _still_moving(store, held):
-                    await _undo(done, runner)
+                    await _undo(done, runner, before)
                     raise RuntimeError(_at_step(cmd.describe, why)) from exc
                 raise
             if res is not None:
                 if res.code != 0 and cmd.check:
-                    await _undo(done, runner)
+                    await _undo(done, runner, before)
                     why = _still_moving(store, held) or res.stderr.strip()[:300] or res.code
                     raise RuntimeError(_at_step(cmd.describe, why))
                 done.append(cmd)
@@ -532,7 +609,7 @@ async def execute(
                     cmd.own_of
                     and await backend_for().volume_application(runner, cmd.volume) != cmd.own_of
                 ):
-                    await _undo(done, runner)
+                    await _undo(done, runner, before)
                     raise RuntimeError(
                         tr(
                             "{step}: this host already has a volume named {name}, which does "
@@ -546,7 +623,7 @@ async def execute(
                 done.append(cmd)
                 continue
         if res.code != 0 and cmd.check:
-            await _undo(done, runner)
+            await _undo(done, runner, before)
             if cmd.argv == [OPSTEND, "prepare-containers"] or (
                 cmd.argv == [OPSTEND, "isolate"] and prep_diagnostics.is_known(res.code)
             ):
@@ -561,7 +638,8 @@ async def execute(
             if podman_backend.is_podman(cmd.argv) and res.stderr.strip():
                 raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(_at_step(cmd.describe, res.stderr.strip()[:300] or res.code))
-        done.append(cmd)
+        # A network that could not be created was there already (`check=False`).
+        done.append(cmd if res.code == 0 else replace(cmd, undo=None))
     return [c.argv for c in done]
 
 

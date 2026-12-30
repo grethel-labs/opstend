@@ -1,0 +1,14 @@
+{
+ "Not everything is as it was: {names} may not run any more. The data is kept. Start the application again; that sets up what is missing.": {
+  "de": "Nicht alles ist wieder wie vorher: {names} läuft möglicherweise nicht mehr. Die Daten sind noch da. Starte die Anwendung noch einmal; dabei wird eingerichtet, was fehlt.",
+  "es": "No todo está como antes: es posible que {names} ya no funcione. Los datos se conservan. Inicia de nuevo la aplicación; así se configura lo que falta.",
+  "fr": "Tout n'est pas revenu comme avant : {names} ne tourne peut-être plus. Les données sont conservées. Démarrez de nouveau l'application ; ce qui manque sera alors mis en place.",
+  "it": "Non tutto è tornato come prima: {names} potrebbe non essere più in esecuzione. I dati sono conservati. Avvia di nuovo l'applicazione; così viene configurato ciò che manca."
+ },
+ "{service} did not end when it was told to, so its container was not replaced: it could not have saved its data. Nothing was changed. Try again, or restart its host first.": {
+  "de": "{service} hat sich nicht beenden lassen, deshalb wurde sein Container nicht ersetzt: Er hätte seine Daten nicht speichern können. Nichts wurde verändert. Versuche es noch einmal oder starte vorher seinen Rechner neu.",
+  "es": "{service} no se detuvo cuando se le pidió, por eso no se sustituyó su contenedor: no habría podido guardar sus datos. No se cambió nada. Inténtalo de nuevo o reinicia antes su host.",
+  "fr": "{service} ne s'est pas arrêté quand on le lui a demandé, son conteneur n'a donc pas été remplacé : il n'aurait pas pu enregistrer ses données. Rien n'a été modifié. Réessayez, ou redémarrez d'abord son hôte.",
+  "it": "{service} non si è fermato quando richiesto, perciò il suo container non è stato sostituito: non avrebbe potuto salvare i suoi dati. Non è stato cambiato nulla. Riprova, oppure riavvia prima il suo host."
+ }
+}

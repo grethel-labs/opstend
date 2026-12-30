@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import struct
+import subprocess
 
 import pytest
 
@@ -620,6 +621,131 @@ def test_without_its_container_only_the_applications_own_volume_is_closed(monkey
     assert vo.handle({**ask, "action": "open"}, records, disk) == {
         "volumes": {v.name: {"closed": False}}
     }
+
+
+# --- the container there is saves its data before it is closed -------------------------------
+
+
+def saving(monkeypatch, tmp_path, *, running, ends=True, asks=None, ident=None):
+    """A container that writes its data when it is told to stop, as databases do."""
+    v = facts(monkeypatch, tmp_path, running=running)
+    records, disk = Records(tmp_path / "records"), FakeDisk()
+    seen: list[str] = []
+
+    def podman(argv, **kw):
+        closed = "closed" if records.closed(v) is not None else "open"
+        seen.append(f"{' '.join(argv[1:])}: {closed}")
+        if argv[1] in ("stop", "start") and ends:
+            facts(monkeypatch, tmp_path, running=argv[1] == "start")
+        out = (
+            json.dumps([{"Id": ident, "Config": {"StopTimeout": asks}}])
+            if argv[1] == "container"
+            else ""
+        )
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(vo.subprocess, "run", podman)
+    return {"container": "notes-db", "volumes": [v.name]}, records, disk, seen
+
+
+def test_a_running_container_is_stopped_before_its_data_is_closed(monkeypatch, tmp_path):
+    """It could not save what it keeps in memory otherwise, and that was lost."""
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True)
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    assert seen == [
+        "container inspect --format json notes-db: open",
+        "stop --time 30 notes-db: open",
+    ]
+
+
+def test_images_are_there_before_anything_is_stopped():
+    """The application is down only while its container is made, not for a download."""
+    from opstend.workloads.plan import podman_plan
+    from test_backups import app
+
+    plan = podman_plan(app(), "10.0.0.1", [])
+    pulls = [i for i, c in enumerate(plan) if c.argv[:2] == ["podman", "pull"]]
+    stops = [i for i, c in enumerate(plan) if '"prepare"' in (c.stdin_text or "")]
+    assert pulls and stops and max(pulls) < min(stops)
+
+
+def test_a_container_that_needs_longer_to_save_gets_it(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True, asks=120)
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    assert seen[-1] == "stop --time 120 notes-db: open"
+
+
+def test_a_container_that_does_not_end_keeps_its_data(monkeypatch, tmp_path):
+    ask, records, disk, _ = saving(monkeypatch, tmp_path, running=True, ends=False)
+    with pytest.raises(Refused, match="runs_on"):
+        vo.handle({"action": "prepare", **ask}, records, disk)
+    assert disk.changes == 0
+    assert records.closed(vo.volume_facts(ask["volumes"][0])[1]) is None
+    assert "Nothing was changed" in vo.explain('{"refused": "runs_on"}', "notes-db")
+
+
+def test_what_shares_the_data_saves_it_too(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True)
+    monkeypatch.setattr(vo, "running_with", lambda name: ["notes-db", "notes-worker"])
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    assert seen[-1] == "stop --time 30 notes-db notes-worker: open"
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert next(x for x in seen if x.startswith("start")) == "start notes-db: open"
+
+
+def test_the_new_container_is_not_started_in_place_of_the_old_one(monkeypatch, tmp_path):
+    """It has the name of the one that was stopped, but the data is not its own yet."""
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True, ident="1a2b")
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert seen[-1] == "start 1a2b: open"
+
+
+def test_what_another_application_runs_is_left_alone(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=False)
+    mine = vo.container_facts("notes-db")
+    monkeypatch.setattr(vo, "running_with", lambda name: ["other-db"])
+    monkeypatch.setattr(
+        vo, "container_facts", lambda c: ("other", True, *mine[2:]) if c == "other-db" else mine
+    )
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    assert seen == []
+
+
+def test_closing_that_fails_half_way_leaves_it_running(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True)
+
+    def broken(root, mode):
+        raise OSError("read-only file system")
+
+    chmod = disk.chmod_fd
+    monkeypatch.setattr(disk, "chmod_fd", lambda *a: (setattr(disk, "chmod_fd", chmod), broken(*a)))
+    with pytest.raises(OSError, match="read-only"):
+        vo.handle({"action": "prepare", **ask}, records, disk)
+    assert seen[-1] == "start notes-db: open"
+
+
+def test_it_runs_again_when_the_plan_failed(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True)
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert seen[2:] == ["start notes-db: open"]
+
+
+def test_a_stopped_container_is_not_started_when_the_plan_failed(monkeypatch, tmp_path):
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=False)
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert seen == []
+
+
+def test_nothing_is_started_when_the_container_is_gone(monkeypatch, tmp_path):
+    """`--replace` took it away before making the new one failed."""
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True)
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    monkeypatch.setattr(vo, "container_facts", lambda c: None)
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert len(seen) == 2
 
 
 # --- a start after a plan that ended between prepare and follow ------------------------------

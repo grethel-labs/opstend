@@ -1063,7 +1063,7 @@ def podman_plan(
         Command(
             [*net, *upstream, w.network_name],
             tr("Create the isolated network"),
-            undo=["podman", "network", "rm", "-f", w.network_name],
+            undo=["podman", "network", "rm", w.network_name],
             check=False,
         )
     )
@@ -1085,7 +1085,7 @@ def podman_plan(
                     out_net,
                 ],
                 tr("Create the proxy's way out"),
-                undo=["podman", "network", "rm", "-f", out_net],
+                undo=["podman", "network", "rm", out_net],
                 check=False,
             )
         )
@@ -1105,7 +1105,7 @@ def podman_plan(
                     w.direct_network,
                 ],
                 tr("Create the way to the Directory, closed to everything else"),
-                undo=["podman", "network", "rm", "-f", w.direct_network],
+                undo=["podman", "network", "rm", w.direct_network],
                 check=False,
             )
         )  # fmt: skip
@@ -1190,7 +1190,7 @@ def podman_plan(
                     in_net,
                 ],
                 tr("Create the entry network"),
-                undo=["podman", "network", "rm", "-f", in_net],
+                undo=["podman", "network", "rm", in_net],
                 check=False,
             )
         )
@@ -1229,7 +1229,7 @@ def podman_plan(
                     link,
                 ],
                 tr("Create the path to {target}", target=f"{c.to_workload}/{c.to_service}"),
-                undo=["podman", "network", "rm", link],  # never -f: see the removal
+                undo=["podman", "network", "rm", link],
                 check=False,
             )
         )
@@ -1271,7 +1271,16 @@ def podman_plan(
             command.argv = ["podman", "create", *command.argv[3:]]
         command.argv = [f"--restart={restart}" if a == "--restart=always" else a
                         for a in command.argv]  # fmt: skip
-    return _data_follows(w, plan, start)
+    return _data_follows(w, _images_first(plan), start)
+
+
+def _images_first(plan: list[Command]) -> list[Command]:
+    """Every image is downloaded before the first container is replaced: nothing waits for
+    a download while a part of the application is down, and one that fails changes nothing."""
+    pulls = [c for c in plan if c.argv[:2] == ["podman", "pull"]]
+    rest = [c for c in plan if c.argv[:2] != ["podman", "pull"]]
+    first = next((i for i, c in enumerate(rest) if "--name" in c.argv), len(rest))
+    return [*rest[:first], *pulls, *rest[first:]]
 
 
 def owned_volumes(w: Workload) -> dict[str, list[str]]:
