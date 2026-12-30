@@ -682,6 +682,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     now = datetime.now(UTC)
     before = state(rt.store)
     led, term = rt.raft.role == Role.LEADER, rt.raft.term
+    hosts = {h["id"] for h in rt.store.list("host")}
     settings = vulndata.load(rt)
     if rt.demo:
         return await _demo(rt, settings, before, now)
@@ -741,6 +742,10 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         # is stored, and it stays unfinished.
         log.warning("the lead moved during a security scan; its result is not kept")
         return before
+    # A machine removed while this ran took its findings along: they do not come back.
+    removed = hosts - {h["id"] for h in rt.store.list("host")}
+    done.scanned -= removed
+    done.findings = [f for f in done.findings if f.target not in removed]
     previous = rt.store.list("finding")
     ranked = scanner.prioritize(done.findings, exposure(rt))
     if only is not None:
