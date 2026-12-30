@@ -23,6 +23,11 @@ def fill(folder):
     with open(folder / "reserved", "wb") as f:
         os.posix_fallocate(f.fileno(), 0, 4 * M)
     (folder / "zeros").write_bytes(bytes(4 * M))
+    with open(folder / "small", "wb") as f:  # holes smaller than a piece restic stores
+        for at in range(8):
+            f.seek(at * 256 * 1024)
+            f.write(os.urandom(4096))
+        f.truncate(2 * M)
     os.utime(folder / "reserved", ns=(1_000_000_000, 1_000_000_000))
 
 
@@ -66,14 +71,15 @@ def test_an_unpacked_backup_takes_the_room_the_working_copy_took(two):
     assert note().is_file()
     backup_store.handle(request("open", OLDER), holes=sparse_restore)
     found = two / VOLUME
-    for name in ("thin", "reserved", "zeros"):
+    for name in ("thin", "reserved", "zeros", "small"):
         assert (found / name).read_bytes() == (mirror / name).read_bytes()
     assert not (two / sparse_restore.NOTE).exists()
-    assert sorted(os.listdir(found)) == ["reserved", "thin", "zeros"]
+    assert sorted(os.listdir(found)) == ["reserved", "small", "thin", "zeros"]
     assert used(found / "reserved") >= 4 * M and used(found / "zeros") >= 4 * M
     assert os.stat(found / "reserved").st_mtime_ns == 1_000_000_000
-    if backup_store.restic_keeps_holes(backup_store.Local("notes", "secret")):
-        assert used(found / "thin") < 2 * M
+    # As the working copy has it, whatever this restic left out by itself.
+    for name in ("thin", "small"):
+        assert used(found / name) <= used(mirror / name) + 64 * 1024
 
 
 def test_no_note_without_holes(root, monkeypatch):  # noqa: F811
@@ -141,3 +147,12 @@ def test_the_command_hands_the_store_what_keeps_holes(monkeypatch):
     monkeypatch.setattr(backup_store, "cli", lambda holes=None: asked.append(holes) or 0)
     assert cli.main(["backup-store"]) == 0
     assert asked == [sparse_restore]
+
+
+def test_a_noted_hole_is_only_punched_where_there_is_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "KEEP_FREE_BYTES", 0)
+    monkeypatch.setattr(transfer, "KEEP_FREE_SHARE", 0.0)
+    (tmp_path / VOLUME).mkdir()
+    (tmp_path / VOLUME / "a").write_bytes(b"x" * 4 * M)
+    sparse_restore.refill(tmp_path, {VOLUME: {"a": f"{M}:{M}"}})
+    assert (tmp_path / VOLUME / "a").read_bytes() == b"x" * 4 * M

@@ -3,7 +3,8 @@
 restic keeps a hole as zeros. `restic restore --sparse` leaves out every run of zeros,
 also in files that were preallocated or written with zeros on purpose. So a backup
 carries a note of the holes its working copy had, and after unpacking everything that is
-no noted hole is allocated again. That changes no content.
+no noted hole is allocated again. A noted hole is punched where it holds zeros only:
+restic leaves out whole pieces of its own, an older one nothing. No content changes.
 
 The note lies beside the volumes of the backup, never in one. It comes from a repository
 that may be damaged: what cannot be right counts as no note.
@@ -81,13 +82,29 @@ def read_note(said: str) -> Noted | None:
     return noted
 
 
-def _allocate(fd: int, offset: int, length: int) -> None:
+def _allocate(fd: int, offset: int, length: int, mode: int = 0) -> None:
     """The system call itself: `posix_fallocate` of the C library writes zeros where the
     file system has none."""
     libc = ctypes.CDLL(None, use_errno=True)
     libc.fallocate.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64]
-    if libc.fallocate(fd, 0, offset, length):
+    if libc.fallocate(fd, mode, offset, length):
         raise OSError(ctypes.get_errno(), "fallocate")
+
+
+_KEEP_SIZE, _PUNCH_HOLE = 1, 2
+BLOCK = 1024 * 1024
+
+
+def _punch(fd: int, offset: int, length: int) -> None:
+    """Give up the room of a noted hole, only where nothing but zeros is."""
+    end = offset + length
+    while offset < end:
+        data = os.pread(fd, min(BLOCK, end - offset), offset)
+        if not data:
+            return
+        if data == bytes(len(data)):
+            _allocate(fd, offset, len(data), _KEEP_SIZE | _PUNCH_HOLE)
+        offset += len(data)
 
 
 def _files(folder: Path, noted: Noted) -> list[tuple[str, os.stat_result, sparse.Holes]]:
@@ -107,13 +124,13 @@ def _files(folder: Path, noted: Noted) -> list[tuple[str, os.stat_result, sparse
 
 def _refill(path: str, info: os.stat_result, holes: sparse.Holes) -> None:
     wanted = info.st_size - sum(length for _, length in holes)
-    missing = wanted - info.st_blocks * 512
-    if missing <= 0:
+    missing = max(wanted - info.st_blocks * 512, 0)
+    if not missing and not holes:
         return
-    with open(os.open(path, os.O_WRONLY | os.O_NOFOLLOW), "wb") as handle:
+    with open(os.open(path, os.O_RDWR | os.O_NOFOLLOW), "r+b") as handle:
         fd = handle.fileno()
         free, keep = transfer._free_and_reserve(os.fstatvfs(fd))
-        if free - missing < keep:
+        if missing and free - missing < keep:
             raise ValueError("not enough free space to allocate the files again")
         # Writing takes a program's file capabilities away: they are put back.
         try:
@@ -122,7 +139,8 @@ def _refill(path: str, info: os.stat_result, holes: sparse.Holes) -> None:
             capability = None
         at = 0
         for offset, length in [*holes, (info.st_size, 0)]:
-            if offset > at:
+            _punch(fd, offset, length)  # first: what it frees may be needed below
+            if missing and offset > at:
                 _allocate(fd, at, offset - at)
             at = offset + length
         if capability is not None:

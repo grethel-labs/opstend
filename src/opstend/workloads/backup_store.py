@@ -592,7 +592,7 @@ def open_backup(
             if not inside.is_dir():
                 raise StoreError("the snapshot of this backup has an unexpected shape")
             if holes:
-                if sparse:
+                if noted is not None:
                     holes.refill(inside, noted)
                 (inside / holes.NOTE).unlink(missing_ok=True)
             (inside / RESTORED).touch(mode=0o600)
