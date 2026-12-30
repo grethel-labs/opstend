@@ -17,7 +17,7 @@ import { areas } from "../look/nav";
 import { type } from "../look/typing";
 import { OnGround } from "../look/zorec/Figure";
 import { MOODS } from "../look/zorec/moods";
-import { Notes } from "../look/zorec/Notes";
+import { Notes, type Step } from "../look/zorec/Notes";
 import { cornerPose, windowPose } from "../look/zorec/poses";
 import { Icon } from "./Icon";
 import { Pill } from "./Pill";
@@ -350,6 +350,9 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
   const panel = useRef<HTMLElement>(null);
   /** The answer that is on its way: its notes stand where it will be typed. */
   const [pending, setPending] = useState<string | null>(null);
+  /** What he says he is doing for it, and how to stop every question that is still open. */
+  const [steps, setSteps] = useState<Step[]>([]);
+  const running = useRef(new Set<AbortController>());
   /** Answers nobody has seen yet. */
   const fresh = useRef(new Set<string>());
   /** The focus was in his window as it closed, so it goes back to him. */
@@ -510,12 +513,19 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     setGesture("thinking");
     const id = newId();
     setPending(id);
+    setSteps([]);
+    const stopping = new AbortController();
+    running.current.add(stopping);
     try {
       if (!page.settled()) await page.ready().catch(() => undefined); // then with what is there
       const answer = await api.post<Answer>("/api/zorec", {
         question: q, results: opts.results ?? [], mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
         deeper: opts.deeper,
-      });
+      }, { signal: stopping.signal, onLine: (line) => {
+        if (line.type !== "step") return;
+        const step = { id: String(line.n), text: String(line.text), state: line.state as Step["state"], at: new Date().toISOString() };
+        setSteps((all) => (all.some((s) => s.id === step.id) ? all.map((s) => (s.id === step.id ? step : s)) : [...all, step]));
+      } });
       fresh.current.add(id);
       const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));
       setPending(null);
@@ -525,6 +535,14 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       setGesture(answer.state || (cmds.some((c) => c.decision === "confirm") ? "awaiting-approval" : "answered"));
       if (cmds.length) await runAll(id, cmds);
     } catch (e) {
+      if (stopping.signal.aborted) {
+        // The person's own stop: said quietly, with the question back to change or send again.
+        if (!opts.note) setText((now) => now || q);
+        setPending(null);
+        setLog((l) => [...l, { id, role: "assistant", text: t("Stopped.") }]);
+        setGesture("listening");
+        return;
+      }
       const offline = ONLINE_DEMO && e instanceof ApiError && e.body?.online_demo === true && !opts.note ? q : undefined;
       // The connection broke off (OpsTend restarted for an update, or the network went):
       // say so instead of a browser error, and keep the question to send again.
@@ -539,6 +557,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       setPending(null);
       setLog((l) => [...l, { id, role: "assistant", text, offline }]);
       setGesture(failureGesture(e));
+    } finally {
+      running.current.delete(stopping);
     }
   }
 
@@ -657,7 +677,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
             </details>
           ) : (
             <div key={m.id} className={`msg${m.role === "user" ? " me" : ""}`}>
-              {m.pending ? <Notes steps={[]} />
+              {m.pending ? <Notes steps={steps} />
                 : m.role === "user" ? <Text text={m.text} />
                   : (
                     <Says fresh={fresh.current.has(m.id)} onSeen={() => fresh.current.delete(m.id)}>
@@ -721,12 +741,17 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
           <div className="chips">
             {chips.map((s, i) => <Button key={s} id={`zorec/suggestion/${PLACES[i]}`} name={s} effect="look" small onPress={() => ask(s)} />)}
           </div>
-          <form className="ask" onSubmit={(e) => { e.preventDefault(); void ask(text); }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); void ask(text); } }}>
+          <form className="ask" onSubmit={(e) => { e.preventDefault(); if (!busy) void ask(text); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); if (!busy) void ask(text); } }}>
             <label className="sr-only" htmlFor="zorec-q">{t("Question for Zorec")}</label>
             <TextBox el={question} id="zorec-q" lines={1} value={text} placeholder={t("Ask about a service, device or job")}
               onText={(next) => { setText(next); if (!busy && gesture !== "awaiting-approval") setGesture("listening"); }} />
-            <Button id="zorec/send" name={t("Send")} effect="look" look="primary" icon="send" iconOnly submit disabled={busy ? t("thinking …") : !text.trim() && t("Type a question first.")} onPress={() => ask(text)} />
+            {busy ? (
+              // Two keys: a press on Stop must not leave behind the same button as "Send", which would ask again.
+              <Button key="stop" id="zorec/stop" name={t("Stop")} effect="look" look="primary" icon="stop" iconOnly onPress={() => { running.current.forEach((c) => c.abort()); focusQuestion(); }} />
+            ) : (
+              <Button key="send" id="zorec/send" name={t("Send")} effect="look" look="primary" icon="send" iconOnly submit disabled={!text.trim() && t("Type a question first.")} onPress={() => ask(text)} />
+            )}
           </form>
         </footer>
       </aside>
