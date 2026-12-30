@@ -278,7 +278,7 @@ async def test_the_finished_job_says_what_is_kept_and_how_to_get_it_back(monkeyp
 
 
 async def test_the_host_s_reason_is_said_in_the_reader_s_language(monkeypatch):
-    log, store, record, ops = setup(monkeypatch)
+    _log, _store, record, ops = setup(monkeypatch)
     runner = ops.side("linux:a")[0].runner
     run = runner.run
 
