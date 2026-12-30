@@ -24,6 +24,7 @@ import ssl
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -338,6 +339,29 @@ PRESETS: dict[str, Preset] = {
 }
 
 
+# --- the window that counts -----------------------------------------------------------
+
+ASK_AGAIN = 300.0  # seconds; a server is started anew with another window now and then
+
+
+async def learn_window(provider: Any) -> None:
+    """Ask a server of your own which window it gives, when that was not asked lately. A
+    server that does not answer leaves what was set up."""
+    ask = getattr(provider, "server_window", None)
+    if ask is None or not provider.config.local:
+        return
+    if monotonic() - getattr(provider, "window_asked", -ASK_AGAIN) < ASK_AGAIN:
+        return
+    provider.window_asked = monotonic()
+    provider.real_window = await ask()
+
+
+def window(provider: Any) -> int:
+    """The smaller of what was set up and what the server said it gives a question."""
+    real = getattr(provider, "real_window", None)
+    return int(min(provider.config.context_tokens, real or provider.config.context_tokens))
+
+
 # --- HTTP providers -------------------------------------------------------------------
 
 
@@ -377,6 +401,18 @@ class OpenAICompatible:
     @property
     def model(self) -> str:
         return self.config.model or ""
+
+    async def server_window(self) -> int | None:
+        """The window the server really gives one question, where it says it (llama.cpp's
+        `/props`): it may be smaller than what was set up here."""
+        try:
+            resp = await self.client.get(
+                f"{self.url.removesuffix('/v1')}/props", headers=self.headers, timeout=2
+            )
+            found = resp.json()["default_generation_settings"]["n_ctx"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+        return found if isinstance(found, int) and found >= 1024 else None
 
     async def models(self) -> list[str]:
         return sorted(m.id for m in await self.catalog())

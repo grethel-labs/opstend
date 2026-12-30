@@ -15,13 +15,14 @@ from mcp import types as mcp_types
 from opstend.ai_tools import bridge, server
 from opstend.api.auth import Role
 from opstend.i18n import tr
-from opstend.zorec import answering, areas, calls, steps
+from opstend.zorec import answering, areas, calls, providers, steps
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     Provider,
     ProviderError,
     Reply,
     ToolCall,
+    TooLong,
     ToolProvider,
     ToolSpec,
     Turn,
@@ -163,7 +164,7 @@ _no_tools: set[tuple[str, str]] = set()
 def uses_tools(provider: Provider) -> TypeGuard[ToolProvider]:
     return (
         hasattr(provider, "chat")
-        and provider.config.context_tokens >= TOOLS_FROM_TOKENS
+        and providers.window(provider) >= TOOLS_FROM_TOKENS
         and (provider.config.id, provider.model) not in _no_tools
     )
 
@@ -186,6 +187,10 @@ class Limits(Protocol):
     kill_switch: bool
 
     def can(self, cap: Capability) -> bool: ...
+
+
+SHORTENINGS = 2  # times one question's results are halved to fit the window
+SHORTEST = 500  # characters a result keeps at least
 
 
 async def with_tools(
@@ -250,7 +255,7 @@ async def with_tools(
     )
     if lang == "de":
         system += "\n" + DU_RULE
-    window = provider.config.context_tokens
+    window = providers.window(provider)
     asked = f"{known}{page.block()}\n\n{question}" if page else f"{known}{question}"
     messages: list[Turn] = [
         *history[-(8 if window < 32000 else 20) :],
@@ -303,10 +308,21 @@ async def with_tools(
             free = (window - provider.config.max_reply_tokens) * 3 - said - 500  # the last word
             room = max(ROOM_AT_LEAST, min(window * 2 - len(question), free))
             looking = calls.Calls(run, reading.__contains__, calls.seconds_for(question), room)
-            stop = False
+            stop, shortened = False, 0
+
+            async def chat(system: str, messages: list[Turn], tools: list[ToolSpec]) -> Reply:
+                nonlocal shortened
+                while True:
+                    try:
+                        return await provider.chat(system, messages, tools)
+                    except TooLong:
+                        if shortened >= SHORTENINGS or not shorten(messages):
+                            raise
+                        shortened += 1
+
             for turn in range(ROUNDS + 1):
                 asking = steps.asking(turn)
-                reply = await answering.during(gone, provider.chat, system, messages, specs)
+                reply = await answering.during(gone, chat, system, messages, specs)
                 steps.end(asking)
                 if reply.cut and reply.tool_calls and turn < ROUNDS and not (gone and await gone()):
                     # Never run half a call: it is asked for again, or not at all.
@@ -317,9 +333,7 @@ async def with_tools(
                     reply = replace(reply, tool_calls=[])
                 if reply.refused or not reply.tool_calls or turn == ROUNDS or stop:
                     looking.not_run += [meant(c).name for c in reply.tool_calls]
-                    send = functools.partial(
-                        answering.during, gone, provider.chat, system, tools=specs
-                    )
+                    send = functools.partial(answering.during, gone, chat, system, tools=specs)
                     reply = await answering.whole(send, messages, reply, gone)
                     reply = await corrected(send, messages, reply, question, lang, gone)
                     seconds += reply.seconds
@@ -365,6 +379,9 @@ async def with_tools(
     blocked = any(c["decision"] == "blocked" for c in found.commands)
     if reply.cut and not silent:
         text = noted(text)
+    if shortened:
+        note = tr("What I looked up did not fit the model's window, so I shortened it.")
+        text = f"{text}\n\n{note}"
     if looking.not_run:
         missed = dict.fromkeys(titles.get(n) or n for n in looking.not_run)
         note = tr(
@@ -405,6 +422,15 @@ def wordless(cut: bool) -> str:
     return tr(
         "The model used its whole answer length and wrote no answer. Ask a narrower question."
     )
+
+
+def shorten(messages: list[Turn]) -> bool:
+    """Halve the tool results that are long; whether there was one to halve."""
+    long = [m for m in messages if m["role"] == "tool" and len(str(m["content"])) > 2 * SHORTEST]
+    for message in long:
+        content = str(message["content"])
+        message["content"] = content[: len(content) // 2] + calls.CUT
+    return bool(long)
 
 
 def noted(text: str) -> str:
