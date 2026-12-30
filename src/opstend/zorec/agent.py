@@ -340,16 +340,17 @@ async def with_tools(
     if not found.commands:
         # Nothing is under way that he could wait for.
         text = answering.without_waiting(text)
+    silent = not text and reply.cut and not reply.tool_calls and not found.ui
     if not text:
         text = (
             tr("I looked it up but found no answer in time. Ask a narrower question.")
             if reply.tool_calls
             else tr("Done in the app.")
             if found.ui
-            else tr("I have nothing to add.")
+            else wordless(reply.cut)
         )
     blocked = any(c["decision"] == "blocked" for c in found.commands)
-    if reply.cut:
+    if reply.cut and not silent:
         text = noted(text)
     if looking.not_run:
         missed = dict.fromkeys(titles.get(n) or n for n in looking.not_run)
@@ -380,6 +381,16 @@ async def with_tools(
         seconds=round(seconds, 1),
         state="limit" if blocked or looking.not_run else "",
         used=used,
+    )
+
+
+def wordless(cut: bool) -> str:
+    """What is said for a reply without a word. A model that thinks can use its whole
+    answer length before it answers: there is nothing it could go on with."""
+    if not cut:
+        return str(tr("I have nothing to add."))
+    return str(
+        tr("The model used its whole answer length and wrote no answer. Ask a narrower question.")
     )
 
 

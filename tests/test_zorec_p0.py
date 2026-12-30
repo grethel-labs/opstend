@@ -89,6 +89,15 @@ def test_a_tool_call_cut_off_is_never_run(client, monkeypatch):
     assert all(m.get("role") != "tool" for m in model.chats[1]["messages"])
 
 
+@pytest.mark.parametrize("kind", [Model, Plain])
+def test_an_answer_that_is_all_length_and_no_word_says_so(client, kind):
+    client.use(kind(cut("")))
+    answer = ask(client, "Please list every system of the fleet")
+    assert "wrote no answer" in answer["text"]
+    assert "narrower question" in answer["text"]
+    assert "nothing to add" not in answer["text"] and "Ask me to go on" not in answer["text"]
+
+
 def test_half_a_block_of_commands_is_not_read(client):
     text = 'I will check.\n```run\n[{"target": "nuc-a", "command": "rm -rf /tm'
     client.use(Plain(cut(text), cut(""), cut(""), cut("")))

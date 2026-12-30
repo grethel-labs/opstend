@@ -1296,11 +1296,12 @@ class Zorec:
             actions = []
         if not guide:
             ui = []
-        if not (text or commands or actions or ui):
-            text = tr("I have nothing to add.")
+        silent = not (text or commands or actions or ui)
+        if silent:
+            text = agent_loop.wordless(reply.cut)
         blocked = any(c["decision"] == "blocked" for c in commands)
         return Answer(
-            agent_loop.noted(text) if reply.cut else text,
+            agent_loop.noted(text) if reply.cut and not silent else text,
             "model",
             ruled.links if ruled else [],
             actions,
@@ -1393,8 +1394,9 @@ async def console_help(
             )
     text = fence.sub("", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    if not text and not commands:
-        text = tr("I have nothing to add.")
-    if reply.cut:
+    silent = not text and not commands
+    if silent:
+        text = agent_loop.wordless(reply.cut)
+    if reply.cut and not silent:
         text = agent_loop.noted(text)
     return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))
