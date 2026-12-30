@@ -36,7 +36,7 @@ export function Login({ onDone, removed, oidc, island }: { onDone: () => void; r
       <div className="door-card">
         <Section id="login" name={t("Sign in")} title="">
           <div className="stack">
-            <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
+            <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} height={40} /><h1>OpsTend</h1></div>
             {island && <IslandBanner island={island} journal={false} />}
             {removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
             <p className="muted">{t("Sign in.")}</p>

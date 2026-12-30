@@ -42,7 +42,7 @@
 
 /* a button gives way a little when it is pressed */
 [data-gives] { transition: scale var(--t-fast) var(--e-out); }
-[data-gives]:active { scale: 0.97; }
+[data-gives]:active:not([aria-disabled="true"]) { scale: 0.97; }
 
 :root[data-paused] *, :root[data-paused] *::before, :root[data-paused] *::after { animation-play-state: paused !important; }
 @media print, (prefers-reduced-motion: reduce) {

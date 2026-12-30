@@ -27,7 +27,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       <div className="door-card">
         <Section id="setup" name={t("Set up")} title="">
           <div className="stack">
-            <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
+            <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} height={40} /><h1>OpsTend</h1></div>
             {children}
           </div>
         </Section>

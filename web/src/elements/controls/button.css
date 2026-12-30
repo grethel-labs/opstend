@@ -9,7 +9,9 @@
 .btn.small { padding: 4px 12px; font-size: 1rem; }
 .btn.icon { padding: 8px; }
 .btn[aria-pressed="true"] { --rs: var(--look-accent); --rw: 2.4; background: var(--look-soft); }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.55; cursor: not-allowed; }
+/* reached with the keyboard: its outline has to be seen */
+.btn[aria-disabled="true"]:focus-visible { opacity: 0.8; }
 .icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--look-line2); background: transparent; cursor: pointer; }
 /* Long labels (French, Italian, Spanish) wrap on a phone instead of pushing the page wider. */
 @media (max-width: 600px) { .btn { white-space: normal; max-width: 100%; text-align: start; } }

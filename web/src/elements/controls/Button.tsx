@@ -5,6 +5,7 @@ import { Sketch } from "../../look/Sketch";
 import type { Data, Named } from "../parts/named";
 import type { ActionResult, ActionSpec, ControlSpec } from "../types";
 import { useElement } from "../useElement";
+import { refuse } from "../why";
 import "./button.css";
 
 /** `primary`: the one thing to do here. `danger`: takes something away. `quiet`: no outline. */
@@ -27,7 +28,7 @@ export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call" 
   busy?: boolean;
   /** It is one of several, and the one that holds. */
   pressed?: boolean;
-  /** Why it cannot be pressed, as a sentence. */
+  /** Why it cannot be pressed, as a sentence. It can still be reached, and says so when pressed. */
   disabled?: string | false;
   /** It sends the form it stands in; what the form does then is `onPress` too. */
   submit?: boolean;
@@ -46,10 +47,12 @@ export function Button({ id, name, effect, onPress, by, call, asks, action = "pr
   };
   const spec: ControlSpec | null = id === null ? null
     : { id, kind: "button", name, state: busy ? "busy" : disabled ? "off" : undefined, disabled: disabled || undefined, actions: [{ name: action, effect, by, call, asks, run }] };
+  // While it works there is nothing to say: then it is off for the browser too.
+  const why = !busy && disabled ? disabled : undefined;
   return (
     <button {...data} {...useElement(spec)} type={submit ? "submit" : "button"} className={buttonClass(look, small)} data-gives=""
-      disabled={busy || Boolean(disabled)} title={disabled || (iconOnly ? name : undefined)} aria-label={iconOnly ? name : undefined} aria-busy={busy || undefined} aria-pressed={pressed}
-      onClick={submit ? undefined : () => void onPress()}>
+      disabled={busy} aria-disabled={why ? true : undefined} title={disabled || (iconOnly ? name : undefined)} aria-label={iconOnly ? name : undefined} aria-busy={busy || undefined} aria-pressed={pressed}
+      onClick={why ? refuse(why) : submit ? undefined : () => void onPress()}>
       {look !== "quiet" && <Sketch shape="box" />}
       {icon && <Icon name={icon} size={small ? 14 : 16} />}
       {!iconOnly && children}

@@ -110,6 +110,12 @@ interface ActionSpec {
 }
 ```
 
+**Switched off.** A button or a box that says why it is `disabled` stays within reach of
+keyboard, finger and screen reader (`aria-disabled`). Whatever presses it, a script too,
+does nothing but show the reason beside it for a moment; one place keeps it from acting
+(`elements/why.ts`). While a button works on what was asked, it is `busy` and off for the
+browser as well.
+
 Three effects, and only three:
 
 - **look** changes what is shown: open a tab, unfold a row, scroll to something.
