@@ -36,7 +36,16 @@ from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads import hashed
 from opstend.workloads import plan as plans
-from opstend.workloads.backends import CONTEXT, Kind, UnitState, Unknown, Unsupported
+from opstend.workloads.backends import (
+    CONTEXT,
+    Can,
+    Kind,
+    Traits,
+    UnitState,
+    Unknown,
+    Unsupported,
+)
+from opstend.workloads.backends.podman import no_gateway
 from opstend.workloads.models import Egress
 from opstend.workloads.registry import image_parts, tag_and_digest
 
@@ -490,6 +499,49 @@ class ProxmoxLxcBackend:
     kind: Kind = Kind.CONTAINER
     # Its published ports are the container's own address, not ports of the host.
     publishes_on_host: bool = False
+    traits: Traits = Traits(own_firewall=True)
+
+    def why_not(self, what: Can, name: str) -> str:
+        match what:
+            case Can.OWN_GATEWAY:
+                return no_gateway()
+            case Can.PUBLISH_UDP:
+                return tr(
+                    "OpsTend cannot pass a UDP port on to an application in Proxmox containers "
+                    "yet. To publish one, move {name} to Podman.",
+                    name=name,
+                )
+            case Can.SERVE_ENTRY:
+                return tr(
+                    "A public entry in a Proxmox container never loads its configuration. Move "
+                    "{name} to Podman: its certificates go with it.",
+                    name=name,
+                )
+            case Can.READ_WHILE_RUNNING:
+                return tr(
+                    "The data of a Proxmox container cannot be read while it runs. Let {name} "
+                    "stand still while its data is copied, or move it to Podman.",
+                    name=name,
+                )
+            case Can.TRY_ONLINE:
+                return tr(
+                    "A copy of an application in Proxmox containers cannot reach the internet. "
+                    "Check for yourself what {name} needs from there after a change.",
+                    name=name,
+                )
+            case Can.RUN_BESIDE:
+                return tr(
+                    "Nothing runs beside a Proxmox container with its data. Start {name}: "
+                    "commands run inside it.",
+                    name=name,
+                )
+            case Can.CONSOLE:
+                return tr(
+                    "There is no console in a Proxmox container yet. Look at the log of {name}, "
+                    "or move it to Podman and open one there.",
+                    name=name,
+                )
+        return ""
 
     def __init__(self, proxmox: Callable[[], Sequence[Proxmox]] | None = None) -> None:
         # The Proxmox API clients OpsTend has (`backends.CONTEXT["proxmox"]`).

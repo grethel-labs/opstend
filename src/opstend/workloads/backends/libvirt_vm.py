@@ -25,7 +25,8 @@ from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.libvirt_vm import parse_domifaddr
 from opstend.logtext import one_line
-from opstend.workloads.backends import vm
+from opstend.workloads.backends import Can, Traits, vm
+from opstend.workloads.backends.podman import no_gateway
 from opstend.workloads.backends.proxmox_vm import RuntimeFleet, remove_on_server
 from opstend.workloads.models import Workload
 
@@ -174,6 +175,25 @@ class LibvirtVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
     name: str = NAME
+    traits: Traits = Traits(own_machine=True, behind_server=True, restarts_crashed=True)
+
+    def why_not(self, what: Can, name: str) -> str:
+        if what == Can.FIXED_ADDRESS:
+            return tr(
+                "A fixed address is not possible for this virtual machine: it is behind "
+                "libvirt's network, where other computers would not reach it. Leave the address "
+                "empty, or run {name} as a container.",
+                name=name,
+            )
+        if what == Can.OWN_GATEWAY:
+            return no_gateway()
+        if what == Can.PUBLISH_UDP:
+            return tr(
+                "OpsTend cannot pass a UDP port on to a virtual machine on libvirt yet. To "
+                "publish one, install {name} with Podman or in a virtual machine on Proxmox VE.",
+                name=name,
+            )
+        return super().why_not(what, name)
 
     def __init__(
         self,

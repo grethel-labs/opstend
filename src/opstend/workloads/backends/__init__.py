@@ -4,7 +4,10 @@ Every operation the controller does on an application's units (its containers to
 goes through a `Backend`: creating and removing them, starting and stopping, reading
 their state and logs, checks from inside the application's network, one-off commands
 and consoles. `RUNTIMES` names the four backends (Podman, Proxmox containers, VMs on Proxmox
-and on libvirt) and `backend_for` picks one. Root-side preparation on a host (`hostprep`,
+and on libvirt) and `backend_for` picks one. What differs between them is asked of the
+backend, never told from its name: `Can` is what a person may want of an application (a
+backend that cannot do it says why and what to do instead), `Traits` are facts. A new
+runtime answers both in its backend. Root-side preparation on a host (`hostprep`,
 `isolation`, `ingress`, `transfer`) is still Podman's alone.
 """
 
@@ -49,6 +52,47 @@ class Recovered(NamedTuple):
     looping: bool  # it keeps crashing
 
 
+class Can(StrEnum):
+    """What an application may be able to do, depending on what runs it."""
+
+    FIXED_ADDRESS = "fixed_address"  # its ports are at an address a person chose
+    OWN_GATEWAY = "own_gateway"  # that address is its machine's own, with a gateway
+    PUBLISH_UDP = "publish_udp"  # the public entry passes UDP on to it
+    # It sees the address a request comes from. Of Proxmox containers only read from the
+    # code, not yet tried on a real server.
+    SEE_CALLERS = "see_callers"
+    # The public entry itself can run in it. Of virtual machines only read from the code,
+    # not yet tried on a real one.
+    SERVE_ENTRY = "serve_entry"
+    READ_WHILE_RUNNING = "read_while_running"  # its data can be copied while it runs
+    TRY_ON_COPY = "try_on_copy"  # a change is tried on a sealed copy first
+    TRY_ONLINE = "try_online"  # and that copy reaches what the application may reach
+    RUN_BESIDE = "run_beside"  # a command runs in a container of its own beside it
+    CONSOLE = "console"  # a person can open a console in it
+
+
+@dataclass(frozen=True)
+class Traits:
+    """What is so with every application a backend runs."""
+
+    # It has a machine to itself, which is made for it, joins the fleet and goes with it.
+    own_machine: bool = False
+    # That machine is reached only through its server, which passes the ports on.
+    behind_server: bool = False
+    # Its ports are open on the server itself, beside those of the server and of others.
+    shares_host_ports: bool = False
+    # Its volumes are folders of the server, which sees whether they are there and whose.
+    volumes_on_host: bool = False
+    # OpsTend keeps firewall rules on the server for each of its units.
+    own_firewall: bool = False
+    # Its units are held back when the server starts, until it is known they belong there.
+    held_at_boot: bool = False
+    # A unit that crashes is started again, by Podman or where it does not by the agent
+    # beside it. In a virtual machine that is the machine's own agent: tried in one of
+    # libvirt, of Proxmox only read from the code.
+    restarts_crashed: bool = False
+
+
 @dataclass(frozen=True)
 class UnitState:
     """One unit of an application, as its backend sees it."""
@@ -71,6 +115,12 @@ class Backend(Protocol):
 
     name: str
     kind: Kind
+    traits: Traits
+
+    def why_not(self, what: Can, name: str) -> str:
+        """Why the application `name` cannot do this here and what to do instead, "" when
+        it can. The words are shown to a person."""
+        ...
 
     def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
         """Why this backend cannot run `w` on `host` ("" when it can): a sealing rule it
@@ -250,6 +300,16 @@ def offered(
     """Every runtime, with "" when it can run `w` on `host` and else the reason why not
     (what a person reads in the install flow)."""
     return {name: load(name, context).unavailable(w, host, store) for name in RUNTIMES}
+
+
+def traits_of(runtime: str) -> Traits:
+    """What is so with every application of this runtime ("" is the default one)."""
+    return load(runtime or DEFAULT_RUNTIME).traits
+
+
+def why_not(w: Workload, what: Can) -> str:
+    """Why `w` cannot do this where it runs and what to do instead, "" when it can."""
+    return backend_for(w).why_not(what, w.name)
 
 
 def publishes_on_host(w: Workload | None) -> bool:

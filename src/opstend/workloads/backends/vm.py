@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import said, tr
-from opstend.workloads.backends import Kind
+from opstend.workloads.backends import Can, Kind, Traits
 from opstend.workloads.backends.podman import PodmanBackend
 
 log = logging.getLogger("opstend.vm")
@@ -233,6 +233,16 @@ class GuestBackend(PodmanBackend):
     node (every unit operation is inherited), plus making the guest."""
 
     kind: Kind = Kind.VM
+    traits: Traits = Traits(own_machine=True, restarts_crashed=True)
+
+    def why_not(self, what: Can, name: str) -> str:
+        if what == Can.SEE_CALLERS:
+            return tr(
+                "{name} runs in a virtual machine of its own, where it does not see the "
+                "address a request comes from. Where it has to see it, install it with Podman.",
+                name=name,
+            )
+        return ""
 
     def __init__(self, fleet: Fleet | None) -> None:
         self._fleet = fleet
