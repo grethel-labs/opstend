@@ -176,6 +176,17 @@ async def test_linux_power_maps_to_native_commands_and_refuses_unsupported():
         await lx.snapshot(c, "x")
 
 
+async def test_a_backup_target_the_agent_does_not_take_is_explained():
+    from opstend.core.models import Guest
+
+    runner = FakeRunner()
+    lx = linux.Linux("linux:h", "10.0.0.5", runner)  # type: ignore[arg-type]
+    vm = Guest(id="v", host_id="linux:h", kind=GuestKind.VM, native_id="dev", name="dev")
+    with pytest.raises(RuntimeError, match="rclone:remote:folder") as said:
+        await lx.backup(vm, "rclone:remote,pass=word:folder")
+    assert "word" not in str(said.value) and not runner.calls
+
+
 # -- proxmox ------------------------------------------------------------------
 
 

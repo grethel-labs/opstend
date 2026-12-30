@@ -1399,6 +1399,14 @@ class Linux:
 
     async def backup(self, guest: Guest, destination: str) -> str:
         """Back up into a restic repository. Credentials come from the agent's environment."""
+        if not agent_rules.restic_place(destination):  # not shown: it may hold a password
+            raise RuntimeError(
+                tr(
+                    "The address of the backup target cannot be used. Write it as "
+                    "sftp:user@host:/folder or rclone:remote:folder. For rclone, name a remote "
+                    "of its configuration without options, and a folder without a colon."
+                )
+            )
         tag = f"opstend-guest={guest.id}"
         if guest.kind == GuestKind.CONTAINER:
             mounts = json.loads(

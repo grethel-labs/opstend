@@ -16,11 +16,14 @@ its own firewall, network and VPN through its own validated commands.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import stat
 from collections.abc import Callable
 from typing import Literal
+
+log = logging.getLogger(__name__)
 
 Rule = Callable[[list[str]], None]
 
@@ -48,23 +51,23 @@ READABLE = {
     "/etc/subuid",
     "/etc/subgid",
 }
-# Variables a caller may set for a command, with the values they may have (None: any).
-ENVIRONMENT: dict[str, frozenset[str] | None] = {
-    "DEBIAN_FRONTEND": None,
-    "LC_ALL": None,
-    "LANG": None,
+# Variables a caller may set for a command, with the values they may have.
+ENVIRONMENT: dict[str, frozenset[str]] = {
+    "DEBIAN_FRONTEND": frozenset({"noninteractive"}),
+    "LC_ALL": frozenset({"C", "C.UTF-8"}),
+    "LANG": frozenset({"C", "C.UTF-8"}),
     # checkupdates keeps its copy of the lists here; nowhere else.
     "CHECKUPDATES_DB": frozenset({"/var/cache/opstend/checkupdates"}),
 }
 
 
 def allowed_env(env: dict[str, str]) -> dict[str, str]:
-    """The variables of a request that may reach the command; the others are dropped."""
-    return {
-        k: v
-        for k, v in env.items()
-        if k in ENVIRONMENT and (ENVIRONMENT[k] is None or v in (ENVIRONMENT[k] or ()))
-    }
+    """The variables of a request that may reach the command. The others are dropped, and
+    the log names them, without their values."""
+    given = {k: v for k, v in env.items() if v in ENVIRONMENT.get(k, ())}
+    if left := sorted(k if NAME.fullmatch(k) else "?" for k in env if k not in given):
+        log.warning("agent left out variables of a request: %s", ", ".join(left)[:200])
+    return given
 
 
 NET_FACT = re.compile(r"/sys/class/net/[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,31}/[a-z_]{1,32}")
@@ -286,14 +289,23 @@ IP_OPTIONS = FLAGS(
     ["-j", "-json", "-4", "-6", "-d", "-details", "-s", "-stats", "-br", "-brief", "-c",
      "-o", "-oneline", "-p", "-pretty"], False
 )  # fmt: skip
+IP_OBJECTS = {"addr", "link", "route", "neigh"}
 
 
 def _ip(args: list[str]) -> None:
     # Addresses and routes contain slashes; never a namespace, batch file or command.
     plain = _parse(args, "ip", IP_OPTIONS, names=False)
+    if not plain or plain[0] not in IP_OBJECTS or plain[1:2] not in ([], ["show"], ["get"]):
+        raise refuse("ip may only show addresses, links, routes and neighbours")
     for a in plain:
         if a in ("netns", "exec") or pathlike(a) or not re.fullmatch(r"[A-Za-z0-9_.:/@-]{1,64}", a):
             raise refuse(f"ip {a[:40]} is not allowed through the agent")
+
+
+def _bridge(args: list[str]) -> None:
+    plain = _parse(args, "bridge", FLAGS(["-j", "-d", "-s", "-c"], False))
+    if not plain or plain[0] not in ("link", "vlan", "fdb") or plain[1:2] not in ([], ["show"]):
+        raise refuse("bridge may only show links, VLANs and addresses")
 
 
 def _wg(args: list[str]) -> None:
@@ -346,11 +358,30 @@ RESTIC_OPTIONS = {
 }  # fmt: skip
 
 
+# How the address of these two kinds of repository is written: a host, or the plain name of
+# a remote in rclone's own configuration, and a folder there.
+RESTIC_FORMS = {
+    "sftp": re.compile(
+        r"sftp:(?:[\w.+][\w.+@-]*@)?\w[\w.-]*:.*"
+        r"|sftp://(?:[\w.+][\w.+-]*(?::[^@/?#]*)?@)?(?:\w[\w.-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]+)?/.*"
+    ),
+    "rclone": re.compile(r"rclone:\w[\w .+@-]*:[^:]*"),
+}
+
+
+def restic_place(given: str) -> bool:
+    """Whether the address of a restic repository has a form the agent takes."""
+    form = RESTIC_FORMS.get(given.partition(":")[0].strip().lower())
+    return not given.startswith("-") and (form is None or form.fullmatch(given) is not None)
+
+
 def _restic_value(name: str, given: str) -> None:
     # The repositories of application backups are opened by `opstend backup-store` only,
     # which checks every value itself; through the agent nothing reaches into them.
     if name in ("-r", "--repo") and "opstend-backups" in given:
         raise refuse("the backups of applications are kept by `opstend backup-store` only")
+    if name in ("-r", "--repo") and not restic_place(given):
+        raise refuse("the address of the restic repository is not one OpsTend uses")
 
 
 def _restic(args: list[str]) -> None:
@@ -1700,7 +1731,7 @@ RULES: dict[str, Rule] = {
     "find": _exactly("find", ["/dev", "-maxdepth", "4", "-type", "c"]),  # device files
     "sshd": _exactly("sshd", ["-T"]),
     "reboot": _exactly("reboot", []),  # OpenRC; systemd machines use systemctl
-    "bridge": _rule("bridge", FLAGS(["-j", "-d", "-s", "-c"], False), {"link", "vlan", "fdb"}),
+    "bridge": _bridge,
     "ethtool": _rule("ethtool", FLAGS(["-i", "-S", "-P", "-k", "--json"], False)),
     "lldpctl": _rule("lldpctl", {"-f": True}),
     "nvidia-smi": _rule("nvidia-smi", {**FLAGS(["-L", "-q", "--list-gpus"], False),
