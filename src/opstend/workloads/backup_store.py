@@ -31,6 +31,7 @@ import contextlib
 import copy
 import fcntl
 import json
+import logging
 import os
 import re
 import shutil
@@ -40,7 +41,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from opstend.workloads import offsite, transfer
 
@@ -65,6 +66,19 @@ RESTORED = ".opstend-restored"  # in a backup's folder: unpacked from the reposi
 UNPACKING = ".unpacking-"  # a backup being unpacked, before it gets its name
 # restic's exit code when it could not read some files: the snapshot is incomplete.
 INCOMPLETE = 3
+
+
+log = logging.getLogger("opstend.backup_store")
+
+
+class Holes(Protocol):
+    """What keeps the holes of a backup (`sparse_restore`), handed in by the command."""
+
+    NOTE: str
+
+    def write_note(self, mirror: Path, volumes: set[str]) -> None: ...
+    def read_note(self, said: str) -> Any: ...
+    def refill(self, folder: Path, noted: Any) -> None: ...
 
 
 class StoreError(RuntimeError):
@@ -319,6 +333,7 @@ def commit(
     backup: str,
     volumes: list[str],
     known: set[str] | None = None,
+    holes: Holes | None = None,
 ) -> dict[str, Any]:
     """Store the working copy, now complete for `backup`, as a snapshot in the repository.
     With `known`, the backups OpsTend records on this machine, it also says which
@@ -344,6 +359,11 @@ def commit(
         missing = sorted(v for v in wanted if not (mirror / v).is_dir())
         if missing:
             raise StoreError(f"the working copy misses {', '.join(missing)}")
+        try:  # where its files have holes, for unpacking it later
+            if holes:
+                holes.write_note(mirror, wanted)
+        except OSError as exc:  # the backup is complete without it
+            log.warning("the holes of a backup were not noted: %s", exc)
         arguments = (
             "backup", "--json", "--host", offsite.HOST_TAG,
             "--tag", f"opstend,app={workload},backup={backup}", str(mirror),
@@ -523,7 +543,23 @@ def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, An
     return {"orphans": orphans, "cleared": cleared, **said}
 
 
-def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
+def _holes_noted(restic: Local, snapshot: str, path: str, holes: Holes | None) -> Any:
+    """The note of the holes a snapshot carries, if it has one that can be right."""
+    if holes is None:
+        return None
+    said = restic("dump", snapshot, f"{path}/{holes.NOTE}", check=False)
+    return holes.read_note(said.stdout) if said.returncode == 0 else None
+
+
+def restic_keeps_holes(restic: Local) -> bool:
+    """Whether this restic can restore with `--sparse` (0.15 and later)."""
+    found = re.search(r"restic (\d+)\.(\d+)", restic("version", check=False).stdout or "")
+    return found is not None and (int(found[1]), int(found[2])) >= (0, 15)
+
+
+def open_backup(
+    restic: Local, workload: str, backup: str, holes: Holes | None = None
+) -> dict[str, Any]:
     """Make a backup readable as plain files (see `transfer.backup_source`)."""
     with locked(workload) as folder:
         if transfer.backup_source(workload, backup):
@@ -543,8 +579,10 @@ def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
         unpacking.mkdir(mode=0o700)
         try:
             # restic puts the snapshot's folder under the target with its full path.
+            noted = _holes_noted(repository, str(snapshot["id"]), paths[0], holes)
+            sparse = ["--sparse"] if noted is not None and restic_keeps_holes(repository) else []
             try:
-                repository("restore", str(snapshot["id"]), "--target", str(unpacking))
+                repository("restore", str(snapshot["id"]), "--target", str(unpacking), *sparse)
             except StoreError as exc:
                 if gone := getattr(exc.__cause__, "gone", ""):  # the words the leader knows
                     mark = "data-gone" if repository is restic else "data-gone-aside"
@@ -553,6 +591,10 @@ def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
             inside = unpacking / paths[0].lstrip("/")
             if not inside.is_dir():
                 raise StoreError("the snapshot of this backup has an unexpected shape")
+            if holes:
+                if sparse:
+                    holes.refill(inside, noted)
+                (inside / holes.NOTE).unlink(missing_ok=True)
             (inside / RESTORED).touch(mode=0o600)
             os.replace(inside, transfer.backup_directory(workload, backup))
         finally:
@@ -674,7 +716,11 @@ def _workload(request: dict[str, Any]) -> str:
     return workload
 
 
-def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
+def handle(
+    request: dict[str, Any],
+    run: Callable[..., Any] = subprocess.run,
+    holes: Holes | None = None,
+) -> dict[str, Any]:
     operation = request.get("op")
     if operation not in OPERATIONS:
         raise StoreError("unknown operation")
@@ -718,19 +764,20 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
             backup,
             [str(v) for v in volumes],
             None if known is None else set(known),
+            holes,
         )
     if operation == "open":
-        return open_backup(restic, workload, backup)
+        return open_backup(restic, workload, backup, holes)
     return delete(restic, workload, backup, bool(request.get("rule")))
 
 
-def cli() -> int:
+def cli(holes: Holes | None = None) -> int:
     """`opstend backup-store`: one request as a line of JSON on stdin."""
     try:
         request = json.loads(sys.stdin.readline())
         if request.get("op") == "begin":
             offsite.ensure_restic()
-        answer = handle(request)
+        answer = handle(request, holes=holes)
     except (
         StoreError,
         offsite.OffsiteError,
