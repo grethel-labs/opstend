@@ -160,5 +160,11 @@
   "es": "{service} {old} MB → {new} MB",
   "fr": "{service} {old} Mo → {new} Mo",
   "it": "{service} {old} MB → {new} MB"
+ },
+ "{unit} was started again a moment ago": {
+  "de": "{unit} wurde gerade eben neu gestartet",
+  "es": "{unit} se ha vuelto a iniciar hace un momento",
+  "fr": "{unit} vient d'être redémarré",
+  "it": "{unit} è stato riavviato un momento fa"
  }
 }

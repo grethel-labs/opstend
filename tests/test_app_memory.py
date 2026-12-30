@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -209,6 +210,24 @@ def test_lowering_below_what_is_used_is_warned_with_the_number(client, monkeypat
     monkeypatch.delattr(type(PODMAN), "memory_used")  # a runtime that cannot say
     effect = ask(client, memory={"app": 128}).json()["steps"][0]["effect"]
     assert "suggests 384 MB" in effect and "300 MB" not in effect
+
+
+def test_a_service_started_again_after_running_out_of_memory_is_still_named():
+    """As seen on Podman: killed, started again at once, no restart counted."""
+    w, adapter = installed()
+    w.definition = adapter.definition()
+    w = sizing.sized(w, adapter, {"broker": 32})
+    w.state = "running"
+    began = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.123456789 +0000 UTC")
+    unit = {"running": True, "out_of_memory": True, "status": "running", "restarts": 0,
+            "started": began}  # fmt: skip
+    found = diagnosis.application(w.model_dump(mode="json"), units={"docs-broker": unit})
+    [cause] = [c for c in found["causes"] if c["kind"] == "out_of_memory"]
+    said = cause["text"] + cause["next_step"]
+    assert "docs-broker" in said and "128 MB" in said
+    unit["started"] = "2020-01-01 00:00:00 +0000 UTC"  # long ago: nothing says it is at hand
+    found = diagnosis.application(w.model_dump(mode="json"), units={"docs-broker": unit})
+    assert not found["causes"]
 
 
 @pytest.fixture

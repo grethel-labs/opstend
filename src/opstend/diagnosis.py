@@ -423,7 +423,7 @@ def application(
         )
         if len(found.causes) > 1:
             found.causes = [c for c in found.causes if c["kind"] != "failed"]
-    _chosen_memory(found, app, href)
+    _chosen_memory(found, app, units or {}, href)
     target = {"kind": "application", "id": app["id"], "title": name, "href": href}
     return _result(
         found,
@@ -503,16 +503,31 @@ def _from_way_out(
         )
 
 
-def _chosen_memory(found: _Found, app: dict[str, Any], href: str) -> None:
+def _chosen_memory(
+    found: _Found, app: dict[str, Any], units: dict[str, dict[str, Any]], href: str
+) -> None:
     """Out of memory with a limit a person chose (#1225): that choice, and the way back."""
-    ran_out = [c for c in found.causes if c["kind"] == Kind.OUT_OF_MEMORY]
     defaults = {
         str(s.get("name")): s.get("memory_mb")
         for s in (app.get("definition") or {}).get("services") or []
     }
     for service, mb in (app.get("memory") or {}).items():
         suggested = defaults.get(service)
-        if not ran_out or not suggested or suggested <= mb:
+        if not suggested or suggested <= mb:
+            continue
+        # Killed and started again at once, with no restart counted: still the case at hand.
+        unit = f"{app['id']}-{service}"
+        is_now = units.get(unit) or {}
+        if is_now.get("out_of_memory") and _just_started(str(is_now.get("started") or "")):
+            found.cause(
+                Kind.OUT_OF_MEMORY,
+                LIKELY,
+                tr("{unit} reached its memory limit in its last run", unit=unit),
+                _free_memory(),
+                found.fact(tr("{unit} was started again a moment ago", unit=unit), current=True),
+            )
+        ran_out = [c for c in found.causes if c["kind"] == Kind.OUT_OF_MEMORY]
+        if not ran_out:
             continue
         said = {"service": service, "chosen": mb, "suggested": suggested}
         ran_out[0]["evidence"].append(
