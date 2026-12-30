@@ -31,6 +31,8 @@ from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads import (
     access_today,
+    aside,
+    backends,
     backup_room,
     backups,
     clone_address,
@@ -2254,12 +2256,14 @@ class BackupOps:
         replacing: Callable[[], Awaitable[None]] | None = None,
         *,
         unsaved: bool = False,
+        keep_old: bool = False,
         said: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Put the application back to the backup: its data, and the version it had then.
         `replacing` is told before the data there now is touched. `unsaved`: a person
-        asked to restore without saving what is there now. `said` hears what is waited
-        for, for the job to show."""
+        asked to restore without saving what is there now, `keep_old`: and was told that
+        it is kept for a while all the same (`aside`). `said` hears what is waited for,
+        for the job to show."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
@@ -2278,6 +2282,7 @@ class BackupOps:
             await self._make_again(current)
         target = restored(current, record)
         save = not nothing_left and not unsaved
+        keep_old = keep_old and unsaved and not nothing_left
         # The application may be why the restore is asked for: only one that came up
         # before has to come up again where the restore is taken back.
         was_well = current.state not in (WorkloadState.STOPPED, WorkloadState.FAILED)
@@ -2310,10 +2315,12 @@ class BackupOps:
                 return await self._restore_to(
                     current, target, record, storage, safety, side,
                     was_well=was_well, unsaved=unsaved and not nothing_left, begins=begins, said=said,
+                    keep_old=keep_old,
                 )  # fmt: skip
         except BaseException as exc:
             # Not when the service stops: the mark says what is to be done then.
-            if save and not begun and (isinstance(exc, Exception) or inflight.ended()):
+            stopped = save or keep_old  # for its copy
+            if stopped and not begun and (isinstance(exc, Exception) or inflight.ended()):
                 await inflight.to_the_end(self._untouched(current, side, marked=half is None))
             raise
 
@@ -2333,7 +2340,8 @@ class BackupOps:
             said = tr(
                 "What is there now could not be saved first, so nothing was changed: {error} "
                 "To restore all the same, choose “Restore without saving first” on the "
-                "application's page under Backups. What is there now is then lost.",
+                "application's page under Backups. That makes no backup of what is there now; "
+                "the job says whether a copy of it is kept.",
                 error=i18n.said(exc, 300),
             )
             raise (Untouched if isinstance(exc, Untouched) else RuntimeError)(said) from exc
@@ -2405,6 +2413,7 @@ class BackupOps:
         was_well: bool,
         unsaved: bool,
         begins: Callable[[], None],
+        keep_old: bool,
         said: Callable[[str], Awaitable[None]] | None,
     ) -> dict[str, Any]:
         # A cut-off job left the data half written: what was saved just now is that data,
@@ -2414,6 +2423,9 @@ class BackupOps:
         if self.built is not None:
             await self.built.ensure_workload(target, side.host_id)
         await self._prepared(target, missing=False, start=False)
+        kept_old: list[dict[str, Any]] = []
+        if keep_old and half is not None:  # its mark stays as it is until the copy is made
+            kept_old = await self._kept_aside(current, record, side, said)
         if half is not None:  # the state from before that job stays the one to go back to
             await comeback.put(
                 self.write,
@@ -2423,6 +2435,8 @@ class BackupOps:
             await comeback.put(
                 self.write, self._restore_mark(current, target, safety, was_well=was_well)
             )
+        if keep_old and half is None:  # marked: cut off here, it is started again
+            kept_old = await self._kept_aside(current, record, side, said)
         begins()
         await self._state(current.id, WorkloadState.RESTORING)
         try:
@@ -2445,6 +2459,17 @@ class BackupOps:
             await self._rest(target, side)
             target.state = WorkloadState.STOPPED
             done = tr("{done} It was stopped and stays stopped.", done=done)
+        if kept_old:
+            done = i18n.joined(
+                [
+                    done,
+                    tr(
+                        "What was there before is kept until {when} on the server it ran on.",
+                        when=str(kept_old[0]["until"])[:10],
+                    ),
+                ],
+                " ",
+            )
         target.has_data = True
         target.never_held_data = False
         target.kept_volumes = []
@@ -2458,7 +2483,79 @@ class BackupOps:
                 "data": target.model_dump(mode="json"),
             }
         )
-        return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+        out = {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+        if kept_old:
+            texts = [aside.how_to_get_back(self.store, e) for e in kept_old]
+            out[NOTE] = i18n.joined(texts, " ")
+        return out
+
+    async def keeps_old(self, backup_id: str) -> dict[str, Any]:
+        """Whether a restore of this backup can keep what it overwrites, as measured now:
+        {"why": ""}, or why not (`aside.measure`, "guest": not for this runtime)."""
+        record = self.record(backup_id)
+        current = self.workload(record.workload_id)
+        if not backends.traits_of(current.runtime).volumes_on_host:
+            return {"why": "guest"}
+        side = self.side(current.host_id or "")[0]
+        volumes = await self._overwritten(current, record, side)
+        if not volumes:
+            return {"why": "none"}
+        return await aside.measure(side.runner, list(volumes.values()))
+
+    async def delete_aside(self, workload_id: str, ident: str) -> dict[str, Any]:
+        """Remove a kept copy before its week is over."""
+        found = aside.entry(self.store, workload_id, ident)
+        if found is None:
+            raise RuntimeError(tr("This copy no longer exists."))
+        # Due from now on: what does not go through here, the next round does.
+        found = await aside.expire(self.write, self.store, found)
+        try:
+            await aside.remove(self.write, self.store, self.side(found["host"])[0].runner, found)
+        except Exception as exc:
+            raise RuntimeError(
+                tr(
+                    "The copy could not be deleted now; OpsTend tries again: {error}",
+                    error=i18n.said(exc, 300),
+                )
+            ) from exc
+        return {}
+
+    async def _kept_aside(
+        self,
+        current: Workload,
+        record: Backup,
+        side: Side,
+        said: Callable[[str], Awaitable[None]] | None,
+    ) -> list[dict[str, Any]]:
+        """Stop the application and copy aside what the restore is about to overwrite."""
+        backend = backend_for(current)
+        if said:
+            await said(tr("Keeping a copy of the data there now before it is overwritten."))
+        await self._state(current.id, WorkloadState.RESTORING)
+        units = backend.units(current)
+        ask = getattr(backend, "stop_time", None)  # a database may take minutes to close
+        grace = await ask(side.runner, units) if ask else 30
+        await backups._stop(side.runner, current, units, grace)
+        return await aside.keep(
+            self.write,
+            self.store,
+            side.runner,
+            current.id,
+            current.host_id or "",
+            await self._overwritten(current, record, side),
+        )
+
+    async def _overwritten(self, current: Workload, record: Backup, side: Side) -> dict[str, str]:
+        """The volumes on the host that a restore of `record` would write over."""
+        backend = backend_for(current)
+        if not backends.traits_of(current.runtime).volumes_on_host:
+            return {}
+        found = {c.name: f"opstend-{current.id}-{c.name}" for c in record.volumes}
+        return {
+            name: volume
+            for name, volume in found.items()
+            if await backend.volume_exists(side.runner, volume)
+        }
 
     async def _rest(self, w: Workload, side: Side) -> None:
         """Stop it again after it was started to be checked."""
@@ -2527,6 +2624,7 @@ class BackupOps:
 
     async def recover(self, busy: set[str]) -> None:
         """End what no job works on any more. `busy` names what running jobs touch."""
+        await aside.sweep(self.write, self.store, lambda h: self.side(h)[0].runner, busy)
         for doc in self.store.list(backups.SANDBOX):
             if f"workload/{doc.get('workload')}" in busy:
                 continue

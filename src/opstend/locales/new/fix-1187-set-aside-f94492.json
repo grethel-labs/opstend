@@ -1,0 +1,128 @@
+{
+ "Copy of “{name}” from before a restore: {size} on {host}, kept until {date}.": {
+  "de": "Kopie von „{name}“ von vor einer Wiederherstellung: {size} auf {host}, aufbewahrt bis {date}.",
+  "es": "Copia de «{name}» de antes de una restauración: {size} en {host}, se conserva hasta el {date}.",
+  "fr": "La copie de « {name} » d'avant une restauration : {size} sur {host}, conservée jusqu'au {date}.",
+  "it": "Copia di «{name}» di prima di un ripristino: {size} su {host}, conservata fino al {date}."
+ },
+ "Delete now": {
+  "de": "Jetzt löschen",
+  "es": "Eliminar ahora",
+  "fr": "Supprimer maintenant",
+  "it": "Elimina ora"
+ },
+ "Delete the copy of the data of {workload} from before a restore ({name}, {size}), kept on {machine} until {until}. It cannot be brought back": {
+  "de": "Die Kopie der Daten von {workload} von vor einer Wiederherstellung löschen ({name}, {size}), aufbewahrt auf {machine} bis {until}. Sie lässt sich nicht zurückholen",
+  "es": "Eliminar la copia de los datos de {workload} de antes de una restauración ({name}, {size}), conservada en {machine} hasta el {until}. No se puede recuperar",
+  "fr": "Supprimer la copie des données de {workload} d'avant une restauration ({name}, {size}), conservée sur {machine} jusqu'au {until}. Elle ne peut pas être récupérée",
+  "it": "Eliminare la copia dei dati di {workload} di prima di un ripristino ({name}, {size}), conservata su {machine} fino al {until}. Non si può recuperare"
+ },
+ "Its files are halfway to another user range. Start the application once, which finishes that.": {
+  "de": "Die Dateien sind erst zur Hälfte in einem anderen Benutzerbereich. Die Anwendung einmal starten, das schließt es ab.",
+  "es": "Sus archivos están a medio camino de otro rango de usuarios. Inicia la aplicación una vez, lo que lo completa.",
+  "fr": "Ses fichiers sont à mi-chemin d'une autre plage d'utilisateurs. Démarrez l'application une fois, ce qui le termine.",
+  "it": "I file sono a metà strada verso un altro intervallo di utenti. Avviare una volta l'applicazione, che completa il passaggio."
+ },
+ "Keeping a copy of the data there now before it is overwritten.": {
+  "de": "Von den jetzigen Daten wird eine Kopie behalten, bevor sie überschrieben werden.",
+  "es": "Se guarda una copia de los datos actuales antes de sobrescribirlos.",
+  "fr": "Une copie des données actuelles est conservée avant qu'elles ne soient écrasées.",
+  "it": "Si conserva una copia dei dati attuali prima di sovrascriverli."
+ },
+ "Kept: the data ({name}, {size}) from before, on {host} until {until}. Delete it earlier with “Delete now” on the Backups page. To put it back: Stop the application, run on that server “{command}”, start it again.": {
+  "de": "Aufbewahrt: die Daten von vorher ({name}, {size}) auf {host} bis {until}. Früher löschen mit „Jetzt löschen“ auf der Sicherungsseite. Zurücklegen: die Anwendung stoppen, auf diesem Server „{command}“ ausführen, sie wieder starten.",
+  "es": "Conservado: los datos de antes ({name}, {size}) en {host} hasta el {until}. Para eliminarlos antes, «Eliminar ahora» en la página de copias de seguridad. Para devolverlos: detén la aplicación, ejecuta en ese servidor «{command}» y vuelve a iniciarla.",
+  "fr": "Conservé : les données d'avant ({name}, {size}) sur {host} jusqu'au {until}. Pour les supprimer plus tôt, « Supprimer maintenant » sur la page des sauvegardes. Pour les remettre : arrêtez l'application, exécutez sur ce serveur « {command} », puis redémarrez-la.",
+  "it": "Conservati: i dati di prima ({name}, {size}) su {host} fino al {until}. Per eliminarli prima, «Elimina ora» nella pagina dei backup. Per rimetterli: fermare l'applicazione, eseguire su quel server «{command}» e riavviarla."
+ },
+ "No copy of it can be kept: there is no room on its server, or the server cannot keep one": {
+  "de": "Eine Kopie davon kann nicht behalten werden: Auf dem Server ist kein Platz, oder der Server kann keine anlegen",
+  "es": "No se puede conservar ninguna copia: no hay espacio en su servidor o el servidor no puede guardarla",
+  "fr": "Aucune copie ne peut en être conservée : la place manque sur son serveur, ou le serveur ne peut pas en garder",
+  "it": "Non se ne può conservare una copia: sul suo server non c'è spazio, o il server non può conservarla"
+ },
+ "No copy of it is kept, for lack of room: the copy needs {size}, {free} are free in {where} and {keep} must stay free. To keep one, make room and ask again, or save the data first": {
+  "de": "Davon wird keine Kopie behalten, weil der Platz fehlt: Die Kopie bräuchte {size}, in {where} sind {free} frei, {keep} müssen frei bleiben. Damit eine behalten wird, Platz schaffen und den Auftrag neu stellen, oder die Daten vorher sichern",
+  "es": "No se conserva ninguna copia por falta de espacio: la copia necesita {size}, hay {free} libres en {where} y deben quedar libres {keep}. Para conservar una, libera espacio y vuelve a pedirlo, o guarda antes los datos",
+  "fr": "Aucune copie n'en est conservée, faute de place : la copie demande {size}, {free} sont libres dans {where} et {keep} doivent le rester. Pour en garder une, libérez de la place et redemandez, ou sauvegardez d'abord les données",
+  "it": "Non se ne conserva una copia per mancanza di spazio: la copia richiede {size}, sono liberi {free} in {where} e {keep} devono restare liberi. Per conservarne una, liberare spazio e richiedere di nuovo, oppure salvare prima i dati"
+ },
+ "No copy of it is kept: OpsTend keeps none for an application in a Proxmox container or a virtual machine": {
+  "de": "Davon wird keine Kopie behalten: Für eine Anwendung in einem Proxmox-Container oder einer virtuellen Maschine legt OpsTend keine an",
+  "es": "No se conserva ninguna copia: OpsTend no guarda copias de una aplicación en un contenedor de Proxmox o en una máquina virtual",
+  "fr": "Aucune copie n'en est conservée : OpsTend n'en garde pas pour une application dans un conteneur Proxmox ou une machine virtuelle",
+  "it": "Non se ne conserva una copia: OpsTend non ne conserva per un'applicazione in un contenitore Proxmox o in una macchina virtuale"
+ },
+ "No copy of it is kept: its server cannot make one yet (it runs an older OpsTend or does not answer)": {
+  "de": "Davon wird keine Kopie behalten: Ihr Server kann noch keine anlegen (dort läuft ein älteres OpsTend, oder er antwortet nicht)",
+  "es": "No se conserva ninguna copia: su servidor aún no puede hacerla (tiene un OpsTend más antiguo o no responde)",
+  "fr": "Aucune copie n'en est conservée : son serveur ne peut pas encore en faire (son OpsTend est plus ancien ou il ne répond pas)",
+  "it": "Non se ne conserva una copia: il suo server non può ancora crearla (ha un OpsTend più vecchio o non risponde)"
+ },
+ "Not enough free space: {free} free, {keep} must stay free.": {
+  "de": "Nicht genug freier Platz: {free} frei, {keep} müssen frei bleiben.",
+  "es": "No hay espacio libre suficiente: {free} libres, deben quedar libres {keep}.",
+  "fr": "Pas assez de place libre : {free} libres, {keep} doivent le rester.",
+  "it": "Spazio libero insufficiente: {free} liberi, {keep} devono restare liberi."
+ },
+ "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved as a backup first; a copy of it is kept for 7 days on the server it runs on. Who may reach it, and whether it is stopped, stay as they are today": {
+  "de": "{workload} auf die Sicherung vom {when:%Y-%m-%d %H:%M} zurücksetzen. Die jetzigen Daten werden NICHT vorher als Sicherung gespeichert; eine Kopie davon bleibt 7 Tage auf dem Server, auf dem die Anwendung läuft. Wer sie erreichen darf und ob sie gestoppt ist, bleibt wie heute",
+  "es": "Restaurar {workload} a la copia de seguridad del {when:%Y-%m-%d %H:%M}. Los datos actuales NO se guardan antes como copia de seguridad; una copia de ellos se conserva 7 días en el servidor en el que se ejecuta. Quién puede acceder y si está detenida quedan como hoy",
+  "fr": "Restaurer {workload} à la sauvegarde du {when:%Y-%m-%d %H:%M}. Les données actuelles ne sont PAS sauvegardées d'abord ; une copie en est conservée 7 jours sur le serveur où elle tourne. Qui peut y accéder et si elle est arrêtée restent comme aujourd'hui",
+  "it": "Ripristinare {workload} al backup del {when:%Y-%m-%d %H:%M}. I dati attuali NON vengono salvati prima come backup; una loro copia resta 7 giorni sul server su cui è in esecuzione. Chi può raggiungerla e se è ferma restano come oggi"
+ },
+ "The copy could not be deleted now; OpsTend tries again: {error}": {
+  "de": "Die Kopie ließ sich jetzt nicht löschen; OpsTend versucht es wieder: {error}",
+  "es": "No se pudo eliminar la copia ahora; OpsTend lo vuelve a intentar: {error}",
+  "fr": "La copie n'a pas pu être supprimée maintenant ; OpsTend réessaie : {error}",
+  "it": "Non è stato possibile eliminare ora la copia; OpsTend riprova: {error}"
+ },
+ "The copy is in use by a container and stays.": {
+  "de": "Die Kopie wird von einem Container benutzt und bleibt.",
+  "es": "Un contenedor está usando la copia y se queda.",
+  "fr": "La copie est utilisée par un conteneur et reste.",
+  "it": "La copia è usata da un contenitore e resta."
+ },
+ "The data there now could not be kept, so nothing was changed: {error}": {
+  "de": "Die jetzigen Daten ließen sich nicht behalten, deshalb wurde nichts geändert: {error}",
+  "es": "No se pudieron conservar los datos actuales, así que no se cambió nada: {error}",
+  "fr": "Les données actuelles n'ont pas pu être conservées ; rien n'a donc été modifié : {error}",
+  "it": "Non è stato possibile conservare i dati attuali, quindi non è stato modificato nulla: {error}"
+ },
+ "This copy no longer exists.": {
+  "de": "Diese Kopie gibt es nicht mehr.",
+  "es": "Esta copia ya no existe.",
+  "fr": "Cette copie n'existe plus.",
+  "it": "Questa copia non esiste più."
+ },
+ "What is there now could not be saved first, so nothing was changed: {error} To restore all the same, choose “Restore without saving first” on the application's page under Backups. That makes no backup of what is there now; the job says whether a copy of it is kept.": {
+  "de": "Der jetzige Stand konnte nicht vorher gesichert werden, daher wurde nichts geändert: {error} Um trotzdem wiederherzustellen, wähle auf der Seite der Anwendung unter Sicherungen „Ohne vorherige Sicherung wiederherstellen“. Dabei wird das Vorhandene nicht gesichert; der Auftrag sagt, ob eine Kopie davon behalten wird.",
+  "es": "Lo que hay ahora no se pudo guardar antes, así que no se cambió nada: {error} Para restaurar de todos modos, elige «Restaurar sin guardar antes» en la página de la aplicación, en Copias de seguridad. Así no se hace copia de seguridad de lo actual; la tarea dice si se conserva una copia.",
+  "fr": "L’état actuel n’a pas pu être enregistré d’abord, rien n’a donc été modifié : {error} Pour restaurer quand même, choisissez « Restaurer sans enregistrer d’abord » sur la page de l’application, sous Sauvegardes. L’existant n’est alors pas sauvegardé ; la tâche dit si une copie en est conservée.",
+  "it": "Non è stato possibile salvare prima lo stato attuale, quindi non è cambiato nulla: {error} Per ripristinare comunque, scegli «Ripristina senza salvare prima» nella pagina dell’applicazione, sotto Backup. In questo modo non si fa un backup di ciò che c’è ora; il job dice se ne viene conservata una copia."
+ },
+ "What was there before is kept until {when} on the server it ran on.": {
+  "de": "Was vorher da war, bleibt bis {when} auf dem Server, auf dem die Anwendung lief.",
+  "es": "Lo que había antes se conserva hasta el {when} en el servidor en el que se ejecutaba.",
+  "fr": "Ce qui s'y trouvait avant est conservé jusqu'au {when} sur le serveur où elle tournait.",
+  "it": "Ciò che c'era prima resta fino al {when} sul server su cui era in esecuzione."
+ },
+ "{count} copies of its data kept from before a restore go too.": {
+  "de": "Auch {count} vor einer Wiederherstellung behaltene Kopien seiner Daten werden gelöscht.",
+  "es": "También se eliminan {count} copias de sus datos conservadas de antes de una restauración.",
+  "fr": "{count} copies de ses données conservées d’avant une restauration sont aussi supprimées.",
+  "it": "Vengono eliminate anche {count} copie dei suoi dati conservate da prima di un ripristino."
+ },
+ "{count} copy of its data kept from before a restore goes too.": {
+  "de": "Auch {count} vor einer Wiederherstellung behaltene Kopie seiner Daten wird gelöscht.",
+  "es": "También se elimina {count} copia de sus datos conservada de antes de una restauración.",
+  "fr": "{count} copie de ses données conservée d’avant une restauration est aussi supprimée.",
+  "it": "Viene eliminata anche {count} copia dei suoi dati conservata da prima di un ripristino."
+ },
+ "{first}. {rest}": {
+  "de": "{first}. {rest}",
+  "es": "{first}. {rest}",
+  "fr": "{first}. {rest}",
+  "it": "{first}. {rest}"
+ }
+}

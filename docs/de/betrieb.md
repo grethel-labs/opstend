@@ -361,6 +361,20 @@ wenn du unter ihrem Namen installierst. Wieder aufgenommen wird sie nur, wenn di
 angelegt hat und höchstens ein Satz alter Passwörter zu ihr gehören kann, und nur, wenn ein
 Mensch das verlangt.
 
+## Daten, die eine Wiederherstellung ohne Sichern überschrieben hat
+
+**Ohne vorheriges Sichern wiederherstellen** (auf der Seite der Anwendung unter **Sicherungen**) sichert das Vorhandene nicht. OpsTend behält trotzdem 7 Tage lang eine Kopie davon auf dem Server, auf dem die Anwendung läuft. Der Auftrag sagt vor der Freigabe, ob dafür Platz ist; hat er die Kopie zugesagt und kann sie beim Lauf nicht anlegen, ändert er nichts. Die Seite führt die Kopien auf, mit **Jetzt löschen**. Sie sind in keiner Sicherung, Probekopie und keinem Umzug: Nach einem Umzug bleibt eine Kopie bis zum Ablauf der Woche auf dem alten Server. Für Anwendungen in Proxmox-Containern oder eigenen virtuellen Maschinen wird keine Kopie behalten.
+
+Eine Kopie zurücklegen: die Anwendung in OpsTend stoppen, dann auf ihrem Server, mit der Kennung der Anwendung als `APP` und dem Namen der Daten (er steht auf der Seite) als `NAME`:
+
+```sh
+sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
+sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
+```
+
+Was jetzt im Volume liegt, wird ersetzt; die Kopie bleibt. Die Dateien wandern in den Benutzerbereich des Containers der Anwendung, auch wenn der sich seit der Kopie geändert hat. Danach die Anwendung in OpsTend starten.
+
 ## Anwendungen umziehen
 
 Wähle auf der Seite einer Anwendung **Auf anderen Host umziehen**. OpsTend bereitet den

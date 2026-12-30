@@ -354,6 +354,20 @@ Una macchina virtuale creata da OpsTend a cui nessuna applicazione punta più vi
 quando installi con il suo nome. Viene ripresa solo se l'ha creata questa flotta e al massimo un
 gruppo di vecchie password può appartenerle, e solo quando lo chiede una persona.
 
+## Dati sovrascritti da un ripristino senza salvataggio
+
+**Ripristina senza prima salvare** (nella pagina dell'applicazione, sotto **Backup**) non fa un backup di ciò che c'è ora. OpsTend ne conserva comunque una copia per 7 giorni sul server su cui è in esecuzione l'applicazione. Il job dice prima dell'approvazione se c'è spazio per la copia; se l'ha promessa e non può farla quando viene eseguito, non cambia nulla. La pagina elenca le copie, con **Elimina ora**. Non entrano in nessun backup, copia di prova o spostamento: dopo uno spostamento la copia resta sul vecchio server fino alla fine della settimana. Per le applicazioni in contenitori Proxmox o in macchine virtuali proprie non si conserva alcuna copia.
+
+Per rimettere una copia: fermare l'applicazione in OpsTend, poi sul suo server, con l'identificativo dell'applicazione come `APP` e il nome dei dati (lo mostra la pagina) come `NAME`:
+
+```sh
+sudo podman volume ls --filter label=opstend.aside=APP     # the kept copies
+sudo podman ps --all --format '{{.Names}} {{.Mounts}}'      # which volume belongs where
+sudo opstend volume-aside-back opstend-aside-ID opstend-APP-NAME --replace
+```
+
+Ciò che il volume contiene ora viene sostituito; la copia resta. I file passano nell'intervallo di utenti del contenitore dell'applicazione, anche se è cambiato dopo la copia. Poi avviare l'applicazione in OpsTend.
+
 ## Spostare applicazioni
 
 Nella pagina di un'applicazione scegli **Sposta su un altro host**. OpsTend prepara il

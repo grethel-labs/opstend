@@ -215,6 +215,13 @@ class PodmanBackend:
     def units(self, w: Workload) -> list[str]:
         return podman_plans.container_names(w)
 
+    async def stop_time(self, runner: Runner, names: list[str]) -> int:
+        """The longest stop time any of these containers asks for, within 30 s and 10 min."""
+        argv = ["podman", "inspect", "--format", "{{.Config.StopTimeout}}", *names]
+        result = await runner.run(argv, timeout=30, check=False)
+        asked = [int(line) for line in result.stdout.split() if line.isdigit()]
+        return max(30, min(max(asked, default=0), 600))
+
     def one_off_args(
         self, w: Workload, found: ServiceSpec, command: list[str], name: str, **kw: Any
     ) -> list[str]:
