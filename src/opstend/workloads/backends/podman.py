@@ -29,13 +29,16 @@ if TYPE_CHECKING:
 # The image that checks an application's ports from inside its network.
 PROBE_IMAGE = "docker.io/curlimages/curl:8.16.0"
 
-# One look at every unit: name, running, status, restarts, networks, health check interval.
+# One look at every unit: name, running, status, restarts, networks, health check interval,
+# start, and how it ended.
 STATES = (
     "{{.Name}}\t{{.State.Running}}\t{{.State.Status}}\t{{.RestartCount}}"
     "\t{{json .NetworkSettings.Networks}}"
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
     "\t{{.State.StartedAt}}"
+    "\t{{.State.ExitCode}}\t{{.State.OOMKilled}}"
 )
+ENDED = ("exited", "stopped", "dead")  # what Podman calls a container that ran and ended
 INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
 PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
 
@@ -87,13 +90,14 @@ def parse_states(text: str) -> dict[str, UnitState]:
     out: dict[str, UnitState] = {}
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) not in (5, 6, 7):
+        if len(parts) not in (5, 6, 7, 9):
             continue
         try:
             networks = json.loads(parts[4]) or {}
         except ValueError:
             networks = {}
         restarts = parts[3].strip()
+        ended = parts[7:] if parts[2].strip() in ENDED else []
         out[parts[0].lstrip("/")] = UnitState(
             running=parts[1] == "true",
             status=parts[2].strip(),
@@ -101,6 +105,8 @@ def parse_states(text: str) -> dict[str, UnitState]:
             addresses={name: str((n or {}).get("IPAddress") or "") for name, n in networks.items()},
             health_every=parts[5].strip() if len(parts) > 5 else "",
             started=parts[6].strip() if len(parts) > 6 else "",
+            exit_code=int(ended[0]) if ended else None,
+            out_of_memory=ended[1].strip() == "true" if ended else None,
         )
     return out
 

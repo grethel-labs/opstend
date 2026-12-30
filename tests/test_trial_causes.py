@@ -14,6 +14,7 @@ from opstend.adapters.runner import Result
 from opstend.builder import causes, trial
 from opstend.builder.causes import Cause, Kind
 from opstend.selfmanage import known_causes
+from opstend.workloads.backends import UnitState
 from opstend.workloads.backup_ops import explain
 from opstend.workloads.catalog import load_builtin
 
@@ -103,6 +104,27 @@ async def test_an_out_of_memory_kill_names_the_limit():
     assert cause is not None and cause.kind == Kind.OUT_OF_MEMORY and cause.limit_mb == 1024
     assert "out of memory" in explain(outcome) and "1024 MB" in explain(outcome)
     assert trial.attachment(outcome)["containers"][0]["oom"] is True
+
+
+@pytest.mark.parametrize("code, oom", [(3, False), (None, True), (None, None)])
+async def test_a_guest_says_how_it_ended_and_not_what_it_does_not_know(monkeypatch, code, oom):
+    """A guest of its own (a Proxmox container) is asked through its backend."""
+    w = workload()
+    name = w.container("server")
+
+    class Guests:
+        async def states(self, _runner, _names, **_):
+            return {name: UnitState(False, "stopped", 0, exit_code=code, out_of_memory=oom)}
+
+        async def log_tail(self, *_):
+            return "the end"
+
+    monkeypatch.setattr(trial, "_own_runtime", lambda _w: (Guests(), {name}))
+    outcome = await trial.failed(w, Scene({}, {}, {}), [], "it stopped")  # type: ignore[arg-type]
+    kept = next(c for c in trial.attachment(outcome)["containers"] if c["service"] == "server")
+    assert kept.get("exit") == code and ("exit" in kept) == (code is not None)
+    assert kept["oom"] is bool(oom)
+    assert f"exit code {'not known' if code is None else code}" in trial.report(outcome)
 
 
 async def test_a_restart_loop_counts_as_stopped():

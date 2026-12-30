@@ -80,6 +80,7 @@ STATES_FORMAT = (
     "\t{{json .NetworkSettings.Networks}}"
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
     "\t{{.State.StartedAt}}"
+    "\t{{.State.ExitCode}}\t{{.State.OOMKilled}}"
 )
 
 
@@ -100,6 +101,21 @@ async def test_states_reads_the_health_interval():
     host = Recorder([(0, "x-in-80\tfalse\texited\t0\tnull\t0s\n", "")])
     found = await B.states(host, ["x-in-80"])
     assert found["x-in-80"] == UnitState(False, "exited", 0, {}, "0s")
+
+
+@pytest.mark.parametrize(
+    "status, code, oom, said",
+    [
+        ("exited", "7", "false", (7, False)),
+        ("exited", "137", "true", (137, True)),
+        ("running", "0", "false", (None, None)),
+        ("created", "0", "false", (None, None)),  # it never ran
+    ],
+)
+async def test_states_says_how_a_unit_ended(status, code, oom, said):
+    line = f"x-web\tfalse\t{status}\t0\t{{}}\t\t2026-01-01 00:00:00 +0000 UTC\t{code}\t{oom}\n"
+    found = await B.states(Recorder([(0, line, "")]), ["x-web"])
+    assert (found["x-web"].exit_code, found["x-web"].out_of_memory) == said
 
 
 async def test_states_partial():

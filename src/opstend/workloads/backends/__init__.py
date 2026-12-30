@@ -50,6 +50,9 @@ class UnitState:
     addresses: dict[str, str] = field(default_factory=dict)  # network -> address
     health_every: str = ""  # its health check interval ("0s": never), empty without one
     started: str = ""  # when this run of it began, where the backend says so
+    # How a unit that is not running ended; None: it runs, never ran, or nobody knows.
+    exit_code: int | None = None
+    out_of_memory: bool | None = None  # it reached its memory limit in its last run
 
 
 class Backend(Protocol):

@@ -80,6 +80,14 @@ def checked(found):
     return found
 
 
+def test_an_exit_code_nobody_knows_is_not_said_to_be_zero():
+    ended = container(oom=True)
+    del ended["exit"]  # a Proxmox container
+    found = checked(run(failed_job(trial=trial(ended))))
+    said = [str(f["text"]) for f in found["facts"]]
+    assert any("exit code not known" in x for x in said) and not any("code 0" in x for x in said)
+
+
 def test_out_of_memory_is_sure_and_names_the_limit():
     found = checked(run(failed_job(trial=trial(container(oom=True, log=SENTINEL)))))
     cause = top(found)

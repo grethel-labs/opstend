@@ -115,6 +115,13 @@ class ContractLxcHost(LxcHost):
             return "".join(p.read_text() for p in folder.rglob("[!.]*") if p.is_file())
         return "start\n" * self.starts[self.disk(vmid)]
 
+    def run(self, argv: list[str], **kw: Any) -> lxc_guest.Out:  # type: ignore[override]
+        if argv[0] == "journalctl":  # every guest ended, and the kernel ended none of them
+            if not any(a.startswith("UNIT=pve-container-debug@") for a in argv):
+                return lxc_guest.Out(1)
+            return lxc_guest.Out(0, "1000.5 x" if "Started" in argv[-1] else "1001.5 x")
+        return super().run(argv, **kw)
+
     def _pct(self, a: list[str]) -> lxc_guest.Out:
         vmid = int(a[1]) if len(a) > 1 and a[1].isdigit() else 0
         starting = a[0] == "start" and vmid not in self.running
@@ -123,6 +130,9 @@ class ContractLxcHost(LxcHost):
         out = super()._pct(a)
         if starting:
             self.starts[self.disk(vmid)] = self.starts.get(self.disk(vmid), 0) + 1
+            config = self.ctx.lxc_dir / str(vmid) / "config"  # Proxmox writes it at every start
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text("")
             with self.ctx.log(vmid).open("a") as log:
                 line = next(x for x in self.conf(vmid).splitlines() if x.startswith("entrypoint: "))
                 words = lxc_words(line.partition(": ")[2])

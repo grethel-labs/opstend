@@ -571,8 +571,14 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | No
                 "On the copy, {service} is {status}, exit code {code}, restarts {count}",
                 service=service,
                 status=str(c.get("status") or ""),
-                code=c.get("exit", 0),
+                code=c["exit"],
                 count=c.get("restarts", 0),
+            )
+            if "exit" in c  # not of a Proxmox container
+            else tr(
+                "On the copy, {service} is {status}, exit code not known",
+                service=service,
+                status=str(c.get("status") or ""),
             ),
             href=_href(job),
         )

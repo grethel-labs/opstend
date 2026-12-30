@@ -23,6 +23,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backup_ops, backups, comeback, locations, transfer
+from opstend.workloads.backends import UnitState
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -130,12 +131,12 @@ class Machine:
             form = argv[3]
             if "IDMappings" in form:
                 return Result(argv, 0, json.dumps({"UidMap": ["0:1000:1024"]}), "")
-            if "ExitCode" in form:
-                return Result(argv, 0, "running|0|0|false", "")
             if form == STATES:
                 state = "true\trunning" if self.up else "false\texited"
                 lines = "".join(f"{n}\t{state}\t0\t{{}}\t\n" for n in argv[4:])
                 return Result(argv, 0, lines, "")
+            if "ExitCode" in form:  # a trial
+                return Result(argv, 0, "running|0|0|false", "")
             state = "true" if self.up else "false"
             return Result(argv, 0, "".join(f"{n} {state}\n" for n in argv[4:]), "")
         if "--rm" in argv:
@@ -2437,7 +2438,7 @@ async def test_a_container_of_proxmox_is_watched_by_its_own_runtime(monkeypatch)
 
     class Guests(Containers):
         async def states(self, runner, names, **_kw):
-            return {n: SimpleNamespace(running=True, status="running", restarts=0) for n in names}
+            return {n: UnitState(True, "running", 0) for n in names}
 
         async def log_tail(self, runner, name, lines=60):
             return f"log of {name}"
@@ -2516,7 +2517,7 @@ async def test_a_changed_container_of_proxmox_gets_its_forwarders_before_it_is_w
 
     class Guests(Containers):
         async def states(self, runner, names, **_kw):
-            return {n: SimpleNamespace(running=True, status="running", restarts=0) for n in names}
+            return {n: UnitState(True, "running", 0) for n in names}
 
         async def log_tail(self, runner, name, lines=60):
             return ""
