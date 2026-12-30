@@ -33,20 +33,22 @@ NEW = {"runtime": VM, "state": "running"}
 
 
 @pytest.mark.parametrize(
-    ("found", "current", "action"),
+    # What the mark says, made in the test: its times count back from then, not from when
+    # the tests were collected.
+    ("said", "current", "action"),
     [
-        (mark(), OLD, comeback.Action.RUNTIME),
-        (mark(ran=True, ran_min=2), OLD, comeback.Action.RUNTIME),
-        (mark(ran=True, ran_min=11), OLD, comeback.Action.ASK),  # real new data there
-        (mark(since=False), OLD, comeback.Action.ASK),  # a mark of an earlier version
-        (mark(since=False), NEW, comeback.Action.DROP),
-        (mark(), NEW, comeback.Action.RUNTIME),  # the record of the old copy
-        (mark(), {"runtime": "", "state": "removed"}, comeback.Action.DROP),
-        (mark(), None, comeback.Action.DROP),
+        ({}, OLD, comeback.Action.RUNTIME),
+        ({"ran": True, "ran_min": 2}, OLD, comeback.Action.RUNTIME),
+        ({"ran": True, "ran_min": 11}, OLD, comeback.Action.ASK),  # real new data there
+        ({"since": False}, OLD, comeback.Action.ASK),  # a mark of an earlier version
+        ({"since": False}, NEW, comeback.Action.DROP),
+        ({}, NEW, comeback.Action.RUNTIME),  # the record of the old copy
+        ({}, {"runtime": "", "state": "removed"}, comeback.Action.DROP),
+        ({}, None, comeback.Action.DROP),
     ],
 )
-def test_what_is_done_about_a_cut_off_change(found, current, action):
-    assert comeback.decide(found, current) == action
+def test_what_is_done_about_a_cut_off_change(said, current, action):
+    assert comeback.decide(mark(**said), current) == action
 
 
 class Cut(BaseException):
