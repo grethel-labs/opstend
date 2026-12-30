@@ -11,6 +11,12 @@
   "fr": "J'ai vérifié le disque : commencer un nouveau dépôt",
   "it": "Ho controllato il disco: inizia un nuovo repository"
  },
+ "The backup failed: the repository of these backups on the keeping host is damaged again, so soon after the last time that the disk of that machine is probably failing. Nothing was moved or removed. Check that disk; once you have, say so with the application's backups, and a fresh repository is started. Or remove the machine from the backups (add another one, or a storage location outside the fleet, which is not affected).": {
+  "de": "Das Backup ist fehlgeschlagen: Das Repository dieser Backups auf dem aufbewahrenden Rechner ist schon wieder beschädigt, so kurz nach dem letzten Mal, dass vermutlich die Platte dieses Rechners ausfällt. Nichts wurde verschoben oder entfernt. Prüfe die Platte; hast du das getan, sag es bei den Backups der Anwendung, dann wird ein neues Repository begonnen. Oder nimm den Rechner aus den Backups heraus (füge einen anderen hinzu oder einen Speicherort außerhalb der Flotte, der nicht betroffen ist).",
+  "es": "La copia de seguridad falló: el repositorio de estas copias en el equipo que las guarda vuelve a estar dañado, tan poco después de la última vez que probablemente el disco de ese equipo está fallando. No se movió ni se eliminó nada. Revisa el disco; cuando lo hayas hecho, indícalo en las copias de seguridad de la aplicación y se empezará un repositorio nuevo. O retira el equipo de las copias (añade otro, o una ubicación de almacenamiento fuera de la flota, que no está afectada).",
+  "fr": "La sauvegarde a échoué : le dépôt de ces sauvegardes sur la machine qui les garde est de nouveau endommagé, si peu de temps après la dernière fois que le disque de cette machine est probablement défaillant. Rien n’a été déplacé ni supprimé. Vérifiez ce disque ; une fois que c’est fait, dites-le dans les sauvegardes de l’application et un nouveau dépôt sera commencé. Ou retirez la machine des sauvegardes (ajoutez-en une autre, ou un emplacement de stockage hors de la flotte, qui n’est pas concerné).",
+  "it": "Il backup è fallito: il repository di questi backup sulla macchina che li conserva è di nuovo danneggiato, così poco dopo l’ultima volta che probabilmente il disco di quella macchina si sta guastando. Non è stato spostato né rimosso nulla. Controlla il disco; quando l’hai fatto, dillo nei backup dell’applicazione e verrà avviato un nuovo repository. Oppure togli la macchina dai backup (aggiungine un’altra, o una posizione di archiviazione esterna alla flotta, che non è interessata)."
+ },
  "The repository of its backups was damaged twice within 30 days, so the disk of {machine} is probably failing and OpsTend does not start another one by itself. If you checked or repaired the disk, its cable or its memory, say so: a fresh repository is then started and the damaged one is kept.": {
   "de": "Das Repository seiner Backups war zweimal innerhalb von 30 Tagen beschädigt. Die Platte von {machine} ist wahrscheinlich defekt, und OpsTend beginnt von sich aus kein weiteres. Wenn du Platte, Kabel oder Arbeitsspeicher geprüft oder repariert hast, sag es: dann wird ein neues Repository begonnen und das beschädigte behalten.",
   "es": "El repositorio de sus copias se dañó dos veces en 30 días, así que el disco de {machine} probablemente está fallando y OpsTend no empieza otro por su cuenta. Si has revisado o reparado el disco, su cable o la memoria, dilo: entonces se empieza un repositorio nuevo y se conserva el dañado.",
@@ -22,6 +28,12 @@
   "es": "Aquí no hay nada que confirmar: no se ha rechazado ningún repositorio nuevo.",
   "fr": "Il n'y a rien à confirmer ici : aucun nouveau dépôt n'a été refusé.",
   "it": "Qui non c'è nulla da confermare: non è stato rifiutato nessun nuovo repository."
+ },
+ "What was found: {reason}": {
+  "de": "Befund: {reason}",
+  "es": "Qué se encontró: {reason}",
+  "fr": "Ce qui a été trouvé : {reason}",
+  "it": "Cosa è stato trovato: {reason}"
  },
  "{name} is not backed up on {machine} until its disk is checked": {
   "de": "{name} wird auf {machine} nicht gesichert, bis die Platte dort geprüft ist",

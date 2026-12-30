@@ -180,6 +180,9 @@ _NO_FRESH_START = re.compile(r"damaged-(again|no-room)\b")
 _ASIDE_GONE = re.compile(r"data-gone-aside: ")
 
 
+_SAID_AGAIN = "the repository of these backups is damaged again"  # backup_store._set_aside
+
+
 class DiskSuspect(RuntimeError):
     """The keeping host refused a fresh repository: the last damage was so recent."""
 
@@ -213,17 +216,21 @@ async def store_call(
         reason = (result.stderr or result.stdout).strip()[-500:] or "–"
         if refused := _NO_FRESH_START.search(result.stderr or ""):
             found = (result.stderr or "")[refused.end() :].strip(": \n")[-400:]
-            why = (
-                tr(
+            if refused[1] == "again":
+                why = tr(
                     "The backup failed: the repository of these backups on the keeping host is "
                     "damaged again, so soon after the last time that the disk of that machine is "
-                    "probably failing. Nothing was moved or removed. Check that disk, or remove the "
-                    "machine from the backups (add another one, or a storage location outside the "
-                    "fleet, which is not affected). What was found: {reason}",
-                    reason=found,
+                    "probably failing. Nothing was moved or removed. Check that disk; once you "
+                    "have, say so with the application's backups, and a fresh repository is "
+                    "started. Or remove the machine from the backups (add another one, or a "
+                    "storage location outside the fleet, which is not affected)."
                 )
-                if refused[1] == "again"
-                else tr(
+                # The store's own refusal only says what the sentence above says.
+                if found and not found.startswith(_SAID_AGAIN):
+                    why = i18n.joined([why, tr("What was found: {reason}", reason=found)], " ")
+                raise DiskSuspect(why)
+            raise RuntimeError(
+                tr(
                     "The backup failed: the repository of these backups on the keeping host is "
                     "damaged, and there is not enough room to start a fresh one beside it. Nothing "
                     "was moved or removed. Make room on that machine and run the backup again. "
@@ -231,7 +238,6 @@ async def store_call(
                     reason=found,
                 )
             )
-            raise (DiskSuspect if refused[1] == "again" else RuntimeError)(why)
         said = result.stderr or ""
         # The keeping host says so itself; one of an earlier version only shows restic's words.
         if op == "open" and (aside := _ASIDE_GONE.search(said)):

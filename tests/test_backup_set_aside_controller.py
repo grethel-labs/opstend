@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from opstend import actions, notify
+from opstend.adapters.runner import Result
 from opstend.workloads import backup_ops, backups, set_aside, thinning
 from test_backups import BID, a_location, storage_lab
 
@@ -361,3 +362,27 @@ async def test_the_doubt_goes_with_an_application_removed_with_its_data():
     await set_aside.forget(ops.write, store, "notes")
     assert not set_aside.suspected(store, "notes", "node-b")
     assert set_aside.suspected(store, "other", "node-b")
+
+
+async def refused(stderr: str) -> str:
+    class Keeper:
+        async def run(self, argv, **_kw):
+            return Result(argv, 1, "", stderr)
+
+    with pytest.raises(backups.DiskSuspect) as told:
+        await backups.store_call(Keeper(), "commit", "key")
+    return str(told.value)
+
+
+async def test_the_refusal_names_the_way_out_and_does_not_say_itself_twice():
+    said = await refused(
+        "damaged-again: the repository of these backups is damaged again; the disk of this "
+        "machine is probably failing"
+    )
+    assert "say so with the application's backups" in said
+    assert "What was found" not in said
+
+
+async def test_the_refusal_keeps_what_restic_found():
+    said = await refused("damaged-again: pack 3f2a: does not exist")
+    assert said.endswith("What was found: pack 3f2a: does not exist")
