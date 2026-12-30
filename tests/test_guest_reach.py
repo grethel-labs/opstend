@@ -69,6 +69,8 @@ async def test_an_address_the_host_cannot_confirm_gets_no_port(monkeypatch, seen
         await guest_reach.reach(server(monkeypatch, Server(log, seen)), w)
     assert not [line for line in log if "--publish" in line or "secret create" in line]
     assert "forwarded" not in w.guest
+    assert "network rm" in log[-3] and "neigh" in log[-2]
+    assert log[-1].endswith(f"{OPSTEND} isolate"), "no rule stays for the network it asked from"
 
 
 async def test_every_command_on_the_host_is_one_its_agent_carries_out(monkeypatch):
@@ -105,6 +107,8 @@ async def test_taking_it_away_closes_what_was_opened_and_only_that(monkeypatch):
     w = moved(forwarded={"host": "linux:a", "ports": [1883]})
     await guest_reach.unreach(rt, w)
     assert position(log, "podman rm -f --time 0 mqtt-in-1883") >= 0
+    assert "network rm" in log[-2]
+    assert log[-1].endswith(f"{OPSTEND} isolate"), "no rule stays for a network that is gone"
     assert "forwarded" not in w.guest
 
 

@@ -1859,10 +1859,9 @@ async def _detach(
         return
     keep = {_link(entry, c) for c in now}
     runner = ctx.runner(entry.host_id)
-    for c in before:
+    gone = [c for c in before if _link(entry, c) not in keep]
+    for c in gone:
         link = _link(entry, c)
-        if link in keep:
-            continue
         # Never `network rm -f`: Podman would remove the containers that use the network,
         # the entry and the application. Both leave it first; then it goes if it is empty.
         for container in (_container(entry), f"{c.to_workload}-{c.to_service}"):
@@ -1870,6 +1869,8 @@ async def _detach(
                 ["podman", "network", "disconnect", "-f", link, container], check=False, timeout=60
             )
         await runner.run(["podman", "network", "rm", link], check=False, timeout=60)
+    if gone:  # the host's rules still name those networks
+        await runner.run([OPSTEND, "isolate"], check=False, timeout=120)
 
 
 def _note_rules(digests: dict[str, Any], host_id: str, rules: HostRules) -> None:
