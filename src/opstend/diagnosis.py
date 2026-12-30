@@ -533,7 +533,7 @@ def _memory_now(found: _Found, events: Sequence[dict[str, Any]]) -> None:
         found.fact(
             tr(
                 "The machine ended {name} on {date} because memory ran short",
-                name=str(event.get("name") or tr("a process")),
+                name=event.get("name") or tr("a process"),
                 date=_day(at),
             ),
             at=at,
