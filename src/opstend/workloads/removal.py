@@ -11,7 +11,7 @@ from opstend.core.jobs import Untouched
 from opstend.core.models import Host
 from opstend.core.store import Store
 from opstend.i18n import said, tr, trn
-from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
+from opstend.workloads import aside, backends, guest_reach, guests, relocate, relocate_job
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, runtime_of, traits_of
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -47,6 +47,14 @@ def goes(store: Store, workload_id: str, purge: bool, backups: bool) -> list[str
     if purge:
         if volumes:
             out.append(tr("Its data folders go: {names}.", names=", ".join(volumes)))
+        if kept_copies := sum(1 for e in aside.entries(store) if e["application"] == w.id):
+            out.append(
+                trn(
+                    "{count} copy of its data kept from before a restore goes too.",
+                    "{count} copies of its data kept from before a restore go too.",
+                    count=kept_copies,
+                )
+            )
         if copies and backups:
             out.append(
                 trn(

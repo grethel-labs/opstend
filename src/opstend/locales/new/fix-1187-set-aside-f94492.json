@@ -41,11 +41,11 @@
   "fr": "Aucune copie ne peut en être conservée : la place manque sur son serveur, ou le serveur ne peut pas en garder",
   "it": "Non se ne può conservare una copia: sul suo server non c'è spazio, o il server non può conservarla"
  },
- "No copy of it is kept, for lack of room: the copy needs {size}, {free} are free and {keep} must stay free. To keep one, make room and ask again, or save the data first": {
-  "de": "Davon wird keine Kopie behalten, weil der Platz fehlt: Die Kopie bräuchte {size}, frei sind {free}, {keep} müssen frei bleiben. Damit eine behalten wird, Platz schaffen und den Auftrag neu stellen, oder die Daten vorher sichern",
-  "es": "No se conserva ninguna copia por falta de espacio: la copia necesita {size}, hay {free} libres y deben quedar libres {keep}. Para conservar una, libera espacio y vuelve a pedirlo, o guarda antes los datos",
-  "fr": "Aucune copie n'en est conservée, faute de place : la copie demande {size}, {free} sont libres et {keep} doivent le rester. Pour en garder une, libérez de la place et redemandez, ou sauvegardez d'abord les données",
-  "it": "Non se ne conserva una copia per mancanza di spazio: la copia richiede {size}, sono liberi {free} e {keep} devono restare liberi. Per conservarne una, liberare spazio e richiedere di nuovo, oppure salvare prima i dati"
+ "No copy of it is kept, for lack of room: the copy needs {size}, {free} are free in {where} and {keep} must stay free. To keep one, make room and ask again, or save the data first": {
+  "de": "Davon wird keine Kopie behalten, weil der Platz fehlt: Die Kopie bräuchte {size}, in {where} sind {free} frei, {keep} müssen frei bleiben. Damit eine behalten wird, Platz schaffen und den Auftrag neu stellen, oder die Daten vorher sichern",
+  "es": "No se conserva ninguna copia por falta de espacio: la copia necesita {size}, hay {free} libres en {where} y deben quedar libres {keep}. Para conservar una, libera espacio y vuelve a pedirlo, o guarda antes los datos",
+  "fr": "Aucune copie n'en est conservée, faute de place : la copie demande {size}, {free} sont libres dans {where} et {keep} doivent le rester. Pour en garder une, libérez de la place et redemandez, ou sauvegardez d'abord les données",
+  "it": "Non se ne conserva una copia per mancanza di spazio: la copia richiede {size}, sono liberi {free} in {where} e {keep} devono restare liberi. Per conservarne una, liberare spazio e richiedere di nuovo, oppure salvare prima i dati"
  },
  "No copy of it is kept: OpsTend keeps none for an application in a Proxmox container or a virtual machine": {
   "de": "Davon wird keine Kopie behalten: Für eine Anwendung in einem Proxmox-Container oder einer virtuellen Maschine legt OpsTend keine an",
@@ -106,6 +106,18 @@
   "es": "Lo que había antes se conserva hasta el {when} en el servidor en el que se ejecutaba.",
   "fr": "Ce qui s'y trouvait avant est conservé jusqu'au {when} sur le serveur où elle tournait.",
   "it": "Ciò che c'era prima resta fino al {when} sul server su cui era in esecuzione."
+ },
+ "{count} copies of its data kept from before a restore go too.": {
+  "de": "Auch {count} vor einer Wiederherstellung behaltene Kopien seiner Daten werden gelöscht.",
+  "es": "También se eliminan {count} copias de sus datos conservadas de antes de una restauración.",
+  "fr": "{count} copies de ses données conservées d’avant une restauration sont aussi supprimées.",
+  "it": "Vengono eliminate anche {count} copie dei suoi dati conservate da prima di un ripristino."
+ },
+ "{count} copy of its data kept from before a restore goes too.": {
+  "de": "Auch {count} vor einer Wiederherstellung behaltene Kopie seiner Daten wird gelöscht.",
+  "es": "También se elimina {count} copia de sus datos conservada de antes de una restauración.",
+  "fr": "{count} copie de ses données conservée d’avant une restauration est aussi supprimée.",
+  "it": "Viene eliminata anche {count} copia dei suoi dati conservata da prima di un ripristino."
  },
  "{first}. {rest}": {
   "de": "{first}. {rest}",

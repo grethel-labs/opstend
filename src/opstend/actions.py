@@ -1594,11 +1594,12 @@ def _restore_unsaved(p: dict[str, Any], workload: str, when: Any) -> str:
         case "room":
             reason = tr(
                 "No copy of it is kept, for lack of room: the copy needs {size}, {free} are "
-                "free and {keep} must stay free. To keep one, make room and ask again, or "
-                "save the data first",
+                "free in {where} and {keep} must stay free. To keep one, make room and ask "
+                "again, or save the data first",
                 size=size_text(int(why["bytes"])),
                 free=size_text(int(why["free"])),
                 keep=size_text(int(why["keep"])),
+                where=str(why.get("where") or ""),
             )
         case "guest":
             reason = tr(

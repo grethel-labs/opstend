@@ -72,6 +72,12 @@ def _free(folder: str) -> tuple[int, int]:
     return transfer._free_and_reserve(os.statvfs(folder))
 
 
+def _new_volumes() -> str:
+    """Where Podman makes new volumes: the disk a copy takes room on, which need not be
+    the one the data is on."""
+    return podman("info", "--format", "{{.Store.VolumePath}}").strip()
+
+
 def _created(name: str) -> str:
     """When Podman made the volume: its record of the owners is for that volume alone."""
     found = volume_owner.volume_facts(name)
@@ -112,11 +118,13 @@ def _sync(folder: str) -> None:
         os.close(fd)
 
 
-def room(sources: list[str]) -> dict[str, int]:
-    """What copies of these volumes take, and what their disk has and must keep free."""
+def room(sources: list[str]) -> dict[str, Any]:
+    """What copies of these volumes take, and what the disk they go to has and must keep
+    free."""
     folders = [_source(name) for name in sources]
-    free, keep = _free(folders[0])
-    return {"bytes": sum(map(_size, folders)), "free": free, "keep": keep}
+    where = _new_volumes()
+    free, keep = _free(where)
+    return {"bytes": sum(map(_size, folders)), "free": free, "keep": keep, "where": where}
 
 
 def _full(free: int, keep: int) -> Refused:
@@ -166,7 +174,7 @@ def copy(source: str, target: str, application: str) -> dict[str, int]:
     closed = records.closed(v)
     ids = _range(source, records)
     size = _size(folder)
-    free, keep = _free(folder)
+    free, keep = _free(_new_volumes())
     if free - size < keep:
         raise _full(free, keep)
     # Fails when the volume exists: what is there is never written into or removed.

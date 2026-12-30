@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-aside,volume-aside-back,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,id-range-widen,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-aside,volume-aside-back,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -97,6 +97,10 @@ positional arguments:
                         stdin, root)
     volume-room         measure a volume and the free space beside another (JSON on
                         stdin, root)
+    volume-aside        keep a copy of the data a restore overwrites (JSON on stdin,
+                        root)
+    volume-aside-back   put the data kept from before a restore back into a volume
+                        (root)
     storage-mounts      say whether the file systems of the volumes are mounted (reads
                         only, root)
     storage-facts       say how the disks of this host are divided (reads only; root)
@@ -611,6 +615,29 @@ usage: opstend volume-room [-h]
 
 options:
   -h, --help  show this help message and exit
+```
+
+## `opstend volume-aside`
+
+```text
+usage: opstend volume-aside [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend volume-aside-back`
+
+```text
+usage: opstend volume-aside-back [-h] [--replace] copy volume
+
+positional arguments:
+  copy        the kept copy, opstend-aside-…
+  volume      the application's volume, opstend-<application>-<name>
+
+options:
+  -h, --help  show this help message and exit
+  --replace   yes: what the volume holds now is not kept
 ```
 
 ## `opstend storage-mounts`

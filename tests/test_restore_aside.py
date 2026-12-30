@@ -13,7 +13,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import NOTE
 from opstend.runtime import Runtime
-from opstend.workloads import aside
+from opstend.workloads import aside, removal
 from test_backups import Machine, app, lab, new_record, operations, puller, sides
 
 GB = 1_000_000_000
@@ -32,7 +32,9 @@ class Keeps(Machine):
         asked = json.loads(input_data)
         self.log.append(f"a: aside {asked['op']} {asked.get('source', '')}".rstrip())
         if asked["op"] == "room":
-            return Result(argv, 0, json.dumps({"bytes": GB, "free": self.free, "keep": GB}), "")
+            return Result(
+                argv, 0, json.dumps({"bytes": GB, "free": self.free, "keep": GB, "where": "/v"}), ""
+            )
         # The host's own check of the room (test_volume_aside).
         if asked["op"] == "copy" and (self.broken or self.free - GB < GB):
             return Result(argv, 1, "", "No space left on device")
@@ -136,7 +138,8 @@ async def test_the_preview_says_whether_the_old_data_is_kept(monkeypatch):
     _log, _store, record, ops = setup(monkeypatch)
     assert await ops.keeps_old(record.id) == {"why": ""}
     _log, _store, record, ops = setup(monkeypatch, free=GB)
-    assert await ops.keeps_old(record.id) == {"why": "room", "bytes": GB, "free": GB, "keep": GB}
+    said = {"why": "room", "bytes": GB, "free": GB, "keep": GB, "where": "/v"}
+    assert await ops.keeps_old(record.id) == said
 
 
 async def test_a_host_that_cannot_keep_promises_nothing(monkeypatch):
@@ -177,7 +180,7 @@ async def test_the_job_says_whether_the_old_data_stays_and_why_not(monkeypatch):
     restore = say["workload.restore"]
     kept = str(restore(params | {"keep_old": True}))
     assert "kept for 7 days" in kept and "is lost" not in kept
-    why = {"why": "room", "bytes": 3 * GB, "free": 4 * GB, "keep": 2 * GB}
+    why = {"why": "room", "bytes": 3 * GB, "free": 4 * GB, "keep": 2 * GB, "where": "/v"}
     full = str(restore(params | {"keep_old": False, "keep_why": why}))
     assert "is lost" in full and "stay as they are today. No copy of it is kept" in full
     assert "needs 3.0 GB" in full and "4.0 GB are free" in full and "2.0 GB must stay" in full
@@ -310,3 +313,13 @@ async def test_an_application_gets_the_stop_time_it_asks_for_before_its_data_is_
     await ops.restore(record.id, unsaved=True, keep_old=True)
     stopped = [line for line in log[: step(log, "aside copy")] if "podman stop" in line]
     assert stopped and all("--time 120" in line for line in stopped)
+
+
+async def test_the_preview_of_removing_with_data_says_that_the_kept_copies_go(monkeypatch):
+    _log, store, record, ops = setup(monkeypatch)
+    app = record.workload_id
+    before = removal.goes(store, app, True, False)
+    await ops.restore(record.id, unsaved=True, keep_old=True)
+    said = [line for line in removal.goes(store, app, True, False) if line not in before]
+    assert said == ["1 copy of its data kept from before a restore goes too."]
+    assert not any("of its data kept" in line for line in removal.goes(store, app, False, True))

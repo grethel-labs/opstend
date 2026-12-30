@@ -40,6 +40,8 @@ def host(tmp_path, monkeypatch):
                     ) else os.remove(path)
             os.rmdir(tmp_path / name)
             labels.pop(name, None)
+        elif args[0] == "info":  # where new volumes are made
+            return f"{tmp_path}\n"
         elif args[:2] == ("volume", "ls"):
             return "".join(
                 f"{p.name}\t{labels.get(p.name, '')}\t{labels.get('ids:' + p.name, '')}\n"
@@ -254,3 +256,33 @@ def test_the_command_replaces_only_when_told_to(host, monkeypatch, capsys):
     said = capsys.readouterr().err
     assert "replaces what" in said and "is not kept" in said and "--replace" in said
     assert volume_aside.cli_back(TARGET, SOURCE, replace=True) == 0 and done == [SOURCE]
+
+
+def disks(monkeypatch, root, *, source, volumes):
+    """The source volume on a data disk of its own, apart from the one new volumes go to."""
+    monkeypatch.setattr(
+        volume_aside,
+        "_free",
+        lambda folder: (source if folder == str(root / SOURCE) else volumes, 1000),
+    )
+
+
+def test_a_full_disk_for_new_volumes_counts_and_not_the_one_of_the_data(host, monkeypatch):
+    root, _labels = host
+    (root / SOURCE / "a").write_text("old data")
+    disks(monkeypatch, root, source=10**12, volumes=500)
+    found = volume_aside.room([SOURCE])
+    assert (found["free"], found["keep"], found["where"]) == (500, 1000, str(root))
+    with pytest.raises(volume_aside.Refused) as refused:
+        volume_aside.copy(SOURCE, TARGET, APP)
+    assert refused.value.said["reason"] == "full"
+    assert not (root / TARGET).exists()
+
+
+def test_a_full_data_disk_is_no_reason_to_keep_no_copy(host, monkeypatch):
+    root, _labels = host
+    (root / SOURCE / "a").write_text("old data")
+    disks(monkeypatch, root, source=0, volumes=10**12)
+    assert volume_aside.room([SOURCE])["free"] == 10**12
+    volume_aside.copy(SOURCE, TARGET, APP)
+    assert (root / TARGET / "a").read_text() == "old data"

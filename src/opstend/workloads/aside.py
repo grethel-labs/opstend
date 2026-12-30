@@ -99,7 +99,7 @@ async def measure(runner: Runner, sources: list[str]) -> dict[str, Any]:
         return {"why": "server"}
     if sizes["free"] - sizes["bytes"] >= sizes["keep"]:
         return {"why": ""}
-    return {"why": "room", **sizes}
+    return {"why": "room", **sizes, "where": str(found.get("where") or "")}
 
 
 async def keep(
