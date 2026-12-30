@@ -54,6 +54,12 @@ def through_host(w: Workload) -> bool:
     return traits_of(w.runtime).behind_server
 
 
+def server_passes_on(w: Workload) -> bool:
+    """Whether its server passes ports on to its machine: always for one behind its server,
+    for another where that was set up."""
+    return bool(w.guest) and (bool((w.guest or {}).get("forwarded")) or through_host(w))
+
+
 def passed_on(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
     """The TCP ports the server passes on to the guest of `w`. For libvirt also those of an
     application with internet access, which publishes them itself inside the machine; none

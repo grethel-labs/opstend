@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from opstend.deploy.spec import EnvVar
+from opstend.workloads.backends import traits_of
 from opstend.workloads.models import Environment, Workload
 from opstend.workloads.redefine import stored
 
@@ -54,7 +55,7 @@ def told(w: Workload, host_address: str) -> dict[str, str] | None:
     known = ANNOUNCE.get(w.adapter or "")
     if known is None or w.environment == Environment.SANDBOX:
         return None
-    if w.runtime not in ("", "podman") and not w.address:
+    if not traits_of(w.runtime).shares_host_ports and not w.address:
         return None
     address = w.bind(host_address)
     if address in ("", "0.0.0.0"):  # noqa: S104 - no address to name

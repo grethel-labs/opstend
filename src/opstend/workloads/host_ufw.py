@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.i18n import joined, tr
 from opstend.logtext import one_line
 from opstend.workloads import guest_reach
+from opstend.workloads.backends import traits_of
 from opstend.workloads.models import Egress, Opens, Workload, WorkloadState
 from opstend.workloads.plan import OPSTEND, own_ports
 
@@ -92,7 +93,7 @@ def granted(job: dict[str, Any] | None, w: Workload, asked: dict[str, Any]) -> O
 async def _look(rt: Runtime, w: Workload, host_id: str) -> dict[str, Any] | None:
     """What the host says about its ufw and this application; None where no ufw closes
     containers in, or the host cannot be asked."""
-    if w.runtime not in ("", "podman"):  # in a machine of its own, that machine's matter
+    if not traits_of(w.runtime).shares_host_ports:  # in a machine of its own, that machine's matter
         return None
     try:
         side, _host = guest_reach.side_of(rt, host_id)

@@ -741,7 +741,7 @@ async def restore_forwarders(
     if restore is not None:
         await restore()
         return
-    if backend.name != "podman" or not ingress.ports(w):
+    if not backend.traits.shares_host_ports or not ingress.ports(w):
         return
     steps: list[Any] = []
     net = w.entry_network()

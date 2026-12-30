@@ -25,6 +25,7 @@ from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import hashed, ingress, requirements
+from opstend.workloads.backends import traits_of
 from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 from opstend.workloads.models import (
     ENTRY_LINK,
@@ -242,8 +243,8 @@ def host_ports_on(
     here = w.bind(host.address)
     # As in `port_clashes`. Only Podman publishes on the host, so only there can a port
     # be another one outside; on an address of its own the application keeps 22 (#1143).
-    on_podman = w.runtime in ("", "podman") or w.environment == Environment.SANDBOX
-    if on_podman and here in (host.address, EVERY_ADDRESS):
+    shares = traits_of(w.runtime).shares_host_ports or w.environment == Environment.SANDBOX
+    if shares and here in (host.address, EVERY_ADDRESS):
         held |= set(TAKEN_PORTS)
     if w.environment == Environment.SANDBOX:
         for o in peers:
