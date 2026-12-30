@@ -1367,18 +1367,15 @@ def routes(
         """A model asks itself, or the values are a model's (a button of Zorec)."""
         return s.ai or (request is not None and bridge.SESSION in request.scope)
 
-    async def used_above(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> dict[str, Any]:
-        """What a service takes just now where that is more than the limit it would get."""
+    async def used_by(w: Workload, adapter: Adapter, chosen: dict[str, int]) -> dict[str, int]:
+        """What each service takes just now, asked only where one is to get less."""
         runner = rt.host_runner(w.host_id or "")
         if runner is None:
             return {}
         limits = {x.name: x.memory_mb for x in sizing.sized(w, adapter, chosen).services}
-        lower = [x.name for x in w.services if limits[x.name] < x.memory_mb]
-        if not lower:
+        if not any(limits[x.name] < x.memory_mb for x in w.services):
             return {}
-        used = await sizing.used_now(runner, w)
-        over = {n: used[n] for n in lower if used.get(n, 0) > limits[n]}
-        return {"memory_used": over} if over else {}
+        return await sizing.used_now(runner, w)
 
     def sized_by_a_person(
         w: Workload, adapter: Adapter, body: NewSettings, s: Any, request: Request | None
@@ -2237,11 +2234,19 @@ def routes(
             return JSONResponse({"detail": exc.detail, "no_room": True}, status_code=409)
         if sizes:
             limits_wanted = sizing.merged(w, sizes["memory"])
-            sizes |= await used_above(w, adapter, limits_wanted)
+            used = await used_by(w, adapter, limits_wanted)
+            then = sizing.sized(w, adapter, limits_wanted)
+            after = {x.name: x.memory_mb for x in then.services}
+            # Said with the job: what holds more than it would get.
+            if over := {
+                x.name: used[x.name]
+                for x in w.services
+                if after[x.name] < x.memory_mb and used.get(x.name, 0) > after[x.name]
+            }:
+                sizes["memory_used"] = over
             if sizes.get("no_room"):  # no copy will be tried: say now what cannot be
                 suggested = {x.name: x.memory_mb for x in adapter.services}
-                then = sizing.sized(w, adapter, limits_wanted)
-                if why := sizing.unshown(w, then, suggested, sizes.get("memory_used", {})):
+                if why := sizing.unshown(w, then, suggested, used):
                     raise HTTPException(409, why)
         if not plain and not secret_names and not rebound and not sizes:
             raise HTTPException(409, tr("Nothing would change."))

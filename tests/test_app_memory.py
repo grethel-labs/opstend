@@ -372,3 +372,24 @@ def test_the_preview_of_less_memory_does_not_promise_to_go_on_unproven(client, m
     said = asked.json()["reason"] + asked.json()["steps"][0]["effect"]
     assert ("nothing is changed" in said) is lower
     assert not lower or "also changed if it does not pass" not in said
+
+
+def test_without_room_a_limit_below_the_suggested_but_above_what_it_uses_is_taken(
+    client, monkeypatch
+):
+    """Suggested 384 MB, 300 in use, 350 asked: what is used is known, and 350 holds it."""
+
+    async def used(self, runner, w):
+        return {"app": 300}
+
+    monkeypatch.setattr(type(PODMAN), "memory_used", used)
+    monkeypatch.setattr(client.rt, "host_runner", lambda host_id: _Says(""))
+    host = next(h for h in client.rt.fleet().hosts() if h.id == "linux:nuc-c")
+    doc = client.rt.store.get("workload", "kuma")
+    large = host.capacity.memory_mb * 2  # no copy fits beside it
+    doc["services"][0]["memory_mb"] = doc["resources"]["memory_mb"] = large
+    client.rt.store.put("workload", "kuma", doc)
+    said = ask(client, memory={"app": 350}, allow_without_trial=True)
+    assert said.status_code == 200, said.text
+    assert said.json()["steps"][0]["params"]["no_room"] is True
+    assert "memory_used" not in said.json()["steps"][0]["params"]
