@@ -2532,7 +2532,10 @@ class BackupOps:
         if said:
             await said(tr("Keeping a copy of the data there now before it is overwritten."))
         await self._state(current.id, WorkloadState.RESTORING)
-        await backups._stop(side.runner, current, backend.units(current))
+        units = backend.units(current)
+        ask = getattr(backend, "stop_time", None)  # a database may take minutes to close
+        grace = await ask(side.runner, units) if ask else 30
+        await backups._stop(side.runner, current, units, grace)
         return await aside.keep(
             self.write,
             self.store,

@@ -294,3 +294,19 @@ async def test_the_host_s_reason_is_said_in_the_reader_s_language(monkeypatch):
     said = i18n.said(refused.value, 500)
     german = i18n.render({"t": said.template, "p": said.params}, "de")
     assert "frei" in german and "free" not in german and "reason" not in german
+
+
+async def test_an_application_gets_the_stop_time_it_asks_for_before_its_data_is_copied(monkeypatch):
+    log, _store, record, ops = setup(monkeypatch)
+    runner = ops.side("linux:a")[0].runner
+    run = runner.run
+
+    async def slow_to_end(argv, **kw):
+        if argv[:2] == ["podman", "inspect"] and "StopTimeout" in argv[3]:
+            return Result(argv, 0, "".join("120\n" for _ in argv[4:]), "")
+        return await run(argv, **kw)
+
+    monkeypatch.setattr(runner, "run", slow_to_end)
+    await ops.restore(record.id, unsaved=True, keep_old=True)
+    stopped = [line for line in log[: step(log, "aside copy")] if "podman stop" in line]
+    assert stopped and all("--time 120" in line for line in stopped)
