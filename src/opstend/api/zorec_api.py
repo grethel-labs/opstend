@@ -242,6 +242,7 @@ def shown_name(store: Any, ident: str) -> str:
 def streamed(
     answer: Callable[[Callable[[], Awaitable[bool]]], Awaitable[dict[str, Any]]],
     named: Callable[[str], str],
+    lang: str,
 ) -> StreamingResponse:
     """The same question as lines of JSON: what is being done, then the answer. Closing
     the connection stops it: nobody is asked any more, what began ends."""
@@ -252,13 +253,17 @@ def streamed(
 
         async def work() -> None:
             steps.current.set(steps.Steps(said.put_nowait, named))
+            i18n.current.set(lang)  # this task's own, also for what fails outside the answer
             try:
                 said.put_nowait({**await answer(answering.Watched(left)), "type": "answer"})
             except Left:
                 pass
+            except HTTPException as exc:  # a refusal says why, as without the stream
+                said.put_nowait({"type": "error", "status": exc.status_code, "detail": exc.detail})
             except Exception:
                 log.exception("a question to Zorec failed")
-                said.put_nowait({"type": "error", "detail": tr("The question failed.")})
+                detail = tr("The question failed.")
+                said.put_nowait({"type": "error", "status": 500, "detail": detail})
             finally:
                 said.put_nowait(None)
 
@@ -273,6 +278,11 @@ def streamed(
                     line = {"type": "keepalive"}
                 if line is None:
                     return
+                token = i18n.current.set(lang)
+                try:
+                    line = i18n.localize(line)
+                finally:
+                    i18n.current.reset(token)
                 yield json.dumps(line, ensure_ascii=False) + "\n"
         finally:
             if not left.done():
