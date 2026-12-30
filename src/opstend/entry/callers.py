@@ -27,6 +27,8 @@ from opstend.workloads.backends import CALLERS_FEATURE, Can, traits_of, why_not
 from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from opstend.core.store import Store
 
 log = logging.getLogger("opstend.entry")
@@ -63,6 +65,21 @@ def blind(entry: Workload) -> bool:
         return True  # a runtime of a later version: nothing is known of it
 
 
+def went_back(store: Store, entry: Workload) -> bool:
+    """Whether the server tells this entry who asks, and the node in its machine has a
+    version that does not know of it (any more). That one closes the limited names when it
+    loads a configuration, whatever it is sent; what Caddy has loaded before goes on."""
+    here = entry.host_id or ""
+    known = any(n.get("host_id") == here for n in store.list("node"))
+    return bool(forwarder(entry)) and known and not _knows(store, here)
+
+
+def _shut(store: Store, entry: Workload, still: Collection[str]) -> bool:
+    """Whether the limited names answer nobody at this entry. `still`: the entries that
+    check them although their node went back (`service.Desired.still`)."""
+    return blind(entry) or (entry.id not in still and went_back(store, entry))
+
+
 def can_be_told(store: Store, entry: Workload) -> bool:
     """Whether the server of an entry that is not told who asks could tell it: its ports were
     passed on by an earlier version, and passing them on anew is all it takes. The node in
@@ -83,6 +100,8 @@ def _both(entry: Workload) -> set[str]:
 
 def _behind(store: Store, entry: Workload) -> list[str]:
     """The nodes whose earlier version is all that keeps this entry from being told."""
+    if went_back(store, entry):
+        return [name_of(store, entry.host_id or "")]
     both = _both(entry)
     if not both <= {n.get("host_id") for n in store.list("node")}:
         return []
@@ -120,14 +139,16 @@ def _knows(store: Store, host_id: str) -> bool:
     )
 
 
-def _blind_one(found: list[Workload]) -> str:
-    return next((e.name for e in found if blind(e)), "")
+def _shut_one(store: Store, found: list[Workload], still: Collection[str]) -> str:
+    return next((e.name for e in found if _shut(store, e, still)), "")
 
 
-def problem(store: Store, p: Publication, found: list[Workload], target: str) -> str:
+def problem(
+    store: Store, p: Publication, found: list[Workload], target: str, still: Collection[str] = ()
+) -> str:
     """Why the address ranges of `p` do not work with these entries, "" when they do.
     `target`: address:port it leads to, where that is known."""
-    entry = next((e for e in found if blind(e)), None)
+    entry = next((e for e in found if _shut(store, e, still)), None)
     if entry is None or not p.access or p.protocol != "http":
         return ""
     if can_be_told(store, entry):
@@ -163,22 +184,48 @@ def problem(store: Store, p: Publication, found: list[Workload], target: str) ->
     return said
 
 
-def notices(store: Store, found: list[Workload]) -> list[Finding]:
-    """The published names that are closed because an entry cannot tell who asks."""
+def notices(store: Store, found: list[Workload], still: Collection[str] = ()) -> list[Finding]:
+    """The published names that are closed because an entry cannot tell who asks, and those
+    that will be with the next change of its configuration."""
     live = [Publication.model_validate(d) for d in store.list("publication")]
-    return [
+    limited = _limited(store)
+    soon = [
+        Finding(
+            id=f"limited-name:{p.id}",
+            target=e.host_id or p.id,
+            kind=FindingKind.CONFIGURATION,
+            severity=Severity.MEDIUM,
+            title=tr("{name} will be closed with the next change", name=p.hostname),
+            detail=tr(
+                "{name} is limited to address ranges, and that works. But OpsTend on {node}, "
+                "where the public entry {entry} runs, went back to an earlier version. When "
+                "the configuration of the entry is loaded the next time, nobody can open "
+                "{name} through it until OpsTend is updated there.",
+                name=p.hostname,
+                node=name_of(store, e.host_id or ""),
+                entry=e.name,
+            ),
+        )
+        for e in found
+        if e.id in still
+        for p in live
+        if p.hostname in limited and not problem(store, p, found, p.target, still)
+    ]
+    return soon + [
         Finding(
             id=f"closed-name:{p.id}",
             target=found[0].host_id or p.id,
             kind=FindingKind.CONFIGURATION,
             severity=Severity.HIGH,
             title=tr(
-                "Nobody can open {name} through {entry}", name=p.hostname, entry=_blind_one(found)
+                "Nobody can open {name} through {entry}",
+                name=p.hostname,
+                entry=_shut_one(store, found, still),
             ),
             detail=why,
         )
         for p in live
-        if p.state == PublicationState.LIVE and (why := problem(store, p, found, p.target))
+        if p.state == PublicationState.LIVE and (why := problem(store, p, found, p.target, still))
     ]
 
 
