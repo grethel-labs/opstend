@@ -128,7 +128,7 @@ What holds in every stage:
     - against stand-ins in every test run (for Proxmox VE and libvirt with the real root command
       behind them, so only the programs it calls are made up), and
     - against the real thing: Podman in CI for every change to code, a virtual machine with
-      libvirt every night and when its files change, Proxmox VE by hand on a throwaway machine
+      libvirt and Podman on Fedora with SELinux every night and when their files change, Proxmox VE by hand on a throwaway machine
       (`scripts/lab/runtime-contract.sh`).
 
   What a runtime cannot do yet stands in `GAPS` in `test_runtime_contract.py` with the reason;

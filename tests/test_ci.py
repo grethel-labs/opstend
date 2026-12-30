@@ -271,8 +271,8 @@ def test_the_host_jobs_get_their_images_before_their_tests():
 
 
 def test_the_contract_of_the_runtimes_runs_with_real_programs():
-    """Podman on every pull request, after the images are there; a virtual machine every
-    night and when what makes it changes."""
+    """Podman on every pull request, after the images are there; a virtual machine and
+    Fedora with SELinux every night and when what makes them changes."""
     steps = jobs("ci.yml")["rehearsal"]["steps"]
     podman = next(i for i, s in enumerate(steps) if "tests/runtime_contract" in s.get("run", ""))
     images = next(
@@ -287,6 +287,8 @@ def test_the_contract_of_the_runtimes_runs_with_real_programs():
     changes = yaml.safe_load(text)[True]["pull_request"]["paths"]  # YAML reads `on` as true
     for name in changes:
         assert (ROOT / name.removesuffix("/**")).exists(), name
+    ran = [s.get("run", "") for j in jobs("runtime-contract.yml").values() for s in j["steps"]]
+    assert "scripts/ci/fedora-vm.sh" in ran and "scripts/ci/fedora-vm.sh" in changes
     # The cache ci.yml fills: a key of its own would never be found.
     key = re.compile(r"key: (test-images-.*)")
     action = (ROOT / ".github/actions/test-images/action.yml").read_text()
