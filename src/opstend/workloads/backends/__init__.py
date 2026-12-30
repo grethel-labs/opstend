@@ -248,6 +248,10 @@ class Backend(Protocol):
 
     async def discard_secret(self, runner: Runner, name: str) -> None: ...
 
+    def volume_ref(self, w: Workload, volume: str, owner: str) -> str:
+        """What the host agent reads or writes for a volume of `w` in its unit `owner`."""
+        ...
+
     async def volume_exists(self, runner: Runner, name: str) -> bool: ...
 
     async def volume_application(self, runner: Runner, name: str) -> str: ...
@@ -320,6 +324,13 @@ def traits_of(runtime: str) -> Traits:
     is known of one this version does not have: a newer node may have stored it."""
     name = runtime or DEFAULT_RUNTIME
     return load(name).traits if name in RUNTIMES else Traits()
+
+
+def lacks(runtime: str, what: Can) -> bool:
+    """Whether no application of this runtime ("" is the default one) can do this. Of one
+    this version does not have nothing is known, so nothing is said to be missing."""
+    name = runtime or DEFAULT_RUNTIME
+    return name in RUNTIMES and bool(load(name).why_not(what, ""))
 
 
 def why_not(w: Workload, what: Can) -> str:

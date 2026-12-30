@@ -8,6 +8,7 @@ for it. A place that asks its backend goes from both lists.
 
 import ast
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec
 from opstend.entry import seen_from
+from opstend.selfmanage import backups as schedule
 from opstend.workloads import (
     backends,
     backups,
@@ -34,7 +36,7 @@ from opstend.workloads import (
 from opstend.workloads.backends import Can, Traits
 from opstend.workloads.backup_ops import BackupOps
 from opstend.workloads.catalog import load_builtin
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Egress, Workload
 
 ROOT = Path(__file__).parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests/runtime_contract")]
@@ -65,9 +67,6 @@ PODMAN = only("podman")  # also what an empty name stands for
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
     ("actions.py", "LiveBackend._reshape"): [LXC],
-    ("actions.py", "_pause"): [Can.READ_WHILE_RUNNING],
-    ("actions.py", "brief"): [PODMAN],
-    ("actions.py", "descriptions"): [Can.READ_WHILE_RUNNING],
     ("api/containers_api.py", "chosen_runtime"): [PODMAN, MACHINE, PODMAN],
     ("api/containers_api.py", "runtimes_for"): [PODMAN],
     ("api/workloads.py", "made_on"): [PVE, LXC],
@@ -82,11 +81,7 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
     ("runtime.py", "Runtime._heal_guest_images"): [LXC],
     ("runtime.py", "Runtime._watch_workloads"): [LXC],
-    ("selfmanage/backups.py", "_due"): [Can.READ_WHILE_RUNNING],
-    ("selfmanage/backups.py", "_tests"): [Can.TRY_ONLINE],
     ("selfmanage/workloads.py", "lost_data"): [VOLUMES],
-    ("workloads/backups.py", "sealed_copy"): [Can.TRY_ONLINE],
-    ("workloads/backups.py", "yes_needed"): [Can.TRY_ONLINE],
     ("workloads/declined.py", "failed_machine"): [PVE],
     ("workloads/entry_ports.py", "apply"): [FIREWALL],
     ("workloads/entry_ports.py", "refusal"): [FIREWALL],
@@ -104,18 +99,14 @@ ASKED: dict[tuple[str, str], list[str]] = {
         Can.OWN_GATEWAY,
         Can.OWN_GATEWAY,
     ],
-    ("workloads/plan.py", "read_only_stopped"): [Can.READ_WHILE_RUNNING],
-    ("workloads/plan.py", "volume_ref"): [LXC],
     ("workloads/relocate.py", "_set_policies"): [PODMAN],
-    ("workloads/relocate_job.py", "Relocate.preview"): [Can.READ_WHILE_RUNNING, PVE],
+    ("workloads/relocate_job.py", "Relocate.preview"): [PVE],
     ("workloads/removal.py", "_machine"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
     ("workloads/update_ops.py", "UpdateOps._switch"): [VOLUMES],
 }
-# Read otherwise: a constant, which has a test of its own below, and the web app, which
-# gets the answers from the API.
+# Read otherwise: the web app, which gets the answers from the API.
 OTHERWISE = {
-    ("workloads/backups.py", "-"),
     ("web/src/components/RelocationOffers.tsx", "-"),
     ("web/src/shop/InstallWizard.tsx", "-"),
 }
@@ -192,10 +183,6 @@ def test_every_refusal_of_a_row_is_known():
     """UDP is refused runtime by runtime: together those are all that cannot."""
     refused = {true for _, true in compared("entry/service.py", "_udp_problem")}
     assert frozenset().union(*refused) == RUNTIMES - answer(Can.PUBLISH_UDP)
-
-
-def test_a_sandbox_is_there_where_it_is_said():
-    assert {r or backends.DEFAULT_RUNTIME for r in backups.SANDBOXED} == answer(Can.TRY_ON_COPY)
 
 
 def test_nothing_is_known_of_a_runtime_of_a_later_version():
@@ -282,6 +269,74 @@ async def test_who_has_the_ports_of_an_application(runtime: str, monkeypatch):
     if runtime in backends.VM_RUNTIMES:  # asked of these only
         web = w.model_copy(update={"network": w.network.model_copy(update={"egress": "none"})})
         assert relocate_job._port_would_stop(web, runtime, store) is behind
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+def test_whose_data_is_read_while_it_runs_and_whose_copy_has_a_way_out(runtime: str):
+    """Only a Proxmox container stands while it is copied and is tried without the internet."""
+    container, known = runtime == "proxmox-lxc", runtime != "later"
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    w = app.model_copy(update={"runtime": runtime, "host_id": "linux:a"})
+    store = Store(":memory:")
+    store.put("workload", w.id, w)
+    p = {"workload": w.id}
+
+    # What is said before a backup and about a change.
+    assert ("stands still" in actions._pause(store, p, "Back up Notes")) is container
+    said = actions.descriptions(store)["workload.backup"][1](p)
+    assert ("stands still" in said) is container
+    assert ("it stops for a moment" in said) is not container
+    in_guest = container or runtime in backends.VM_RUNTIMES
+    assert bool(actions.brief(store, "workload.update", p)) is in_guest
+
+    # A trial on a copy.
+    assert bool(backups.no_sandbox(w)) is not known
+    assert backups.sealed_copy(w) is container
+    assert bool(backups.yes_needed(w)) is container
+
+    # The first backup, by day; hourly ones do not wait for the night otherwise.
+    noon = datetime(2026, 11, 30, 12, tzinfo=UTC)
+    hourly = w.model_copy(update={"backup": w.backup.model_copy(update={"every_hours": 1})})
+    due = schedule._due(hourly, [], noon, "UTC", lambda _: "Notes")
+    assert bool(due) is not container
+
+    # A restore test runs where the backup was made, not where the application is now.
+    online = w.model_copy(
+        update={"runtime": "", "network": w.network.model_copy(update={"egress": Egress.INTERNET})}
+    )
+    made = backups.Backup(
+        workload_id=w.id, name="Notes", state="complete", host_id="linux:a", stored_on="linux:a",
+        node_id="a", workload=w.model_dump(mode="json"), created_at=noon,
+    )  # fmt: skip
+    assert bool(schedule._tests(online, [made], noon, lambda _: "Notes")) is not container
+
+    if known:
+        backend = backends.backend_for(w)
+        assert plan.read_only_stopped(backend) is container
+        volume = f"opstend-{w.id}-data"
+        ref = plan.volume_ref(backend, w, volume, "notes-app")
+        assert ref == ("lxc:notes-app/data" if container else volume)
+
+
+@pytest.mark.parametrize("runtime", backends.RUNTIMES)
+async def test_a_move_says_whether_the_application_stands_while_it_is_copied(
+    runtime: str, monkeypatch
+):
+    async def kept(rt: object, w: Workload) -> None:
+        return None
+
+    monkeypatch.setattr(relocate_job, "refusal", lambda *a: "")
+    monkeypatch.setattr(relocate_job, "ports_can_be_kept", kept)
+    monkeypatch.setattr(relocate_job.Relocate, "_offered", lambda self, w: {})
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    store = Store(":memory:")
+    store.put(
+        "workload", "notes", app.model_copy(update={"runtime": runtime, "host_id": "linux:a"})
+    )
+    move = relocate_job.Relocate(SimpleNamespace(store=store))
+    said = await move.preview({"workload": "notes", "runtime": "podman"}, None)  # type: ignore[arg-type]
+    assert ("cannot be read while it runs" in said) is (runtime == "proxmox-lxc")
+    assert ("Its data is copied while it runs" in said) is (runtime != "proxmox-lxc")
 
 
 class Quiet:

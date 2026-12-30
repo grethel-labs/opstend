@@ -423,7 +423,7 @@ class Relocate:
                 else tr(
                     "It stops while its data is copied: a Proxmox container cannot be read while it runs."
                 )
-                if shown["from"] == "proxmox-lxc"
+                if backends.lacks(shown["from"], backends.Can.READ_WHILE_RUNNING)
                 else tr("Its data is copied while it runs; it stops only for the last changes.")
             ),
             "days": shown["old_copy"]["kept_days"],

@@ -23,7 +23,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backup_ops, backups, comeback, locations, transfer
-from opstend.workloads.backends import UnitState
+from opstend.workloads.backends import UnitState, load
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -2266,6 +2266,8 @@ class Containers:
 
     def __init__(self, log, running=True):
         self.log, self.up = log, running
+        real = load(self.name)
+        self.why_not, self.volume_ref = real.why_not, real.volume_ref
 
     def units(self, w):
         return [w.container(s.name) for s in w.services]

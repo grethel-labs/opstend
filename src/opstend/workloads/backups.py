@@ -47,7 +47,7 @@ from opstend.memory_guard import throwaway
 from opstend.proxmox import lxc_seal
 from opstend.secrets import Vault
 from opstend.workloads import copying, first_start, manager, offsite, transfer
-from opstend.workloads.backends import Unknown, backend_for, publishes_on_host
+from opstend.workloads.backends import RUNTIMES, Can, Unknown, backend_for, lacks, publishes_on_host
 from opstend.workloads.models import Egress, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
 from opstend.workloads.plan import (
@@ -677,20 +677,17 @@ async def restore(
         )
 
 
-# The runtimes that have a sealed sandbox. Of any other nothing counts as tried or tested.
-SANDBOXED = ("", "podman", "proxmox-lxc", "proxmox-vm", "libvirt-vm")
-
-
 def no_sandbox(w: Workload) -> str:
-    """Why `w` cannot be tried on a copy of its data, "" where it can."""
-    if w.runtime in SANDBOXED:
+    """Why `w` cannot be tried on a copy of its data, "" where it can. With a runtime this
+    version does not have nothing counts as tried or tested."""
+    if (not w.runtime or w.runtime in RUNTIMES) and not lacks(w.runtime, Can.TRY_ON_COPY):
         return ""
     return tr("A trial on a copy is not possible for this kind of application yet.")
 
 
 def sealed_copy(w: Workload) -> bool:
     """Whether a copy of `w` is one without a network card and without any way out."""
-    return w.runtime == "proxmox-lxc"
+    return lacks(w.runtime, Can.TRY_ONLINE)
 
 
 def unproven_goes_on(w: Workload) -> str:
@@ -707,7 +704,7 @@ def yes_needed(w: Workload) -> str:
     where it does not. The sealed sandbox of Proxmox containers has no way out and is not
     possible everywhere (an older release on the server, too little room): a change of
     them goes on without a trial then, so a person says yes to that when it is asked for."""
-    if w.runtime != "proxmox-lxc":
+    if not sealed_copy(w):
         return ""
     return tr(
         "Applications in Proxmox containers are tried on a copy that cannot reach the "
