@@ -227,6 +227,77 @@ def test_it_waits_until_both_are_updated(behind):
 
 
 @pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+async def test_a_node_that_goes_back_a_version_closes_nothing_before_the_next_load(runtime):
+    """What Caddy has loaded still checks the address, also after a restart. An earlier node
+    closes the limited names when it loads, whatever it is sent (#1285)."""
+    w = world(told(runtime))
+    knows(w, EDGE)
+    limited = Publication.model_validate(w.stored("pub-only-example-org"))
+    await service.run(w.ctx, "entry.apply", {})
+    open_ = w.desired().configs["entry"]
+    assert not service.closed_names(w.store, CATALOG)
+
+    knows(w, EDGE, False)
+    [found] = service.entries(w.store, CATALOG)
+    assert w.desired().configs["entry"] == open_ and not w.desired().problems
+    assert not service.due(w.store, CATALOG), "nothing is loaded for it"
+    [soon] = service.closed_names(w.store, CATALOG)
+    assert soon.title == "only.example.org will be closed with the next change"
+    assert name_of(w.store, EDGE) in soon.detail and soon.severity == "medium"
+    # Another limited name is a change: that one would be closed, and it is said before.
+    new = limited.model_copy(update={"id": "pub-new", "hostname": "new.example.org"})
+    why = service.desired(w.store, CATALOG, adding=new).problems
+    assert "updated on these nodes" in why["pub-new"]
+
+    knows(w, EDGE)  # updated before anything was loaded: all is as it was
+    assert not service.closed_names(w.store, CATALOG) and not service.due(w.store, CATALOG)
+
+    knows(w, EDGE, False)
+    await service.run(w.ctx, "entry.apply", {})  # now it is loaded
+    want = w.desired().configs["entry"]
+    assert answers(want, "only.example.org") == "closed"
+    assert answers(want, "media.example.org") == "open"
+    said = callers.problem(w.store, limited, [found], "")
+    assert f"updated on these nodes: {name_of(w.store, EDGE)}." in said
+    [finding] = service.closed_names(w.store, CATALOG)
+    assert finding.title == "Nobody can open only.example.org through Public entry"
+    assert finding.severity == "high"
+    # Passing the ports on anew would not help: that is not proposed again and again.
+    assert not callers.awaits(w.store, found) and not callers.can_be_told(w.store, found)
+    assert not service.due(w.store, CATALOG)
+
+    knows(w, EDGE)
+    assert service.due(w.store, CATALOG), "loaded again without anybody asking for it"
+    assert w.desired().configs["entry"] == open_
+    assert not service.closed_names(w.store, CATALOG)
+    await service.run(w.ctx, "entry.apply", {})
+    assert not service.due(w.store, CATALOG)
+
+
+async def test_what_an_earlier_node_is_sent_is_closed_already(monkeypatch):
+    """So that the record says what the entry has, not what it was meant to have."""
+    w = world(told())
+    knows(w, EDGE)
+    await service.run(w.ctx, "entry.apply", {})
+    sent = []
+
+    async def load(ctx, entry, document, sending=None):
+        sent.append(answers(document, "only.example.org"))
+
+    monkeypatch.setattr(service, "_load", load)
+    knows(w, EDGE, False)
+    await service.sync(w.ctx, behind=True)  # the background: it has what is stored
+    assert not sent and w.desired().still
+    await service.sync(w.ctx)
+    assert sent == ["closed"] and not w.desired().still
+
+
+def test_nothing_is_closed_where_the_node_in_the_machine_is_not_known_yet():
+    w = world(told())
+    assert answers(w.desired().configs["entry"], "only.example.org") != "closed"
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
 def test_an_entry_with_limited_names_moves_where_its_server_tells_who_asks(runtime):
     w = world(entry())
     moving = Workload.model_validate(w.store.get("workload", "entry"))

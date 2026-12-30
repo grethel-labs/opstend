@@ -38,7 +38,7 @@ from opstend import directory_resolver, i18n, webtls
 from opstend.adapters.runner import Runner
 from opstend.core.host_names import name_of, named
 from opstend.core.jobs import JobError
-from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
+from opstend.core.models import Finding, Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, callers, forward, guard, passed, paths, preflight, seen_from, trust
@@ -546,6 +546,10 @@ class Desired:
     routes: dict[str, list[caddy.Route]] = field(default_factory=dict)
     # "host/application" -> forwarders that follow publications (`entry.passed`)
     forwarders: passed.Wanted = field(default_factory=dict)
+    # entry id -> its configuration with the limited names closed, for an entry whose node
+    # went back a version (`callers.went_back`) and that has what `configs` holds, loaded
+    # before: Caddy keeps that, also over a restart. Loaded again, it gets this one.
+    still: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
         # Named only where there are any, so that what was applied before TCP and UDP
@@ -1180,8 +1184,6 @@ def desired(
     for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
-        if why := callers.problem(store, p, found, p.target):
-            out.problems[p.id] = why
         if moved := workloads.get(p.workload_id or ""):
             _keep_while_moving(store, p, moved, found, hosts, guards)
         if p.protocol != "http":
@@ -1291,7 +1293,18 @@ def desired(
                 seen.add((c.to_workload, c.to_service))
                 unique.append(c)
         out.links[e.id] = unique
-        out.configs[e.id] = callers.fitted(e, caddy.config(routes[e.id], options_of(e)))
+        document = caddy.config(routes[e.id], options_of(e))
+        out.configs[e.id] = callers.fitted(e, document)
+        if callers.went_back(store, e):
+            has = applied(store).get("configs", {}).get(e.id)
+            if has == caddy.digest(out.configs[e.id]):
+                out.still[e.id] = caddy.closed(document)
+            else:
+                out.configs[e.id] = caddy.closed(document)
+    for p in every:
+        if p.state == PublicationState.LIVE and found and p.id not in out.problems:
+            if why := callers.problem(store, p, found, p.target, out.still):
+                out.problems[p.id] = why
     for host_id in set(reach) | set(guards):
         out.rules[host_id] = HostRules(
             reach=sorted(reach.get(host_id, set()), key=lambda r: (r.network, r.address, r.port)),
@@ -1667,6 +1680,13 @@ def _may_still(hostname: str, by: str) -> str:
         name=hostname,
         entries=by,
     )
+
+
+def closed_names(store: Store, adapters: dict[str, Any]) -> list[Finding]:
+    """What a person should know about names limited to address ranges."""
+    found = entries(store, adapters)
+    back = any(callers.went_back(store, e) for e in found)
+    return callers.notices(store, found, desired(store, adapters).still if back else ())
 
 
 def due(store: Store, adapters: dict[str, Any]) -> bool:
@@ -2169,6 +2189,8 @@ async def _sync(
     await look_up_authority(ctx)
     await look_up_seen_from(ctx)
     want = desired(ctx.store, adapters, without)
+    if only is None and not behind:
+        want.configs |= want.still  # every entry is loaded: the node closes these names
     digests = want.digests()
     was = applied(ctx.store)
     found = {e.id: e for e in entries(ctx.store, adapters, without)}
