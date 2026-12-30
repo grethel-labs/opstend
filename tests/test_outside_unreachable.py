@@ -3,12 +3,12 @@
 import json
 
 import pytest
-from tests.test_backups import BID, a_location, storage_lab
-from tests.test_jobs_after_restart import lead  # noqa: F401
 
 from opstend.adapters.runner import Result
 from opstend.core.jobs import FunctionAction, Job, Step
 from opstend.workloads import offsite, outside
+from test_backups import BID, a_location, storage_lab
+from test_jobs_after_restart import lead  # noqa: F401
 
 PUSH, BACKUP, REMOVE = "workload.offsite_push", "workload.backup", "workload.remove"
 
