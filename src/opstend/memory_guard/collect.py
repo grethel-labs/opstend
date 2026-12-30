@@ -42,13 +42,15 @@ JOURNAL = [
 EARLY = ["/usr/bin/journalctl", "_SYSTEMD_UNIT=earlyoom.service", *_SINCE, "-g", "^sending SIG"]
 # The line also carries the command line; nothing after the size is read.
 SENT = re.compile(
-    r'^sending (SIGTERM|SIGKILL) to process (\d+) uid \d+ "(.{0,64}?)": '
+    r'^sending (SIGTERM|SIGKILL) to process (\d+) uid -?\d+ "(.{0,64}?)": '
     r"(?:oom_score|badness) \d+, VmRSS (\d+) MiB"
 )
 CONTEXT = re.compile(r"^oom-kill:constraint=\w+,(?:.*?,)?task_memcg=([^,]*),task=")
 # The group whose limit was reached: a container's own, or the one throwaway work shares.
 LIMIT_OF = re.compile(r",oom_memcg=([^,]*),")
-CONTEXT_PID = re.compile(r",pid=(\d+),uid=\d+$")
+# Both print the user id as a signed number: one of a container with its own user
+# namespace is above 2^31 and then negative.
+CONTEXT_PID = re.compile(r",pid=(\d+),uid=-?\d+$")
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")
 # The guests' and containers' own patterns are the ranker's: they count from the start of

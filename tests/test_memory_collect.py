@@ -329,3 +329,41 @@ def test_what_zfs_would_give_back_is_said_beside_the_available_memory(tmp_path: 
     assert collect._memory(tmp_path)["arc_reclaimable_mb"] == 7 * 1024
     stats.unlink()
     assert "arc_reclaimable_mb" not in collect._memory(tmp_path)
+
+
+# What a kernel wrote for a process of a container with its own user namespace: it prints
+# the id with %d, so a high one is negative here and positive in the line of the kill.
+CONTEXT_OF_A_HIGH_ID = (
+    "oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=container,mems_allowed=0,"
+    "oom_memcg=/machine.slice/libpod-{id}.scope,"
+    "task_memcg=/machine.slice/libpod-{id}.scope/container,task=python,pid=31914,"
+    "uid=-2147470576"
+)
+KILL_OF_A_HIGH_ID = (
+    "Memory cgroup out of memory: Killed process 31914 (python) total-vm:1963452kB, "
+    "anon-rss:962808kB, file-rss:5308kB, shmem-rss:0kB, UID:2147496720 pgtables:1948kB "
+    "oom_score_adj:0"
+)
+
+
+def test_a_process_of_a_high_user_id_still_belongs_to_its_container(tmp_path: Path) -> None:
+    def said(argv: list[str]) -> str | None:
+        if argv[0].endswith("podman"):
+            return f"{PODMAN_ID} upd-job\n"
+        if "_TRANSPORT=kernel" in argv:
+            return journal(CONTEXT_OF_A_HIGH_ID.format(id=PODMAN_ID), KILL_OF_A_HIGH_ID)
+        return "" if "_SYSTEMD_UNIT=earlyoom.service" in argv else run(argv)
+
+    (event,) = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
+    assert (event["group"]["kind"], event["group"]["name"]) == ("container", "upd-job")
+    assert (event["pid"], event["rss_mb"], event["limit"]) == (31914, 940, True)
+
+
+def test_earlyoom_prints_a_high_user_id_as_negative_too(tmp_path: Path) -> None:
+    def said(argv: list[str]) -> str | None:
+        if "_SYSTEMD_UNIT=earlyoom.service" in argv:
+            return journal(EARLY.format("SIGTERM", 88).replace("uid 0 ", "uid -2147470576 "))
+        return "" if "_TRANSPORT=kernel" in argv else run(argv)
+
+    (event,) = collect.collect(host(tmp_path / "host"), said, tmp_path / "no")["events"]
+    assert (event["actor"], event["pid"]) == ("earlyoom", 88)
