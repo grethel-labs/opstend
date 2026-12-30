@@ -1,0 +1,14 @@
+{
+ "The backup of {name} stayed on {host}, the machine it runs on. The last copy to {places} failed, and OpsTend tries again. Until one arrives, it does not survive the loss of that machine.": {
+  "de": "Die Sicherung von {name} blieb auf {host}, dem Rechner, auf dem die Anwendung läuft. Die letzte Kopie nach {places} ist gescheitert, OpsTend versucht es erneut. Bis eine ankommt, übersteht sie den Verlust dieses Rechners nicht.",
+  "es": "La copia de seguridad de {name} se quedó en {host}, la máquina en la que se ejecuta. La última copia a {places} falló y OpsTend lo intenta de nuevo. Hasta que llegue una, no sobrevivirá a la pérdida de esa máquina.",
+  "fr": "La sauvegarde de {name} est restée sur {host}, la machine sur laquelle l'application s'exécute. La dernière copie vers {places} a échoué et OpsTend réessaie. Tant qu'aucune n'est arrivée, elle ne survivra pas à la perte de cette machine.",
+  "it": "Il backup di {name} è rimasto su {host}, la macchina su cui è in esecuzione. L'ultima copia verso {places} non è riuscita e OpsTend riprova. Finché non ne arriva una, non sopravvive alla perdita di quella macchina."
+ },
+ "{place} does not answer.": {
+  "de": "{place} antwortet nicht.",
+  "es": "{place} no responde.",
+  "fr": "{place} ne répond pas.",
+  "it": "{place} non risponde."
+ }
+}

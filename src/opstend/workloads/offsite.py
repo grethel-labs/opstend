@@ -1631,6 +1631,9 @@ def handle(
 
 
 REACH_S = 15
+_ASKED_AGAIN_S = (5, 5)  # a server being restarted is not given up at once
+# What copies to or from a location: not begun where it does not answer.
+_NEEDS_AN_ANSWER = ("push", "state", "verify", "fetch")
 _PORTS = {"sftp": 22, "https": 443, "http": 80}
 
 
@@ -1658,6 +1661,17 @@ def reach(target: dict[str, Any]) -> bool | None:
         return False
 
 
+def _must_answer(target: dict[str, Any]) -> None:
+    """Give a location that does not answer up within a minute, before restic is asked:
+    restic goes on trying a silent server for a quarter of an hour."""
+    for pause in (*_ASKED_AGAIN_S, None):
+        if reach(target) is not False:
+            return
+        if pause:
+            _sleep(pause)
+    raise OffsiteError("the storage does not answer", kind="unreachable")
+
+
 def perform(
     target: dict[str, Any],
     secrets: dict[str, str],
@@ -1674,6 +1688,8 @@ def perform(
         raise OffsiteError("unknown operation")
     if operation == "reach":
         return {"reached": reach(target)}
+    if operation in _NEEDS_AN_ANSWER:
+        _must_answer(target)
     deadline = _clock() + CHECK_DEADLINE if operation == "check" else None
     kind = target.get("kind")
     with tempfile.TemporaryDirectory(prefix="opstend-offsite-") as folder:

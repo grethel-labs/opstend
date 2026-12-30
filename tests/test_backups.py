@@ -2125,7 +2125,7 @@ def _policy(store, **change):
         ("no place", False),
         ("not asked for", False),
         ("not tested yet", False),
-        ("the last copy failed", False),
+        ("the last copy failed", "again"),
         ("a later copy arrived", True),
         ("no machine reaches it", False),
         ("copies wait for approval", False),
@@ -2166,8 +2166,10 @@ async def test_the_note_promises_a_copy_outside_only_when_one_comes(monkeypatch,
         _policy(store, kill_switch=True)
 
     note = str(ops.kept_here(record)[NOTE])
-    assert ("Place l1" in note) is follows
-    assert ("does not survive" in note) is not follows
+    assert ("Place l1" in note) is bool(follows)
+    assert ("follows by itself" in note) is (follows is True)
+    assert ("tries again" in note) is (follows == "again")
+    assert ("does not survive" in note) is (follows is not True)
 
 
 def test_a_copy_of_half_written_data_pushes_no_good_one_out():

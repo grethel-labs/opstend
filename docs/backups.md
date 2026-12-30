@@ -279,8 +279,7 @@ targets**, with [restic](https://restic.net):
 - **Backup targets, each with its own retention.** The backup targets are an ordered
   list; each keeps its own number of daily, weekly and monthly copies (7, 4, 6 by
   default), independent of what stays on your machines; the two newest always stay. A
-  target that is down does not hold up the others, and is retried after six hours. A
-  location that refuses deleting (**This storage refuses deleting**, set for an
+  target that is down does not hold up the others. A location that refuses deleting (**This storage refuses deleting**, set for an
   append-only server or a key that may not delete) is never thinned out by OpsTend; the
   server decides how long copies stay. A location that is a backup target cannot be
   removed until you take it out of the rules.
@@ -289,6 +288,12 @@ targets**, with [restic](https://restic.net):
 - **Which machines:** only your own copy backups out. A [managed
   machine](security.md#what-a-managed-machine-holds) never gets the storage's
   credentials, so backups are kept on your own machines while storage outside is set up.
+- **A storage that does not answer:** before anything is sent or read, the machine asks
+  the server at its address a few times within a minute; if nothing answers, the job fails
+  and says so, and the copy is tried again soon. This cannot be asked for remotes through
+  rclone or behind a web proxy. Copies that wait for a storage outside never take all
+  places: a backup on your own machines can always start beside them, and the copy of
+  OpsTend's own state holds up nothing of any application.
 - **Warnings:** the page says when copies to a target have not worked for a day, and when
   less than a tenth of a location is free.
 - **Before this page existed:** a fleet that had one S3 or SFTP target keeps it as the

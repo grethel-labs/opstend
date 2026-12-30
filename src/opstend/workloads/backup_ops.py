@@ -577,6 +577,13 @@ class BackupOps:
                 host=host,
                 places=", ".join(places),
             )  # fmt: skip
+        elif failed := self._copy_follows(record, failed=True):
+            note = tr(
+                "The backup of {name} stayed on {host}, the machine it runs on. The last copy to {places} failed, and OpsTend tries again. Until one arrives, it does not survive the loss of that machine.",
+                name=record.name,
+                host=host,
+                places=", ".join(failed),
+            )  # fmt: skip
         elif second_host(self.store, self.workload(record.workload_id)):
             note = tr(
                 "The backup of {name} stayed on {host}, the machine it runs on, because no other host can take it right now. It does not survive the loss of that machine.",
@@ -591,10 +598,10 @@ class BackupOps:
             )  # fmt: skip
         return {NOTE: note}
 
-    def _copy_follows(self, record: Backup) -> list[str]:
+    def _copy_follows(self, record: Backup, *, failed: bool = False) -> list[str]:
         """The storage locations outside that OpsTend copies this backup to by itself
-        (`selfmanage.backups`): none when no copy starts without a person, and not one
-        whose last copy of this application failed."""
+        (`selfmanage.backups`): none when no copy starts without a person. `failed`: those
+        whose last copy of this application failed (it is tried again), else the others."""
         policy = stored(self.store.meta("policy"), None)
         level = Autonomy(policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE))
         if policy.kill_switch or level is not Autonomy.AUTO:
@@ -610,7 +617,7 @@ class BackupOps:
         for loc in locations.wanted(locations.ready_targets(self.store), w.backup.outside):
             tried = [state for b in mine if (state := locations.copy_state(b, loc))]
             last = max(tried, key=lambda state: str(state.get("at") or ""), default={})
-            if locations.reaches(loc, record.node_id) and last.get("state") != "failed":
+            if locations.reaches(loc, record.node_id) and (last.get("state") == "failed") is failed:
                 places.append(locations.shown_name(self.store, loc))
         return places
 
@@ -1323,6 +1330,8 @@ class BackupOps:
             try:
                 answer = await self._storage_once(runner, loc, op, timeout, **more)
             except outside.Refused as exc:
+                if exc.kind == "unreachable":
+                    raise self._silent(loc) from exc
                 if exc.kind in ("corrupt", "damaged") and _DAMAGE.search(str(exc)):
                     found = _Damaged(self._damaged_text(loc), "damaged")
                     found.damage = exc.damage
@@ -1343,6 +1352,12 @@ class BackupOps:
             if self.store.get(locations.SIGN_IN, loc.id) is not None:  # signed in since
                 await self.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
             return answer
+
+    def _silent(self, loc: Location) -> outside.Refused:
+        place = locations.shown_name(self.store, loc)
+        said = outside.Refused(tr("{place} does not answer.", place=place), "unreachable")
+        said.silent = True  # as one that was cut off: tried again soon (`_pause`)
+        return said
 
     def _secrets_seen(self, loc: Location) -> tuple[dict[str, str], int | None]:
         """The values for an operation, and the version of the remote they hold (None
