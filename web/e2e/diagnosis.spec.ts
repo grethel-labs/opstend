@@ -137,3 +137,22 @@ test("a host that is down is not asked", async ({ page }) => {
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.every((query) => query === "?live=0")).toBe(true);
 });
+
+test("Zorec's diagnosis can be asked about more closely, with the keyboard", async ({ page }) => {
+  const sent: { question: string; deeper?: boolean }[] = [];
+  const answer = (more: Record<string, unknown>) => ({ text: "Port 3001 is already taken", source: "rules", model: null, provider: null, seconds: null, links: [], actions: [], ui: [], commands: [], ...more });
+  await page.goto("/");
+  await page.route("**/api/zorec", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return route.fulfill({ json: answer(body.deeper ? { text: "Looked closer.", source: "model", model: "m" } : { deeper: true }) });
+  });
+  await page.getByRole("button", { name: "Ask Zorec" }).click();
+  await page.locator("#zorec-q").fill("Why is Uptime Kuma broken?");
+  await page.keyboard.press("Enter");
+  const more = page.getByRole("button", { name: "Ask in more detail" });
+  await more.press("Enter");
+  await expect(page.getByText("Looked closer.")).toBeVisible();
+  expect(sent.map((s) => [s.question, Boolean(s.deeper)])).toEqual([["Why is Uptime Kuma broken?", false], ["Why is Uptime Kuma broken?", true]]);
+  await expect(more).toHaveCount(0);
+});

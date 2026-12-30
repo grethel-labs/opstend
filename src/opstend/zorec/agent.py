@@ -94,6 +94,8 @@ class Answer:
     # Why the answer is limited, for Zorec's face: "", "missing-data", "limit", "offline".
     state: str = ""
     used: list[str] = field(default_factory=list)  # what Zorec looked up, for people
+    # A diagnosis answered without the model, which can be asked to look closer.
+    deeper: bool = False
 
 
 PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
@@ -197,8 +199,10 @@ async def with_tools(
     ruled: Answer | None,
     agent: bool = False,
     gone: Callable[[], Awaitable[bool]] | None = None,
+    known: str = "",
 ) -> Answer:
-    """The model looks things up itself, with Zorec's tools over MCP."""
+    """`known`: what was looked up before the model was asked.
+    The model looks things up itself, with Zorec's tools over MCP."""
     found = Collected()
     local: list[server.Local] = []
     rules = [AGENT_RULE] if agent else []
@@ -246,7 +250,7 @@ async def with_tools(
     if lang == "de":
         system += "\n" + DU_RULE
     window = provider.config.context_tokens
-    asked = f"{page.block()}\n\n{question}" if page else question
+    asked = f"{known}{page.block()}\n\n{question}" if page else f"{known}{question}"
     messages: list[Turn] = [
         *history[-(8 if window < 32000 else 20) :],
         {"role": "user", "content": asked},

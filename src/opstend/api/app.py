@@ -293,6 +293,7 @@ class Ask(BaseModel):
     page: dict[str, Any] | None = None
     mode: Mode = Mode.READ
     history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
+    deeper: bool = False  # the model looks closer than the diagnosis that answered
 
 
 class UpdateMode(BaseModel):
@@ -2667,6 +2668,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     toolbox=Toolbox(app, s, rt.audit.record),
                     results=[redact(r, known) for r in body.results],
                     gone=gone,
+                    deeper=body.deeper,
                 )
             except answering.Left:
                 return Response(status_code=204)  # nobody reads it

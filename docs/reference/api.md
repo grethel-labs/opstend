@@ -5545,6 +5545,7 @@ Body (`Ask`):
 | `page` | object |  |  |
 | `mode` | opstend__zorec__agent__Mode | `"read"` |  |
 | `history` | list of map to string |  |  |
+| `deeper` | boolean | `false` |  |
 
 ### `POST /api/zorec/prepare`
 
