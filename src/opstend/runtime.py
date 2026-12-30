@@ -141,6 +141,7 @@ from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import audit_archive, auditlogs
 from opstend.disaster import copies as state_copies
+from opstend.entry import callers
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
 from opstend.entry import hostside as entry_hostside
@@ -4703,6 +4704,10 @@ class Runtime:
         except OSError:
             running = False
         return sorted(self.integrations.local) if running else []
+
+    def before_exec(self, argv: list[str], data: bytes | None) -> bytes | None:
+        """What a command sent by the leader gets as its input on this machine."""
+        return callers.kept_closed(self.store, argv, data)
 
     CONFIGURED = "inventory.configured."
     ASKED = "inventory.asked"  # store meta: host id -> when a person wanted it read now

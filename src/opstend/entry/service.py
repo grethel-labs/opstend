@@ -41,7 +41,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, passed, paths, preflight, seen_from, trust
+from opstend.entry import caddy, callers, forward, guard, passed, paths, preflight, seen_from, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import UDP_GUARD, Guard, HostRules, Reach
@@ -70,7 +70,7 @@ VERSIONS = "entry.versions"  # store meta: per entry, the version Caddy in it re
 FORWARDED = "entry.forwarded"
 # store meta: what a job of a publication went on without, tried again until confirmed
 OPEN = "entry.open"
-ADAPTER = "caddy"
+ADAPTER = callers.ADAPTER
 SERVICE = "server"
 MAX_ENTRIES = 2
 GONE = ("removed", "expired", "draft")
@@ -1178,6 +1178,8 @@ def desired(
     for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
+        if why := callers.problem(store, p, found, p.target):
+            out.problems[p.id] = why
         if moved := workloads.get(p.workload_id or ""):
             _keep_while_moving(store, p, moved, found, hosts, guards)
         if p.protocol != "http":
@@ -1287,7 +1289,8 @@ def desired(
                 seen.add((c.to_workload, c.to_service))
                 unique.append(c)
         out.links[e.id] = unique
-        out.configs[e.id] = caddy.config(routes[e.id], options_of(e))
+        config = caddy.config(routes[e.id], options_of(e))
+        out.configs[e.id] = caddy.closed(config) if callers.blind(e) else config
     for host_id in set(reach) | set(guards):
         out.rules[host_id] = HostRules(
             reach=sorted(reach.get(host_id, set()), key=lambda r: (r.network, r.address, r.port)),

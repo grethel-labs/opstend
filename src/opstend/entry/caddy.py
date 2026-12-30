@@ -67,6 +67,7 @@ SERVER = "entry"
 NO_ROUTE = 421  # Misdirected Request: this server does not answer for the name
 NO_ROUTE_TEXT = "No application is published under this name.\n"
 DENIED_TEXT = "This address may not open this application.\n"
+CLOSED_TEXT = "Nobody can open this application here at the moment. OpsTend says why.\n"
 BLOCKED_TEXT = "This part of the application is not reachable under this name.\n"
 NO_SIGN_IN = 503
 NO_SIGN_IN_TEXT = "Sign-in is not available right now.\n"
@@ -166,6 +167,24 @@ def _target_check(trust: TargetTrust | None) -> dict[str, Any]:
     if trust.check != "public":
         out["ca"] = {"provider": "inline", "trusted_ca_certs": [trust.der()]}
     return out
+
+
+def closed(part: Any) -> Any:
+    """A configuration in which nobody passes where address ranges say who may: for an
+    entry that does not see who asks (`opstend.entry.callers`)."""
+    if isinstance(part, list):
+        return [closed(p) for p in part]
+    if not isinstance(part, dict):
+        return part
+    if any("remote_ip" in no for m in part.get("match") or [] for no in _none_of(m)):
+        return {"handle": [_static(403, CLOSED_TEXT)], "terminal": True}
+    return {k: closed(v) for k, v in part.items()}
+
+
+def _none_of(match: Any) -> list[Any]:
+    """What a matcher says must not be so."""
+    found = match.get("not") if isinstance(match, dict) else None
+    return found if isinstance(found, list) else []
 
 
 def _host_route(route: Route) -> dict[str, Any]:

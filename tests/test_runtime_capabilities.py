@@ -73,7 +73,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("api/workloads.py", "made_on"): [PVE, LXC],
     ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
-    ("appaccess.py", "network_limit_refusal"): [Can.SEE_CALLERS],
     ("entry/service.py", "_udp_problem"): [
         part(Can.PUBLISH_UDP, "libvirt-vm"),
         part(Can.PUBLISH_UDP, "proxmox-lxc"),

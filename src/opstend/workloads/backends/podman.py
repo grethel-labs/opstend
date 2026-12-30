@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from opstend.adapters.runner import CommandError
 from opstend.core import inflight
 from opstend.i18n import tr
+from opstend.workloads import ingress
 from opstend.workloads import plan as podman_plans
 from opstend.workloads.backends import Can, Kind, Recovered, Traits, UnitState
 from opstend.workloads.backends.podman_restart import COLUMN
@@ -155,6 +156,17 @@ class PodmanBackend:
         if what == Can.OWN_GATEWAY:
             return no_gateway()
         return ""
+
+    def behind_forwarder(self, w: Workload) -> str:
+        """Why `w` does not see who asks although Podman could show it, "" when it does."""
+        if all(port.proxy_protocol for _, port in ingress.ports(w)):
+            return ""
+        return tr(
+            "{name} has no internet access, so a forwarder stands in front of its ports and "
+            "it does not see the address a request comes from. Where it has to see it, give "
+            "it internet access under its network rules.",
+            name=w.name,
+        )
 
     def unavailable(self, w: Workload, host: Host | dict[str, Any], store: Store) -> str:
         """Podman runs wherever the host does: `plan.candidates` says what the host lacks."""
