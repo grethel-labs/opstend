@@ -113,6 +113,9 @@ topology in the demo, check both themes and run the e2e topology test.
 - **An import or a runtime name `tests/test_architecture.py` refuses:** solve it without; the
   lists in `tests/architecture/` only get shorter (`python3 scripts/architecture.py --prune`
   strikes what is gone). See `docs/design-code-architecture.md`.
+- **A runtime changes (`workloads/backends/`, `lxc-guest`, `guest-vm`, `libvirt-vm`):** what it
+  promises is a case in `tests/runtime_contract/`, for all four. Try the real thing with
+  `scripts/lab/runtime-contract.sh` on a throwaway machine; stand-ins answer as we think it does.
 - **New control on a page:** never a bare `<button>`, `<input>`, `<select>`, `<textarea>` or
   `<a>`: the lint allows them only in `web/src/elements/`. A new `api.post/put/del` is
   sorted into `web/e2e/changing-calls.json`; what only a person may do is recognised by

@@ -121,4 +121,18 @@ What holds in every stage:
 ## 6. What is built
 
 - The rules with their test and lists (stage 0).
-- Not yet: the frame of the contract tests (stage 0), and all of stages 1 to 6.
+- The contract tests (stage 0), `tests/runtime_contract/`: one series of cases for all four
+  runtimes. Each says what the contract promises: units run, stop, start and come back with
+  their data; the data goes only when it is meant to; a secret reaches the program and no plan;
+  ports, checks, logs and digests answer. The same cases run
+    - against stand-ins in every test run (for Proxmox VE and libvirt with the real root command
+      behind them, so only the programs it calls are made up), and
+    - against the real thing: Podman in CI for every change to code, a virtual machine with
+      libvirt every night and when its files change, Proxmox VE by hand on a throwaway machine
+      (`scripts/lab/runtime-contract.sh`).
+
+  What a runtime cannot do yet stands in `GAPS` in `test_runtime_contract.py` with the reason;
+  what it does wrong in `WRONG` with its issue. Either fails once it is no longer so, until its
+  entry is gone. Not shown by either: a new virtual machine
+  joining the fleet.
+- Not yet: all of stages 1 to 6.

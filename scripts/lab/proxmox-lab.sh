@@ -4,6 +4,8 @@
 #   sudo sh scripts/lab/proxmox-lab.sh up        # bridge, NAT, 3 Debian 13 VMs
 #   sudo sh scripts/lab/proxmox-lab.sh down      # remove VMs, bridge and NAT
 #   sudo sh scripts/lab/proxmox-lab.sh status
+#   sudo sh scripts/lab/proxmox-lab.sh vms       # only the VMs, where the bridge is there already
+#   sudo sh scripts/lab/proxmox-lab.sh vms-down  # remove only them (others use the bridge too)
 #
 # The lab gets its own bridge with NAT to the internet. Lab VMs cannot reach the
 # host's LAN (private ranges are dropped), so experiments stay contained.
@@ -136,13 +138,17 @@ vm_up() {
   done
 }
 
-down() {
+vm_down() {
   i=0
   while [ "$i" -lt "$COUNT" ]; do
     id=$((VMID + i))
     if qm status "$id" >/dev/null 2>&1; then qm stop "$id" >/dev/null 2>&1 || true; qm destroy "$id" --purge >/dev/null; say "removed $id"; fi
     i=$((i + 1))
   done
+}
+
+down() {
+  vm_down
   ifdown "$EXT_BRIDGE" 2>/dev/null || true
   rm -f /etc/network/interfaces.d/opstend-lab-ext
   nft delete table inet opstend_lab 2>/dev/null || true
@@ -151,15 +157,17 @@ down() {
 }
 
 case "${1:-status}" in
-  up)
+  up | vms)
     [ -n "$KEY" ] && [ -f "$KEY" ] && KEY_FILE="$KEY" || { echo "set LAB_KEY to an SSH public key file"; exit 1; }
     KEY="$KEY_FILE"
-    bridge_up; image; vm_up ;;
+    if [ "$1" = up ]; then bridge_up; else ip link show "$BRIDGE" >/dev/null; fi
+    image; vm_up ;;
   down) down ;;
+  vms-down) vm_down ;;
   external)
     [ -n "$KEY" ] && [ -f "$KEY" ] || { echo "set LAB_KEY to an SSH public key file"; exit 1; }
     ext_bridge_up; bridge_up; image
     BRIDGE="$EXT_BRIDGE" NET="$EXT_NET" NAME=opstend-ext VMID="${LAB_VMID:-9404}" FIRST_IP="${LAB_IP:-14}" COUNT=1 vm_up ;;
   status) qm list | awk 'NR==1 || /opstend-lab/' ;;
-  *) echo "usage: $0 up|down|status"; exit 2 ;;
+  *) echo "usage: $0 up|down|vms|vms-down|external|status"; exit 2 ;;
 esac
