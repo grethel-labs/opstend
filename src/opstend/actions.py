@@ -50,6 +50,7 @@ from opstend.core.jobs import (
     JobError,
     Step,
     StepFailed,
+    TookBack,
     Untouched,
 )
 from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node, NodeState, utcnow
@@ -4269,11 +4270,10 @@ class DemoBackend:
 
 
 def _failed_like(exc: BaseException, message: str) -> RuntimeError:
-    """`message` as the error of the step, keeping what `exc` had to show."""
-    if isinstance(exc, StepFailed):
-        return StepFailed(message, exc.output)
-    if isinstance(exc, Untouched):
-        return Untouched(message, exc.output)
+    """`message` as the error of the step, keeping what `exc` had to show. Never that
+    nothing was changed, or that all was taken back: that was true of a part at most."""
+    if output := getattr(exc, "output", None):
+        return StepFailed(message, output)
     return RuntimeError(message)
 
 
@@ -5032,6 +5032,7 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            was = self.store.get("workload", wl.id) or {}
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
             partly = bool(doc.get("kept_volumes"))  # an installation over them is not done
@@ -5195,6 +5196,22 @@ class LiveBackend:
                 if not later and all(t.get("ok") for t in doc["tests"]):
                     await apply_settings.apply_all(wl, runner, self.vault)
             except Exception as exc:
+                # A container started again reads its secrets anew: with another key for a
+                # service it uses, it does not run as before, and both keys stay valid.
+                same = all(
+                    (was.get(k) or None) == (doc.get(k) or None) for k in ("secrets", "files")
+                )
+                if isinstance(exc, manager.PutBack) and was.get("state") == "running" and same:
+                    # The containers from before run: so its record stays, or nobody would
+                    # look after it.
+                    await self._save_workload(was)
+                    raise TookBack(
+                        tr(
+                            "The change failed, and {name} is as before: {error}",
+                            name=wl.name,
+                            error=i18n.said(exc, 600),
+                        )
+                    ) from exc
                 message = (
                     exc.args[0] if isinstance(exc, manager.IngressError) else i18n.said(exc, 500)
                 )
@@ -6142,13 +6159,14 @@ class LiveBackend:
             await comeback.clear(self.write, ident)
             if closing or not isinstance(exc, Exception):
                 raise
-            raise _failed_like(
-                exc,
+            # Set up again as it was, and its checks passed (or it is stopped, as before).
+            raise TookBack(
                 tr(
                     "The change failed, and {name} is as before: {error}",
                     name=str(back.get("name") or ident),
                     error=i18n.said(exc, 600),
                 ),
+                getattr(exc, "output", None),
             ) from exc
         await comeback.clear(self.write, ident)
 

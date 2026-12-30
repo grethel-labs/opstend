@@ -72,6 +72,11 @@ async def test_the_job_says_that_nothing_is_left(tmp_path):
     )
 
 
+async def test_what_the_step_had_to_show_is_kept(tmp_path):
+    job = await ran(tmp_path, TookBack("no", {"trial": {"logs": "x"}}))
+    assert (job.message, job.steps[0].output) == (NOTHING_LEFT, {"trial": {"logs": "x"}})
+
+
 async def test_the_steps_before_it_are_taken_back_too(tmp_path):
     job = await ran(tmp_path, TookBack("no"), None)
     assert (job.state, job.message) == (JobState.ROLLED_BACK, NOTHING_LEFT)

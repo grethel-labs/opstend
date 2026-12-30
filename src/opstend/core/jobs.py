@@ -293,7 +293,11 @@ class JobError(RuntimeError):
 class TookBack(JobError):
     """A step failed and its action has already put back everything it changed, and knows
     so: nothing of it is left. The job says that and ends rolled back. Whoever is not sure
-    raises `JobError`."""
+    raises `JobError`. `output` is kept on the step."""
+
+    def __init__(self, message: str, output: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.output = output or {}
 
 
 class Untouched(JobError):
@@ -1302,7 +1306,7 @@ class Engine:
                     raise asyncio.CancelledError from exc
                 step.state = StepState.FAILED
                 step.error = i18n.said(exc)
-                if isinstance(exc, StepFailed | Untouched):
+                if isinstance(exc, StepFailed | TookBack | Untouched):
                     step.output = exc.output
                 if told:
                     step.output = {**step.output, "attempts": journal.stored(told)}

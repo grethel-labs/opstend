@@ -13,8 +13,10 @@ from opstend import actions
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import TookBack, Untouched
 from opstend.runtime import Runtime
 from opstend.workloads import apply_settings, backends, comeback, manager
+from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.models import Workload
 from test_app_updates import Updating, setup
 from test_backups import app
@@ -455,6 +457,45 @@ async def test_a_change_that_fails_says_first_that_the_application_is_as_before(
     said = str(told.value)
     assert said.startswith("The change failed, and Notes is as before:")
     assert "no address left" in said
+    assert isinstance(told.value, TookBack), "the job says that nothing is left to do"
+
+
+@pytest.mark.parametrize("state", ["running", "failed"])
+@pytest.mark.parametrize("key", ["none", "the same", "another"])
+async def test_a_deployment_that_was_put_back_leaves_the_record_of_what_runs(
+    monkeypatch, state, key
+):
+    """A record that says failed is not watched any more, although the application runs. But
+    with another key for a service it uses, it does not run as before: the container that
+    was started again has read that one."""
+    _log, store, backend = backend_with(monkeypatch, state=state)
+    asked = []
+
+    async def uses(what, p):
+        asked.append(what)
+        return {"fields": {"secrets": {"LDAP_KEY": "k1" if key == "the same" else "k2"}}}
+
+    if key != "none":
+        wired = {"uses": [{"slot": "directory"}], "secrets": {"LDAP_KEY": "k1"}}
+        store.put("workload", "notes", store.get("workload", "notes") | wired)
+        backend.uses = uses
+    before = store.get("workload", "notes")
+
+    async def put_back(self, *a, **kw):
+        raise manager.PutBack("Create the container: no address left")
+
+    monkeypatch.setattr(PodmanBackend, "execute", put_back)
+    with pytest.raises(RuntimeError, match="no address left") as told:
+        await backend.call("workload.deploy", {"workload": "notes", "host": "linux:a"})
+    now = store.get("workload", "notes")
+    as_before = state == "running" and key != "another"
+    assert isinstance(told.value, TookBack) is as_before
+    assert ("Notes is as before" in str(told.value)) is as_before
+    assert (now == before) is as_before and now["state"] == ("running" if as_before else "failed")
+    # The key it may have read is not withdrawn, and the next try finds it in the record.
+    assert asked == ([] if key == "none" else ["wire"])
+    if key == "another":
+        assert now["secrets"] == {"LDAP_KEY": "k2"}
 
 
 async def test_a_change_that_cannot_be_taken_back_says_first_what_does_not_run(monkeypatch):
@@ -464,6 +505,7 @@ async def test_a_change_that_cannot_be_taken_back_says_first_what_does_not_run(m
         await backend.call("workload.network", params(store))
     said = str(told.value)
     assert said.startswith("Notes is not running now") and "no address left" in said
+    assert not isinstance(told.value, TookBack | Untouched)
     doc = store.get("workload", "notes")
     assert doc["state"] == "failed" and doc["message"] == said and doc["network"] == before
 
