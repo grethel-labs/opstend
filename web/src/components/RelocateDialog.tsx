@@ -83,7 +83,10 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
                 <ul className="small">
                   <li>{chosen.preview.stateless ? t("It has no data to copy.") : t("Its data is copied while it runs; it stops only for the last changes.")}</li>
                   {chosen.preview.stays_reachable.map((s) => <li key={s}>{s}</li>)}
-                  <li>{chosen.preview.old_copy.text}</li>
+                  {/* The server's sentence is about its own number of days, not one typed here. */}
+                  <li>{Number(days) === plan.hold_days ? chosen.preview.old_copy.text
+                    : Number(days) === 0 ? t("The old copy is deleted as soon as the new place runs. You cannot go back to it.")
+                    : t("The old copy stays stopped for the days you enter, and one click brings the application back. Data written meanwhile in the new place comes back with it.")}</li>
                 </ul>
               )}
               <Field id={`${id}/hold`} name={t("Keep the old copy for (days)")} field="hold-days" inputMode="numeric" value={days} onChange={(v) => setDays(v.replace(/\D/g, ""))}
