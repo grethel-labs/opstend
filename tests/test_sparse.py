@@ -132,16 +132,14 @@ def test_data_where_a_hole_was_said_stops_the_copy(volumes):
         transfer.receive(str(target), io.BytesIO(out.getvalue()), [], chown=False)
 
 
-def test_a_file_written_into_while_it_is_read_is_sent_again(volumes, monkeypatch):
+def test_data_found_where_the_map_has_a_hole_is_sent_after_all(volumes, monkeypatch):
+    """A map that is wrong, or a program writing just then: one pass still has it all."""
     source, target = volumes
-    os.utime(source / "db", ns=(0, 0))  # old enough to count as unchanged otherwise
-    monkeypatch.setattr(sparse, "holes", lambda _fd, _size: [(2 * M, M)])  # not so any more
+    monkeypatch.setattr(sparse, "holes", lambda _fd, _size: [(2 * M, M)])  # that is data
     sent, manifest = stream(source)
-    transfer.receive(str(target), io.BytesIO(sent), [], chown=False)  # consistent: zeros
-    monkeypatch.setattr(sparse, "holes", lambda _fd, _size: [])
-    again, _ = stream(source, manifest)
-    transfer.receive(str(target), io.BytesIO(again), [], chown=False)
+    transfer.receive(str(target), io.BytesIO(sent), [], chown=False)
     assert (target / "db").read_bytes() == (source / "db").read_bytes()
+    assert manifest["files"]["db"][1] == 8 * M
 
 
 def test_the_room_counts_what_will_be_written(volumes, monkeypatch):

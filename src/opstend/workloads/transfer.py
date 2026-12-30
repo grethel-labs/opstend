@@ -285,7 +285,7 @@ def _zeros(data: bytes | memoryview) -> bool:
 
 class _Exact(io.RawIOBase):
     """Exactly `size` bytes of a file that may change while it is read. Where a hole was
-    named, zeros are sent; `filled` says that the file had something else there by then."""
+    named, zeros are sent; `filled` says that the file had something else there."""
 
     def __init__(self, handle: IO[bytes], size: int, holes: sparse.Holes) -> None:
         self.handle, self.left, self.size, self.holes = handle, size, size, holes
@@ -301,7 +301,7 @@ class _Exact(io.RawIOBase):
             data += b"\0" * (count - len(data))
         for start, end, hole in _pieces(self.size - self.left, len(data), self.holes):
             if hole and not _zeros(data[start:end]):  # written since the holes were looked up
-                data = data[:start] + bytes(end - start) + data[end:]
+                data = data[:start] + bytes(end - start) + data[end:]  # as announced
                 self.filled = True
         self.left -= len(data)
         return data
@@ -492,8 +492,13 @@ def export(
                             member.pax_headers[HOLES] = sparse.encode(found)
                         data = _Exact(handle, member.size, found)
                         tar.addfile(member, data)
-                        if data.filled:  # what was sent is not the file: the next pass again
-                            manifest[path] = [*signature[:3], -1, *signature[4:]]
+                        if data.filled:
+                            # There was data where the map had a hole. The same file once
+                            # more, in full: it replaces the first at any receiver.
+                            handle.seek(0)
+                            member.pax_headers = {"OPSTEND.mtime_ns": str(info.st_mtime_ns)}
+                            member.size = os.fstat(handle.fileno()).st_size
+                            tar.addfile(member, _Exact(handle, member.size, []))
             except FileNotFoundError:
                 del manifest[path]
         result = {"started": started, "files": manifest}
