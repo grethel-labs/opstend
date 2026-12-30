@@ -1,0 +1,56 @@
+{
+ "Check the firewall of its computer and the network in between": {
+  "de": "Die Firewall seines Rechners und das Netz dazwischen prüfen",
+  "es": "Revisa el cortafuegos de su equipo y la red intermedia",
+  "fr": "Vérifiez le pare-feu de sa machine et le réseau entre les deux",
+  "it": "Controlla il firewall del suo computer e la rete intermedia"
+ },
+ "No published port of its applications answers (checked from {node}). Check the firewall of {host} and the network in between.": {
+  "de": "Kein veröffentlichter Port seiner Apps antwortet (geprüft von {node}). Prüfe die Firewall von {host} und das Netz dazwischen.",
+  "es": "No responde ningún puerto publicado de sus aplicaciones (comprobado desde {node}). Revisa el cortafuegos de {host} y la red intermedia.",
+  "fr": "Aucun port publié de ses applications ne répond (vérifié depuis {node}). Vérifiez le pare-feu de {host} et le réseau entre les deux.",
+  "it": "Nessuna porta pubblicata delle sue applicazioni risponde (verificato da {node}). Controlla il firewall di {host} e la rete intermedia."
+ },
+ "Nothing on {host} answers from outside": {
+  "de": "Nichts auf {host} antwortet von außen",
+  "es": "Nada en {host} responde desde fuera",
+  "fr": "Rien sur {host} ne répond depuis l'extérieur",
+  "it": "Nulla su {host} risponde dall'esterno"
+ },
+ "Ports with UDP are not checked from outside.": {
+  "de": "Ports mit UDP werden nicht von außen geprüft.",
+  "es": "Los puertos UDP no se comprueban desde fuera.",
+  "fr": "Les ports UDP ne sont pas vérifiés depuis l'extérieur.",
+  "it": "Le porte UDP non vengono verificate dall'esterno."
+ },
+ "Whether {name} answers from outside its computer was not checked.": {
+  "de": "Ob {name} von außerhalb seines Rechners antwortet, wurde nicht geprüft.",
+  "es": "No se ha comprobado si {name} responde desde fuera de su equipo.",
+  "fr": "Il n'a pas été vérifié si {name} répond depuis l'extérieur de sa machine.",
+  "it": "Non è stato verificato se {name} risponde dall'esterno del suo computer."
+ },
+ "{address} does not answer from another computer": {
+  "de": "{address} antwortet von einem anderen Rechner aus nicht",
+  "es": "{address} no responde desde otro equipo",
+  "fr": "{address} ne répond pas depuis une autre machine",
+  "it": "{address} non risponde da un altro computer"
+ },
+ "{address} was not checked: only certain addresses may open it.": {
+  "de": "{address} wurde nicht geprüft: nur bestimmte Adressen dürfen die Adresse öffnen.",
+  "es": "{address} no se ha comprobado: solo ciertas direcciones pueden abrirla.",
+  "fr": "{address} n'a pas été vérifiée : seules certaines adresses peuvent l'ouvrir.",
+  "it": "{address} non è stato verificato: solo alcuni indirizzi possono aprirlo."
+ },
+ "{name} cannot be reached at {address}": {
+  "de": "{name} ist unter {address} nicht erreichbar",
+  "es": "No se puede acceder a {name} en {address}",
+  "fr": "{name} est injoignable à l'adresse {address}",
+  "it": "{name} non è raggiungibile all'indirizzo {address}"
+ },
+ "{name} does not answer at {address} (checked from {node}). Check the firewall of {host} and the network in between.": {
+  "de": "{name} antwortet unter {address} nicht (geprüft von {node}). Prüfe die Firewall von {host} und das Netz dazwischen.",
+  "es": "{name} no responde en {address} (comprobado desde {node}). Revisa el cortafuegos de {host} y la red intermedia.",
+  "fr": "{name} ne répond pas à l'adresse {address} (vérifié depuis {node}). Vérifiez le pare-feu de {host} et le réseau entre les deux.",
+  "it": "{name} non risponde all'indirizzo {address} (verificato da {node}). Controlla il firewall di {host} e la rete intermedia."
+ }
+}

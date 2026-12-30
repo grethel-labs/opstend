@@ -166,7 +166,7 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates, release
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
-from opstend.selfmanage import computers, own_update, restarts, resume, start_check
+from opstend.selfmanage import computers, outside_view, own_update, restarts, resume, start_check
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -718,6 +718,7 @@ class Runtime:
         self.host_changes = HostChanges(self)
         self.application_operations = operations.ApplicationOperations(self)
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
+        self._observer = outside_view.Observer()  # published ports of other computers
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         # The term each job it started had before: who ran side by side under an earlier
@@ -2025,6 +2026,7 @@ class Runtime:
             ):
                 await self._mend_secrets(Workload.model_validate(doc))
         history: list[Job] | None = None
+        records, present = self._outside_records()
         # A sandbox rests in "testing": there only a job under way means it is worked on.
         working = (JobState.RUNNING, JobState.VERIFYING)
         jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
@@ -2075,7 +2077,12 @@ class Runtime:
             previous = self.store.get("service", sid)
             if history is None:  # read once a round, not once for each application
                 history = self.engine.list()
-            data = self._followed(w, app_health.record(w, found, previous), previous, history)
+            entry = app_health.record(w, found, previous)
+            seen = outside_view.of_host(records, self._on_host(w.host_id or ""), present)
+            entry.outside = seen.get(w.id, {})
+            host = name_of(self.store, w.host_id or "")
+            outside_view.tell(entry, self._node_labels(), host, outside_view.all_silent(seen))
+            data = self._followed(w, entry, previous, history)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
@@ -2084,6 +2091,97 @@ class Runtime:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
         if self.raft.role == Role.LEADER:
             await self._tell_recovered()
+        await self._look_outside(mine, touched)
+
+    def _on_host(self, host_id: str) -> list[str]:
+        return [d["id"] for d in self.store.list("workload") if d.get("host_id") == host_id]
+
+    def _node_labels(self) -> dict[str, str]:
+        return {n["id"]: str(n.get("name") or n["id"]) for n in self.store.list("node")}
+
+    def _outside_records(self) -> tuple[list[dict[str, Any]], set[str]]:
+        """What the nodes saw of published ports, and the nodes whose word counts."""
+        present = {n["id"] for n in self.store.list("node") if n.get("state") == NodeState.HEALTHY}
+        return self.store.list(outside_view.KIND), present
+
+    def _silent_hosts(self) -> list[Incident]:
+        """One incident for a computer of which no published port answers from outside."""
+        records, present = self._outside_records()
+        found = []
+        for host in self.store.list("host"):
+            seen = outside_view.of_host(records, self._on_host(host["id"]), present)
+            if not outside_view.all_silent(seen):
+                continue
+            askers = {n for ports in seen.values() for port in ports.values() for n in port["by"]}
+            name = name_of(self.store, host["id"])
+            found.append(
+                Incident(
+                    f"outside:{host['id']}",
+                    f"host/{host['id']}",
+                    tr("Nothing on {host} answers from outside", host=name),
+                    tr(
+                        "No published port of its applications answers (checked from {node}). "
+                        "Check the firewall of {host} and the network in between.",
+                        node=", ".join(sorted(self._node_labels().get(n, n) for n in askers)),
+                        host=name,
+                    ),
+                    Severity.MEDIUM,
+                    "needs_operator",
+                )
+            )
+        return found
+
+    async def _look_outside(self, mine: set[str], touched: set[str]) -> None:
+        """Ask for the published ports of applications on other computers on this node's
+        wires (`selfmanage.outside_view`), and write down what changed."""
+        me = self.config.node.id
+        held = entry_service.guarded(self.store)
+        for host, more in engines.guards(self).items():
+            held[host] = [*held.get(host, []), *more]
+        guards = {
+            host: [(g.address, g.port, g.sources) for g in rules if g.protocol == "tcp"]
+            for host, rules in held.items()
+        }
+        addresses = {
+            d["id"]: str(d.get("address") or "")
+            for d in self.store.list("host")
+            if d["id"] not in mine
+        }
+        others = [
+            Workload.model_validate(d)
+            for d in self.store.list("workload")
+            if f"workload/{d['id']}" not in touched
+        ]
+        wanted = outside_view.wanted(
+            others,
+            addresses,
+            self.my_address(),
+            guards,
+            int(self.config.listen.web.rpartition(":")[2]),
+            lambda runtime: backends.traits_of(runtime).shares_host_ports,
+        )
+        records, present = self._outside_records()
+        before = {
+            d["workload_id"]: d for d in self.store.list(outside_view.KIND) if d["node_id"] == me
+        }
+        closed = frozenset(
+            (app, port)
+            for app, d in before.items()
+            for port, state in d["ports"].items()
+            if state == "closed"
+        )
+        heard = outside_view.heard_before(records, me, present)
+        looked = await self._observer.look(wanted, closed, heard)
+        seen = {app: ports for app, ports in looked.items() if ports}
+        for app, ports in seen.items():
+            record = {"workload_id": app, "node_id": me, "ports": ports}
+            if before.get(app) != record:
+                key = f"{app}:{me}"
+                await self.write(
+                    {"op": "put", "kind": outside_view.KIND, "id": key, "data": record}
+                )
+        for app in before.keys() - seen.keys():
+            await self.write({"op": "delete", "kind": outside_view.KIND, "id": f"{app}:{me}"})
 
     async def _look_setup(self, w: Workload) -> None:
         """SSH once the first setup is finished (`first_setup.look`), not while a job
@@ -4157,6 +4255,7 @@ class Runtime:
             and svc.restarts >= restarts.FREE
             and svc.health not in (Health.OK, Health.MAINTENANCE)
         ]
+        found += self._silent_hosts()
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(
                 Incident(
