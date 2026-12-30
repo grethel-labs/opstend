@@ -2,7 +2,6 @@
 
 import asyncio
 import time
-from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -212,22 +211,28 @@ def test_lowering_below_what_is_used_is_warned_with_the_number(client, monkeypat
     assert "suggests 384 MB" in effect and "300 MB" not in effect
 
 
-def test_a_service_started_again_after_running_out_of_memory_is_still_named():
-    """As seen on Podman: killed, started again at once, no restart counted."""
+def test_a_kill_inside_a_running_service_names_the_chosen_limit():
+    """As seen on Podman: the process is killed, the container started again at once and
+    says nothing of it; the machine's own record of what it ended does."""
     w, adapter = installed()
     w.definition = adapter.definition()
     w = sizing.sized(w, adapter, {"broker": 32})
     w.state = "running"
-    began = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.123456789 +0000 UTC")
-    unit = {"running": True, "out_of_memory": True, "status": "running", "restarts": 0,
-            "started": began}  # fmt: skip
-    found = diagnosis.application(w.model_dump(mode="json"), units={"docs-broker": unit})
+    later = time.strftime("%Y-%m-%d %H:%M:%S +0000 UTC", time.gmtime(time.time() + 1))
+    unit = {"running": True, "status": "running", "restarts": 0, "out_of_memory": None,
+            "started": later}  # fmt: skip
+    event = {
+        "at": int(time.time()),
+        "name": "redis-server",
+        "of": {"kind": "container", "name": "docs-broker"},
+    }
+    doc = w.model_dump(mode="json")
+    found = diagnosis.application(doc, units={"docs-broker": unit}, memory=[event])
     [cause] = [c for c in found["causes"] if c["kind"] == "out_of_memory"]
     said = cause["text"] + cause["next_step"]
     assert "docs-broker" in said and "128 MB" in said
-    unit["started"] = "2020-01-01 00:00:00 +0000 UTC"  # long ago: nothing says it is at hand
-    found = diagnosis.application(w.model_dump(mode="json"), units={"docs-broker": unit})
-    assert not found["causes"]
+    event["at"] -= 30 * 86400  # long ago: nothing says it is at hand
+    assert not diagnosis.application(doc, units={"docs-broker": unit}, memory=[event])["causes"]
 
 
 @pytest.fixture

@@ -423,7 +423,7 @@ def application(
         )
         if len(found.causes) > 1:
             found.causes = [c for c in found.causes if c["kind"] != "failed"]
-    _chosen_memory(found, app, units or {}, href)
+    _chosen_memory(found, app, memory, href)
     target = {"kind": "application", "id": app["id"], "title": name, "href": href}
     return _result(
         found,
@@ -504,7 +504,7 @@ def _from_way_out(
 
 
 def _chosen_memory(
-    found: _Found, app: dict[str, Any], units: dict[str, dict[str, Any]], href: str
+    found: _Found, app: dict[str, Any], events: Sequence[dict[str, Any]], href: str
 ) -> None:
     """Out of memory with a limit a person chose (#1225): that choice, and the way back."""
     defaults = {
@@ -515,16 +515,20 @@ def _chosen_memory(
         suggested = defaults.get(service)
         if not suggested or suggested <= mb:
             continue
-        # Killed and started again at once, with no restart counted: still the case at hand.
+        # A process killed inside a container that was started again says nothing of it;
+        # the machine's record of what it ended does.
         unit = f"{app['id']}-{service}"
-        is_now = units.get(unit) or {}
-        if is_now.get("out_of_memory") and _just_started(str(is_now.get("started") or "")):
+        since = datetime.now(UTC) - timedelta(days=1)
+        if any(
+            (e.get("of") or {}).get("name") == unit and e.get("at", 0) >= since.timestamp()
+            for e in events
+        ):
             found.cause(
                 Kind.OUT_OF_MEMORY,
                 LIKELY,
                 tr("{unit} reached its memory limit in its last run", unit=unit),
                 _free_memory(),
-                found.fact(tr("{unit} was started again a moment ago", unit=unit), current=True),
+                found.fact(tr("The machine ended a program of {unit}", unit=unit), current=True),
             )
         ran_out = [c for c in found.causes if c["kind"] == Kind.OUT_OF_MEMORY]
         if not ran_out:

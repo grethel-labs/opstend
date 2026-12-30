@@ -71,6 +71,12 @@
   "fr": "L'application propose {memory} Mo. Un changement la redémarre, elle est donc absente un instant.",
   "it": "L'applicazione suggerisce {memory} MB. Una modifica la riavvia, quindi per un momento non è disponibile."
  },
+ "The machine ended a program of {unit}": {
+  "de": "Die Maschine hat ein Programm von {unit} beendet",
+  "es": "La máquina terminó un programa de {unit}",
+  "fr": "La machine a arrêté un programme de {unit}",
+  "it": "La macchina ha terminato un programma di {unit}"
+ },
  "There is no room to try it beside the running application.": {
   "de": "Neben der laufenden Anwendung ist kein Platz für eine Probe.",
   "es": "No hay sitio para probarlo junto a la aplicación en marcha.",
@@ -160,11 +166,5 @@
   "es": "{service} {old} MB → {new} MB",
   "fr": "{service} {old} Mo → {new} Mo",
   "it": "{service} {old} MB → {new} MB"
- },
- "{unit} was started again a moment ago": {
-  "de": "{unit} wurde gerade eben neu gestartet",
-  "es": "{unit} se ha vuelto a iniciar hace un momento",
-  "fr": "{unit} vient d'être redémarré",
-  "it": "{unit} è stato riavviato un momento fa"
  }
 }
