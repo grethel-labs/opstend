@@ -73,6 +73,7 @@ STORE_TIMEOUT = 6 * 3600
 # Measures a volume and the room beside another, as root (`transfer.cli_room`).
 ROOM = "volume-room"
 ROOM_TIMEOUT = 900
+ROOM_AGAIN_S = 5  # before room that looks too small is measured again
 
 
 class Format(StrEnum):
@@ -740,7 +741,7 @@ def size_text(size: int) -> str:
     return f"{size / 1e6:.1f} MB"
 
 
-async def room(runner: Runner, source: str, target: str) -> dict[str, int] | None:
+async def room(runner: Runner, source: str, target: str) -> dict[str, Any] | None:
     """How much the volume `source` holds and how much room the volume `target` has
     (`transfer.room`, as root), or None when that could not be measured: then the copy
     still keeps the reserve, file by file."""
@@ -751,11 +752,20 @@ async def room(runner: Runner, source: str, target: str) -> dict[str, int] | Non
     lines = (result.stdout or "").strip().splitlines()
     try:
         found = json.loads(lines[-1]) if result.code == 0 and lines else None
-        return {k: int(found[k]) for k in ("bytes", "free", "keep")} if found else None
+        if not found:
+            return None
+        sizes = {k: int(found[k]) for k in ("bytes", "free", "keep")}
+        # Where it was measured, and what the file system says is free at all.
+        return sizes | {k: found[k] for k in ("mount", "unused", "total") if k in found}
     except (ValueError, KeyError, TypeError):
         pass
     log.info("the room for %s was not measured: %s", target, (result.stderr or "")[-200:])
     return None
+
+
+def _short(found: dict[str, Any]) -> bool:
+    """Whether the measured copy would leave less free than must stay free."""
+    return bool(found["free"] - found["bytes"] < found["keep"])
 
 
 @dataclass
@@ -807,26 +817,44 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
             log.info("cache %s is not copied: %s", source, exc)
             continue
         found = await room(side.runner, source, target)
-        if found is not None and found["free"] - found["bytes"] < found["keep"]:
+        if found is not None and _short(found):
+            # A disk can be full for a moment only: a program that sets aside more
+            # than there is takes all of it until it gives up. So ask a second time.
+            first = found
+            log.info("little room for cache %s, measured again: %s", source, first)
+            await asyncio.sleep(ROOM_AGAIN_S)
+            found = await room(side.runner, source, target) or first
+        if found is not None and _short(found):
             staging.left.append(
                 {
                     "volume": name,
                     "bytes": found["bytes"],
-                    "reason": tr(
-                        "A copy needs {size}; the host has {free} free and keeps {keep} of "
-                        "that for its applications.",
-                        size=size_text(found["bytes"]),
-                        free=size_text(found["free"]),
-                        keep=size_text(found["keep"]),
+                    "reason": i18n.joined(
+                        [
+                            tr(
+                                "A copy needs {size}; the host has {free} free and keeps {keep} "
+                                "of that for its applications.",
+                                size=size_text(found["bytes"]),
+                                free=size_text(found["free"]),
+                                keep=size_text(found["keep"]),
+                            ),
+                            tr(
+                                "Measured at {time} UTC on {where}; a few seconds before, "
+                                "{free} were free.",
+                                time=time.strftime("%H:%M:%S", time.gmtime()),
+                                where=str(found.get("mount") or target),
+                                free=size_text(first["free"]),
+                            ),
+                        ],
+                        " ",
                     ),
                 }
             )
             log.info(
-                "cache %s is not copied: bytes=%d free=%d keep=%d",
+                "cache %s is not copied: first %s, then %s",
                 source,
-                found["bytes"],
-                found["free"],
-                found["keep"],
+                first,
+                found,
             )
             continue
         try:

@@ -12,6 +12,7 @@ import asyncio
 import getpass
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -86,7 +87,10 @@ async def test_downloads_that_do_not_fit_are_not_copied_and_the_application_not_
     log, copied, store, record, ops = restore_test_on(monkeypatch, runner)
     result = await ops.restore_test("notes", record.id)
     # The sandbox's own cache volume is measured against the application's.
-    assert runner.asked == [{"source": "opstend-notes-cache", "target": f"opstend-vfy-{BID}-cache"}]
+    # Too little room is measured a second time before the download is left out.
+    assert runner.asked == 2 * [
+        {"source": "opstend-notes-cache", "target": f"opstend-vfy-{BID}-cache"}
+    ]
     assert copied == [f"backup:notes/{BID}/opstend-notes-db -> opstend-vfy-{BID}-db"]
     assert not any(f"podman start vfy-{BID}" in x for x in log), "never started"
     # Nothing of the sandbox stays, and the application in operation was not touched.
@@ -95,12 +99,15 @@ async def test_downloads_that_do_not_fit_are_not_copied_and_the_application_not_
     # What it verified and what it left out, in the job and in the backup.
     assert result["started"] is False
     assert result["restored"] == [{"volume": "db", "files": 12, "bytes": 3_400_000}]
+    for left in result["not_staged"]:  # the time of day is the only part not fixed
+        left["reason"] = re.sub(r"\d\d:\d\d:\d\d", "TIME", left["reason"])
     assert result["not_staged"] == [
         {
             "volume": "cache",
             "bytes": 36 * GB,
             "reason": "A copy needs 36.0 GB; the host has 20.0 GB free and keeps 2.0 GB of "
-            "that for its applications.",
+            "that for its applications. Measured at TIME UTC on "
+            f"opstend-vfy-{BID}-cache; a few seconds before, 20.0 GB were free.",
         }
     ]
     test = store.get("backup", record.id)["restore_test"]
@@ -121,6 +128,36 @@ async def test_downloads_that_fit_are_copied_and_the_application_started(monkeyp
     assert result["staged"] == ["cache"]
     test = store.get("backup", record.id)["restore_test"]
     assert test["ok"] is True and test["not_staged"] == []
+
+
+class Filled(Measured):
+    """Its disk is full for one moment: something set aside more than there is and gave up."""
+
+    def __init__(self, log, later, **measured):
+        super().__init__(log, "a", **measured)
+        self.later = later
+
+    async def run(self, argv, **kw):
+        result = await super().run(argv, **kw)
+        if argv[1:] == ["volume-room"]:
+            self.free = self.later
+        return result
+
+
+async def test_a_disk_that_was_full_for_a_moment_leaves_no_copy_out(monkeypatch):
+    runner = Filled([], 20 * GB, cache_bytes=1 * GB, free=0)
+    *_, record, ops = restore_test_on(monkeypatch, runner)
+    result = await ops.restore_test("notes", record.id)
+    assert len(runner.asked) == 2 and result["staged"] == ["cache"]
+
+
+async def test_a_copy_left_out_says_what_was_measured_twice_and_where(monkeypatch):
+    runner = Filled([], 1 * GB, cache_bytes=36 * GB, free=0)
+    *_, record, ops = restore_test_on(monkeypatch, runner)
+    result = await ops.restore_test("notes", record.id)
+    reason = result["not_staged"][0]["reason"]
+    assert "1.0 GB free" in reason and "0.0 MB" in reason
+    assert re.search(r"Measured at \d\d:\d\d:\d\d UTC", reason)
 
 
 async def test_a_copy_that_breaks_off_is_reported_with_its_cause_not_as_a_failed_restore(

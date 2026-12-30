@@ -567,7 +567,15 @@ def _room(directory: int, wanted: int) -> None:
         )
 
 
-def room(source: str, target: str) -> dict[str, int]:
+def _mount_of(path: str) -> str:
+    """The mount point of the file system `path` lies on."""
+    path = os.path.realpath(path)
+    while not os.path.ismount(path):
+        path = os.path.dirname(path)
+    return path
+
+
+def room(source: str, target: str) -> dict[str, Any]:
     """What a copy of the directory `source` into `target` needs and has: the size of the
     regular files in `source` (symbolic links are neither followed nor counted), the free
     space where `target` lies and the reserve `_room` keeps there. Asked before a copy that
@@ -580,10 +588,21 @@ def room(source: str, target: str) -> dict[str, int]:
             files += 1
     top = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        free, keep = _free_and_reserve(os.fstatvfs(top))
+        system = os.fstatvfs(top)
+        free, keep = _free_and_reserve(system)
     finally:
         os.close(top)
-    return {"bytes": size, "files": files, "free": free, "keep": keep}
+    return {
+        "bytes": size,
+        "files": files,
+        "free": free,
+        "keep": keep,
+        # For the log, when the room is short: where, and whether the blocks are
+        # in use or only held back from the applications.
+        "mount": _mount_of(target),
+        "unused": system.f_bfree * system.f_frsize,
+        "total": system.f_blocks * system.f_frsize,
+    }
 
 
 def receive(

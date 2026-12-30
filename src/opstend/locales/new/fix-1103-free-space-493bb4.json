@@ -1,0 +1,8 @@
+{
+ "Measured at {time} UTC on {where}; a few seconds before, {free} were free.": {
+  "de": "Gemessen um {time} Uhr UTC auf {where}; einige Sekunden vorher waren {free} frei.",
+  "es": "Medido a las {time} UTC en {where}; unos segundos antes había {free} libres.",
+  "fr": "Mesuré à {time} UTC sur {where} ; quelques secondes auparavant, {free} étaient libres.",
+  "it": "Misurato alle {time} UTC su {where}; pochi secondi prima erano liberi {free}."
+ }
+}
