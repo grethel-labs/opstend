@@ -33,6 +33,15 @@ CP = ["cp", "--archive", "--sparse=auto", "--reflink=auto"]
 LOOK_EVERY = 0.2  # seconds between two looks at the free space while the copy runs
 
 
+class Refused(ValueError):
+    """Why nothing was done, as a word the leader puts into the reader's language
+    (`aside.explain`), with what it needs for that."""
+
+    def __init__(self, message: str, reason: str, **numbers: int) -> None:
+        super().__init__(message)
+        self.said = {"reason": reason, **numbers}
+
+
 def podman(*args: str) -> str:
     return subprocess.run(
         ["podman", *args],  # noqa: S607
@@ -110,9 +119,12 @@ def room(sources: list[str]) -> dict[str, int]:
     return {"bytes": sum(map(_size, folders)), "free": free, "keep": keep}
 
 
-def _full(free: int, keep: int) -> ValueError:
-    return ValueError(
-        f"not enough free space: {free / 1e9:.1f} GB free, {keep / 1e9:.1f} GB must stay free"
+def _full(free: int, keep: int) -> Refused:
+    return Refused(
+        f"not enough free space: {free / 1e9:.1f} GB free, {keep / 1e9:.1f} GB must stay free",
+        "full",
+        free=free,
+        keep=keep,
     )
 
 
@@ -146,9 +158,10 @@ def copy(source: str, target: str, application: str) -> dict[str, int]:
     records = volume_owner.Records(RECORDS)
     v = _volume(source)
     if records.moving(v) or records.adopting(v):
-        raise ValueError(
+        raise Refused(
             f"the files of {source} are halfway to another range; start the application "
-            "once, which finishes that"
+            "once, which finishes that",
+            "moving",
         )
     closed = records.closed(v)
     ids = _range(source, records)
@@ -209,7 +222,7 @@ def remove(target: str) -> None:
     except subprocess.CalledProcessError as exc:
         if "being used" not in str(exc.stderr):
             raise
-        raise ValueError(f"the copy {target} is in use by a container and stays") from exc
+        raise Refused(f"the copy {target} is in use by a container and stays", "used") from exc
 
 
 def _container(volume: str, application: str) -> tuple[str, volume_owner.Maps, bool]:
@@ -292,6 +305,9 @@ def cli() -> int:
             remove(str(asked["target"]))
         else:
             raise ValueError("unknown operation")
+    except Refused as exc:
+        print(json.dumps(exc.said), file=sys.stderr)
+        return 1
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
         print(str(getattr(exc, "stderr", "") or exc).strip()[-500:], file=sys.stderr)
         return 1

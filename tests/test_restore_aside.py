@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import actions
+from opstend import actions, i18n
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
@@ -275,3 +275,22 @@ async def test_the_finished_job_says_what_is_kept_and_how_to_get_it_back(monkeyp
         in said
     )
     assert "Delete now" in said and "Stop the application" in said
+
+
+async def test_the_host_s_reason_is_said_in_the_reader_s_language(monkeypatch):
+    log, store, record, ops = setup(monkeypatch)
+    runner = ops.side("linux:a")[0].runner
+    run = runner.run
+
+    async def full(argv, input_data=None, **kw):
+        if argv[-1] == "volume-aside" and b'"copy"' in input_data:
+            said = {"reason": "full", "free": GB, "keep": 3 * GB}
+            return Result(argv, 1, "", json.dumps(said))
+        return await run(argv, input_data=input_data, **kw)
+
+    monkeypatch.setattr(runner, "run", full)
+    with pytest.raises(RuntimeError) as refused:
+        await ops.restore(record.id, unsaved=True, keep_old=True)
+    said = i18n.said(refused.value, 500)
+    german = i18n.render({"t": said.template, "p": said.params}, "de")
+    assert "frei" in german and "free" not in german and "reason" not in german

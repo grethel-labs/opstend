@@ -52,13 +52,38 @@ async def _put(write: Write, db: Store, entry: dict[str, Any]) -> None:
     await _keep_entries(write, [*others, entry])
 
 
+def explain(stderr: str) -> str:
+    """What the host said why it did nothing, as a sentence; what has no word of its own
+    (a system's message) as it came."""
+    text = stderr.strip()
+    try:
+        said = json.loads(text.splitlines()[-1])
+        match said["reason"]:
+            case "full":
+                return tr(
+                    "Not enough free space: {free} free, {keep} must stay free.",
+                    free=size_text(int(said["free"])),
+                    keep=size_text(int(said["keep"])),
+                )
+            case "moving":
+                return tr(
+                    "Its files are halfway to another user range. Start the application "
+                    "once, which finishes that."
+                )
+            case "used":
+                return tr("The copy is in use by a container and stays.")
+    except (IndexError, KeyError, ValueError, TypeError):
+        pass
+    return text[-300:] or "volume-aside failed"
+
+
 async def _host(runner: Runner, asked: dict[str, Any], timeout: int = 900) -> dict[str, Any]:
     body = (json.dumps(asked) + "\n").encode()
     result = await runner.run(
         [OWN_COMMAND, "volume-aside"], input_data=body, check=False, timeout=timeout
     )
     if result.code != 0:
-        raise RuntimeError((result.stderr or "").strip()[-300:] or "volume-aside failed")
+        raise RuntimeError(explain(result.stderr or ""))
     lines = (result.stdout or "").strip().splitlines()
     return dict(json.loads(lines[-1])) if lines else {}
 
