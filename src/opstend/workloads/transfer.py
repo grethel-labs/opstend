@@ -9,6 +9,10 @@ one after it stopped, which only sends what changed since. The stream is a tar
 archive whose last member is the manifest of the source; a stream without it is
 incomplete and is rejected before anything gets deleted.
 
+A sparse file is sent in full, with its holes named in a PAX header: a receiver of an
+earlier release ignores the header and writes the file in full, a newer one leaves the
+holes out (see `sparse`).
+
 A backup kept with restic (see `backup_store`) is received into the application's working
 copy on the keeping host. The source then remembers the manifest of the copy it last
 sent there, so that the first pass of the next backup sends only what changed since.
@@ -36,6 +40,7 @@ from collections.abc import Iterator
 from typing import IO, Any
 
 from opstend.i18n import tr
+from opstend.workloads import sparse
 
 VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
 # A data volume of an application's Proxmox container: lxc:<container>/<volume name>. Its
@@ -73,6 +78,8 @@ _WORKLOAD = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 # Files changed this close to the previous pass are always sent again: file system
 # timestamps are coarse, so a write in the same instant could look unchanged.
 RECENT_NS = 2_000_000_000
+HOLES = "OPSTEND.holes"
+BLOCK = 1024 * 1024
 
 IdMap = list[tuple[int, int, int]]  # (id in container, id on host, how many)
 # A copy that may be left out (a cache for a sandbox) keeps this much of the file system
@@ -257,11 +264,32 @@ def _signature(info: os.stat_result) -> list[int]:
     ]
 
 
-class _Exact(io.RawIOBase):
-    """Exactly `size` bytes of a file that may change while it is read."""
+def _pieces(at: int, count: int, holes: sparse.Holes) -> Iterator[tuple[int, int, bool]]:
+    """(from, to, is a hole) of the `count` bytes at `at`, as offsets within them."""
+    done = 0
+    for offset, length in holes:
+        start, end = max(offset - at, 0), min(offset + length - at, count)
+        if start >= end:
+            continue
+        if start > done:
+            yield done, start, False
+        yield start, end, True
+        done = end
+    if done < count:
+        yield done, count, False
 
-    def __init__(self, handle: IO[bytes], size: int) -> None:
-        self.handle, self.left = handle, size
+
+def _zeros(data: bytes | memoryview) -> bool:
+    return data == bytes(len(data))
+
+
+class _Exact(io.RawIOBase):
+    """Exactly `size` bytes of a file that may change while it is read. Where a hole was
+    named, zeros are sent; `filled` says that the file had something else there."""
+
+    def __init__(self, handle: IO[bytes], size: int, holes: sparse.Holes) -> None:
+        self.handle, self.left, self.size, self.holes = handle, size, size, holes
+        self.filled = False
 
     def readable(self) -> bool:
         return True
@@ -271,6 +299,10 @@ class _Exact(io.RawIOBase):
         data = self.handle.read(count)
         if len(data) < count:  # shrunk: pad; the second pass sends the final content
             data += b"\0" * (count - len(data))
+        for start, end, hole in _pieces(self.size - self.left, len(data), self.holes):
+            if hole and not _zeros(data[start:end]):  # written since the holes were looked up
+                data = data[:start] + bytes(end - start) + data[end:]  # as announced
+                self.filled = True
         self.left -= len(data)
         return data
 
@@ -456,7 +488,17 @@ def export(
                 else:
                     with open(os.open(full, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
                         member.size = os.fstat(handle.fileno()).st_size
-                        tar.addfile(member, _Exact(handle, member.size))
+                        if found := sparse.holes(handle.fileno(), member.size):
+                            member.pax_headers[HOLES] = sparse.encode(found)
+                        data = _Exact(handle, member.size, found)
+                        tar.addfile(member, data)
+                        if data.filled:
+                            # There was data where the map had a hole. The same file once
+                            # more, in full: it replaces the first at any receiver.
+                            handle.seek(0)
+                            member.pax_headers = {"OPSTEND.mtime_ns": str(info.st_mtime_ns)}
+                            member.size = os.fstat(handle.fileno()).st_size
+                            tar.addfile(member, _Exact(handle, member.size, []))
             except FileNotFoundError:
                 del manifest[path]
         result = {"started": started, "files": manifest}
@@ -575,16 +617,42 @@ def _mount_of(path: str) -> str:
     return path
 
 
+def _left_out(path: str, info: os.stat_result) -> int:
+    """How many bytes of the file at `path` a copy does not write."""
+    if info.st_blocks * 512 >= info.st_size:
+        return 0
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            return sum(length for _, length in sparse.holes(handle.fileno(), info.st_size))
+    except OSError:  # gone meanwhile: counted in full
+        return 0
+
+
+def _write(source: IO[bytes], target: IO[bytes], size: int, holes: sparse.Holes) -> None:
+    """Write a file of `size` bytes and leave its holes out."""
+    at = 0
+    while chunk := source.read(BLOCK):
+        data = memoryview(chunk)
+        for start, end, hole in _pieces(at, len(chunk), holes):
+            if not hole:
+                target.seek(at + start)
+                target.write(data[start:end])
+            elif not _zeros(data[start:end]):
+                raise ValueError("the copy has data where it names holes")
+        at += len(chunk)
+    target.truncate(size)
+
+
 def room(source: str, target: str) -> dict[str, Any]:
     """What a copy of the directory `source` into `target` needs and has: the size of the
-    regular files in `source` (symbolic links are neither followed nor counted), the free
+    regular files in `source` without their holes (symbolic links are neither followed nor counted), the free
     space where `target` lies and the reserve `_room` keeps there. Asked before a copy that
     may be left out, so that one that cannot fit is not started at all.
     """
     size = files = 0
-    for _path, info in _walk(source):
+    for path, info in _walk(source):
         if stat.S_ISREG(info.st_mode):
-            size += info.st_size
+            size += info.st_size - _left_out(os.path.join(source, path), info)
             files += 1
     top = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -653,8 +721,10 @@ def receive(
                     elif member.isfifo():
                         os.mkfifo(name, member.mode, dir_fd=parent)
                     elif member.isreg():
+                        named = member.pax_headers.get(HOLES)
+                        holes = sparse.parse(named, member.size) if named else []
                         if keep_free:
-                            _room(top, member.size)
+                            _room(top, member.size - sum(length for _, length in holes))
                         fd = os.open(
                             name,
                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -664,7 +734,7 @@ def receive(
                         data = tar.extractfile(member)
                         with open(fd, "wb") as target:
                             if data:
-                                shutil.copyfileobj(data, target, 1024 * 1024)
+                                _write(data, target, member.size, holes)
                             if chown:
                                 os.fchown(target.fileno(), *owner)
                             os.fchmod(target.fileno(), member.mode)
