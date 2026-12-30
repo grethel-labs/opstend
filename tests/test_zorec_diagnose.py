@@ -371,7 +371,11 @@ def units_say(client, monkeypatch, log):
 def test_who_gets_what_of_an_application(client, monkeypatch):
     units_say(client, monkeypatch, f"no space left on device {SENTINEL}")
     path = "/api/diagnose/objects/kuma"
-    assert "log_lines" not in client.get(path).json()  # a page view reads no secret
+    viewed = client.get(path).json()
+    assert "log_lines" not in viewed  # a page view reads no secret
+    # who has the button needs no sentence about who may see the lines
+    assert viewed["lines_available"] is True
+    assert not any("not repeated" in said for said in viewed["not_checked"])
     admin = client.get(path, params={"lines": 1}).json()
     assert SENTINEL in admin["log_lines"]["kuma-app"]
     # "lines are not repeated" must not stand under the lines
@@ -383,6 +387,7 @@ def test_who_gets_what_of_an_application(client, monkeypatch):
         answer = client.get(path, params={"lines": 1}, headers=headers)
         assert answer.status_code == 200, answer.text
         assert SENTINEL not in answer.text and "log_lines" not in answer.json()
+        assert "lines_available" not in answer.json()
         kinds = [c["kind"] for c in answer.json()["causes"]]
         assert ("disk_full" in kinds) == (role != "viewer"), role
     mcp = Mcp(client, access(client, "bot"))

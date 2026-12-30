@@ -153,7 +153,7 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                     no_look = tr("Whether its containers run right now was not looked at yet.")
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]
             elsewhere = w.recovery_failed or {}
-            shown = lines and bool(logs) and s.role == Role.ADMIN and in_person(request, s)
+            may_read = s.role == Role.ADMIN and in_person(request, s)
             found = diagnose.application(
                 {
                     **doc,
@@ -171,9 +171,11 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 units=units,
                 logs=logs,
                 no_look=no_look,
-                with_lines=shown,
+                with_lines=may_read,
             )
-            if shown:
+            if may_read and logs:
+                found["lines_available"] = True
+            if may_read and logs and lines:
                 secrets, complete = await known(w)
                 found["log_lines"] = {n: redact(text, secrets) for n, text in logs.items()}
                 if not complete:

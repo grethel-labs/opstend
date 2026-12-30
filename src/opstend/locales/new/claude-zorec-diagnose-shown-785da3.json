@@ -5,11 +5,11 @@
   "fr": "Un secret de cette application n'a pas pu être lu ni donc masqué. Il peut se trouver dans ces lignes.",
   "it": "Non è stato possibile leggere un segreto di questa applicazione, quindi non è stato oscurato. Potrebbe trovarsi in queste righe."
  },
- "Asking the machine …": {
-  "de": "Die Maschine wird gefragt …",
-  "es": "Preguntando a la máquina …",
-  "fr": "Interrogation de la machine …",
-  "it": "Sto chiedendo alla macchina …"
+ "Asking the host …": {
+  "de": "Der Host wird gefragt …",
+  "es": "Preguntando al host …",
+  "fr": "Interrogation de l'hôte …",
+  "it": "Sto chiedendo all'host …"
  },
  "Cause": {
   "de": "Ursache",
@@ -34,6 +34,18 @@
   "es": "Causa sin aclarar",
   "fr": "Cause non établie",
   "it": "Causa non accertata"
+ },
+ "Look at the log lines": {
+  "de": "Sieh dir die Protokollzeilen an",
+  "es": "Mira las líneas del registro",
+  "fr": "Regardez les lignes du journal",
+  "it": "Guarda le righe del registro"
+ },
+ "Look at what happened in that job": {
+  "de": "Sieh nach, was in diesem Auftrag passiert ist",
+  "es": "Mira qué pasó en ese trabajo",
+  "fr": "Regardez ce qui s'est passé dans cette tâche",
+  "it": "Guarda che cosa è successo in quel lavoro"
  },
  "Next step": {
   "de": "Nächster Schritt",

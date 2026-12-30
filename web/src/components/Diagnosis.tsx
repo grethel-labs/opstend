@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Button, Link, Section, Text, type ActionResult } from "../elements";
+import { Button, Link, Section, Text, Waits, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
 import "./diagnosis.css";
 
@@ -9,17 +9,19 @@ type Cause = { kind: string; certainty: Certainty; text: string; next_step: stri
 type Fact = { id: string; text: string; at?: string; href?: string };
 type Found = {
   summary: string; causes: Cause[]; facts: Fact[]; not_checked: string[];
-  log_lines?: Record<string, string>; log_lines_note?: string;
+  log_lines?: Record<string, string>; log_lines_note?: string; lines_available?: boolean;
 };
 
 /** Why a job failed or what is wrong with an application, as OpsTend finds it without a
  * language model. `live`: a path that also asks the machine; the stored answer stands
  * until it has answered. */
 /** Causes whose next step is taken on the machine. */
-const ON_THE_MACHINE = ["disk_full", "out_of_memory", "file_watchers", "name_resolution", "unreachable", "host_silent"];
+const ON_THE_MACHINE = ["disk_full", "out_of_memory", "file_watchers", "name_resolution", "unreachable", "host_silent", "port_in_use"];
 
-export function Diagnosis({ id, title, path, live, lines, there }: {
+export function Diagnosis({ id, title, path, live, lines, there, host }: {
   id: string; title: string; path: string; live?: string; lines?: string;
+  /** The page of the machine it runs on, where the page knows it. */
+  host?: string;
   /** Where the next step is taken, when that is another page. */
   there?: { to: string; name: string };
 }) {
@@ -31,12 +33,21 @@ export function Diagnosis({ id, title, path, live, lines, there }: {
   const now = useData<Found>(live ?? null, []);
   const [read, setRead] = useState<Found | null>(null);
   const found = read ?? now.data ?? stored.data;
-  if (!found) return null;
+  // What stands below is drawn when this is there, so nothing moves under a finger.
+  if (!found) return <Waits on={!stored.error} />;
   const facts = new Map(found.facts.map((f) => [f.id, f]));
   // How well the cause is shown, not whether things are well: no colour, no tick.
   const words: Record<Certainty, string> = { sure: t("Cause certain"), likely: t("Cause likely"), open: t("Cause open") };
-  const machine = found.facts.find((f) => f.href?.startsWith("#/object/"))?.href?.slice(1);
-  const target = (c: Cause) => (machine && ON_THE_MACHINE.includes(c.kind) ? { to: machine, name: t("Open the host") } : there);
+  const machine = found.facts.find((f) => f.href?.startsWith("#/object/"))?.href?.slice(1) ?? host;
+  // A job named by a fact, other than the one the page shows.
+  const earlier = found.facts.map((f) => f.href?.slice(1)).find((to) => to?.startsWith("/jobs/") && !path.endsWith(to));
+  const job = earlier ? { to: earlier, name: t("Open the job") } : undefined;
+  const target = (c: Cause) => (machine && ON_THE_MACHINE.includes(c.kind) ? { to: machine, name: t("Open the host") } : there ?? job);
+  const canRead = Boolean(lines && isAdmin && found.lines_available && !found.log_lines);
+  // Where nothing explains it, the person is still not left alone.
+  const otherwise = canRead ? { text: t("Look at the log lines"), link: undefined }
+    : job ? { text: t("Look at what happened in that job"), link: job }
+      : { text: t("Ask Zorec"), link: undefined };
   const fact = (f: Fact) => (
     <li key={f.id}>
       {f.href ? <Link id={`${id}/fact/${f.id}`} name={f.text} to={f.href.replace(/^#/, "")} /> : f.text}
@@ -52,11 +63,19 @@ export function Diagnosis({ id, title, path, live, lines, there }: {
     }
   }
   const used = new Set(found.causes.flatMap((c) => c.evidence));
-  const other = found.facts.filter((f) => !used.has(f.id));
-  return (
+  const rest = found.facts.filter((f) => !used.has(f.id));
+  const section = (
     <Section id={id} name={title} data-testid="diagnosis">
-      {live && <div role="status" className="diagnosis-status muted small">{!now.data && !now.error ? t("Asking the machine …") : " "}</div>}
-      {found.causes.length === 0 && <Text id={`${id}/summary`} name={title}>{found.summary}</Text>}
+      {live && <div role="status" className="diagnosis-status muted small">{!now.data && !now.error ? t("Asking the host …") : " "}</div>}
+      {found.causes.length === 0 && (
+        <>
+          <Text id={`${id}/summary`} name={title}>{found.summary}</Text>
+          <div className="diagnosis-next">
+            <div><b>{t("Next step")}:</b> {otherwise.text}</div>
+            {otherwise.link && <Link id={`${id}/next`} name={otherwise.link.name} to={otherwise.link.to} look="plain" small />}
+          </div>
+        </>
+      )}
       {found.causes.map((c) => (
         <div key={c.kind} className="diagnosis-cause">
           <div className="row between wrap">
@@ -73,13 +92,13 @@ export function Diagnosis({ id, title, path, live, lines, there }: {
           </details>
         </div>
       ))}
-      {other.length > 0 && (
+      {rest.length > 0 && (
         <details>
           <summary className="small">{t("What else was seen")}</summary>
-          <ul className="small">{other.map(fact)}</ul>
+          <ul className="small">{rest.map(fact)}</ul>
         </details>
       )}
-      {lines && isAdmin && !found.log_lines && (
+      {canRead && (
         <div className="row"><Button id={`${id}/lines`} name={t("Show log lines")} small effect="look" onPress={showLines} /></div>
       )}
       {found.log_lines_note && <div className="banner warn small">{found.log_lines_note}</div>}
@@ -96,5 +115,11 @@ export function Diagnosis({ id, title, path, live, lines, there }: {
         </div>
       )}
     </Section>
+  );
+  return (
+    <>
+      {section}
+      <Waits on={Boolean(live) && !now.data && !now.error && !read} />
+    </>
   );
 }

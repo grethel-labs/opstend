@@ -28,7 +28,7 @@ async function sick(page: Page, asked: string[]) {
   await page.route("**/api/diagnose/objects/kuma*", (route) => {
     const query = new URL(route.request().url()).search;
     asked.push(query);
-    return route.fulfill({ json: found(query === "?lines=1" ? { log_lines: { "kuma-app": "bind: address already in use" }, log_lines_note: "Not every secret could be read." } : {}) });
+    return route.fulfill({ json: found(query === "?lines=1" ? { log_lines: { "kuma-app": "bind: address already in use" }, log_lines_note: "Not every secret could be read." } : { lines_available: true }) });
   });
 }
 
@@ -63,4 +63,32 @@ test("a sick application: the stored answer first, log lines only when asked for
   await why.getByRole("button", { name: "Show log lines" }).press("Enter");
   await expect(why.locator("pre")).toHaveText("bind: address already in use");
   await expect(why).toContainText("Not every secret could be read.");
+});
+
+test("without a cause there is still a next step", async ({ page }) => {
+  await page.route("**/api/jobs/why-1", (route) => route.fulfill({ json: { job, events: [] } }));
+  await page.route("**/api/diagnose/jobs/why-1", (route) => route.fulfill({ json: found({ causes: [], summary: "No cause found.", facts: [{ id: "F1", text: "Failed before", href: "#/jobs/earlier" }] }) }));
+  await settled(page, "/jobs/why-1");
+  const why = page.getByTestId("diagnosis");
+  await expect(why).toContainText("Next step: Look at what happened in that job");
+  await expect(why.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", /jobs\/earlier$/);
+});
+
+test("nothing below moves while the host is still being asked", async ({ page }) => {
+  const asked: string[] = [];
+  await sick(page, asked);
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/diagnose/objects/kuma", async (route) => {
+    await held;
+    await route.fulfill({ json: found({ not_checked: ["a", "b", "c", "d"] }) });
+  });
+  await page.goto("/#/apps/kuma");
+  const why = page.getByTestId("diagnosis");
+  await expect(why).toContainText("Asking the host …");
+  // what stands below is not drawn yet, so it cannot be pressed and then move away
+  const below = page.getByTestId("app-flows");
+  await expect(below).toBeHidden();
+  answer();
+  await expect(below).toBeVisible();
 });
