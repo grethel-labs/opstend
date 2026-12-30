@@ -174,7 +174,8 @@ def _port_would_stop(w: Workload, runtime: str, store: Store) -> bool:
         return False
     # A published one only where its ports are kept to the entry on the whole way
     # (`entry.service.keep_while_moving`); that is shown for Proxmox machines.
-    if _published(w, store) and runtime != "proxmox-vm":
+    kind = backends.traits_of(runtime)
+    if _published(w, store) and (not kind.own_machine or kind.behind_server):
         return True
     there = w.model_copy(update={"runtime": runtime})
     passed_on = {(s.name, p.container) for s, p in guest_reach.passed_on(there)}

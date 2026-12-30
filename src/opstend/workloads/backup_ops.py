@@ -37,6 +37,7 @@ from opstend.workloads import (
     comeback,
     copying,
     first_start,
+    guest_reach,
     kept,
     locations,
     manager,
@@ -351,9 +352,7 @@ class BackupOps:
     async def _pass_on(self, w: Workload, *, later: bool = False) -> None:
         """For an application in a guest whose host passes its ports on: those of `w`, as
         a deployment does it (#951). The caller stores `w`."""
-        if self.guests is None or not w.guest:
-            return
-        if not (w.guest.get("forwarded") or w.runtime == "libvirt-vm"):
+        if self.guests is None or not guest_reach.server_passes_on(w):
             return
         passed = await self.guests(
             "forward",

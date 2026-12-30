@@ -84,7 +84,7 @@ from opstend.workloads import (
     superseded,
     thinning,
 )
-from opstend.workloads.backends import VM_RUNTIMES, backend_for, traits_of, vm
+from opstend.workloads.backends import VM_RUNTIMES, Can, backend_for, traits_of, vm, why_not
 from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.backups import size_text
 from opstend.workloads.models import Environment, sandbox_start
@@ -889,7 +889,7 @@ def goes_elsewhere(store: Store, p: dict[str, Any], said: str) -> str:
     if not doc or not target:
         return said
     w = Workload.model_validate(doc)
-    if target == w.host_id or w.runtime not in ("", "podman"):
+    if target == w.host_id or not traits_of(w.runtime).shares_host_ports:
         return said
     if host := store.get("host", target):
         others = [Workload.model_validate(x) for x in store.list("workload")]
@@ -961,7 +961,7 @@ def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
     w = Workload.model_validate(doc)
     found = adapter_of(store, w.id)
     guest = w.guest or {}
-    if not (guest.get("forwarded") or (guest and w.runtime == "libvirt-vm")):
+    if not guest_reach.server_passes_on(w):
         return said
     if found is None or found.version != p["adapter"]:
         return said
@@ -4759,7 +4759,7 @@ class LiveBackend:
 
     async def _workload(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.core.models import Host
-        from opstend.workloads import manager
+        from opstend.workloads import guest_reach, manager
         from opstend.workloads.backups import data_is_gone, missing_data
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
@@ -4852,7 +4852,7 @@ class LiveBackend:
             if sandbox_start(doc):
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
-            if wl.runtime == "libvirt-vm" and not wl.guest and p.get("fresh"):
+            if traits_of(wl.runtime).behind_server and not wl.guest and p.get("fresh"):
                 # Its server passes the ports on (#926): one that is taken there is said
                 # before a machine is made for nothing.
                 if refusal := await self._taken_on_server(wl, host_id, runner):
@@ -4870,7 +4870,7 @@ class LiveBackend:
                 )  # fmt: skip
                 host_id = made["host"]
                 doc.update(host_id=host_id, guest=made["guest"])
-                if wl.runtime == "proxmox-vm" and wl.address:
+                if wl.address and not why_not(wl, Can.OWN_GATEWAY):
                     doc.update(address=None, gateway="")  # it is the machine's own now
                 await self._save_workload(doc)
                 if self.secret_access is not None:
@@ -4986,11 +4986,7 @@ class LiveBackend:
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 setup_open = await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
-                if (
-                    self.guests is not None
-                    and wl.guest
-                    and (wl.guest.get("forwarded") or wl.runtime == "libvirt-vm")
-                ):
+                if self.guests is not None and guest_reach.server_passes_on(wl):
                     # A port that changed is passed on by the machine's host as well.
                     passed = await self.guests(
                         "forward",
@@ -5115,11 +5111,11 @@ class LiveBackend:
         await memory_restart.check(machine.runner if machine else None, p, reserve, native)
 
     def _ports_taken_on(self, wl: Any, host: Any, runner: Any) -> tuple[Any, Any]:
-        """The host (and its runner) whose ports count for `wl`: for a libvirt machine its
-        server, which passes them on."""
+        """The host (and its runner) whose ports count for `wl`: for a machine behind its
+        server that server, which passes them on."""
         from opstend.core.models import Host
 
-        if wl.runtime != "libvirt-vm" or not wl.guest:
+        if not traits_of(wl.runtime).behind_server or not wl.guest:
             return host, runner
         node = self.store.get("node", str(wl.guest.get("server") or "")) or {}
         server = str(node.get("host_id") or "")

@@ -1,14 +1,10 @@
 # Who names a runtime outside the backends: file | function | lines | why.
 # `stage 1`: what its backend will be asked instead. `stays`: a reason that holds after that too.
 # Only gets shorter: strike with `python3 scripts/architecture.py --prune`.
-actions.py | LiveBackend._ports_taken_on | 1 | stage 1: which host passes the ports on
 actions.py | LiveBackend._reshape | 1 | stage 1: images can be fetched ahead
-actions.py | LiveBackend._workload | 3 | stage 1: which host passes the ports on, and whose the fixed address is
-actions.py | _and_new_ports | 1 | stage 1: which host passes the ports on
 actions.py | _pause | 1 | stage 1: data can be read while it runs
 actions.py | brief | 1 | stage 1: what a trial and a pause cost
 actions.py | descriptions | 1 | stage 1: data can be read while it runs
-actions.py | goes_elsewhere | 1 | stage 1: ports open on the host itself
 agent.py | - | 1 | stays: the name of a root command, not a runtime
 api/containers_api.py | chosen_runtime | 3 | stage 1: which runtime is preferred for a new application
 api/containers_api.py | runtimes_for | 1 | stage 1: offered before a host is chosen
@@ -32,11 +28,9 @@ web/src/components/RelocateDialog.tsx | - | 1 | stays: shows the name of a runti
 web/src/components/RelocationOffers.tsx | - | 1 | stage 1: the offer says where it leads
 web/src/pages/public/settings.tsx | - | 1 | stays: a person moves the entry to exactly this runtime
 web/src/shop/InstallWizard.tsx | - | 5 | stage 1: takes a fixed address and a gateway (the names shown stay)
-workloads/backup_ops.py | BackupOps._pass_on | 1 | stage 1: which host passes the ports on
 workloads/backups.py | - | 1 | stage 1: has a sealed trial
 workloads/backups.py | sealed_copy | 1 | stage 1: a trial has a way out
 workloads/backups.py | yes_needed | 1 | stage 1: a trial has a way out
-workloads/clone_address.py | told | 1 | stage 1: the address people reach it at
 workloads/declined.py | failed_machine | 1 | stage 1: finds and replaces an unfinished machine
 workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewall rules
 workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
@@ -48,19 +42,15 @@ workloads/guests.py | action | 1 | stage 1: one contract for making and running 
 workloads/guests.py | backend_of | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | make | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | unmake | 1 | stage 1: one contract for making and running a machine
-workloads/host_ufw.py | _look | 1 | stage 1: ports open on the host itself
 workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
 workloads/manager.py | address_refusal | 3 | stage 1: takes a fixed address and a gateway
-workloads/plan.py | host_ports_on | 1 | stage 1: ports open on the host itself
 workloads/plan.py | read_only_stopped | 1 | stage 1: data can be read while it runs
 workloads/plan.py | volume_ref | 1 | stage 1: the backend names its own volumes
 workloads/redefine.py | describe | 1 | stays: what an earlier version of one adapter did there; no backend knows
 workloads/relocate.py | _set_policies | 1 | stage 1: restart policies can be changed
-workloads/relocate.py | restore_forwarders | 1 | stage 1: ports open on the host itself
 workloads/relocate_job.py | Relocate._target | 1 | stays: the stored form of the default runtime is empty
 workloads/relocate_job.py | Relocate.preview | 2 | stage 1: what the move costs, and which address the machine gets
 workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the default runtime is empty
-workloads/relocate_job.py | _port_would_stop | 1 | stage 1: which host passes the ports on
 workloads/relocate_offers.py | - | 1 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/relocate_offers.py | Answer | 1 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/relocate_offers.py | offers | 3 | stays: the offer is this one move, from Podman to Proxmox containers

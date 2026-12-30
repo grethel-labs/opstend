@@ -17,9 +17,23 @@ from opstend import actions, i18n
 from opstend.cluster import follow, guest_probe, moved
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
+from opstend.deploy.spec import Exposure, PortSpec
 from opstend.entry import seen_from
-from opstend.workloads import backends, backups, guest_door, guest_reach, relocate, removal
+from opstend.workloads import (
+    backends,
+    backups,
+    clone_address,
+    guest_door,
+    guest_reach,
+    host_ufw,
+    plan,
+    relocate,
+    relocate_job,
+    removal,
+)
 from opstend.workloads.backends import Can, Traits
+from opstend.workloads.backup_ops import BackupOps
+from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload
 
 ROOT = Path(__file__).parents[1]
@@ -50,14 +64,10 @@ PODMAN = only("podman")  # also what an empty name stands for
 
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
-    ("actions.py", "LiveBackend._ports_taken_on"): [BEHIND],
     ("actions.py", "LiveBackend._reshape"): [LXC],
-    ("actions.py", "LiveBackend._workload"): [BEHIND, Can.OWN_GATEWAY, BEHIND],
-    ("actions.py", "_and_new_ports"): [BEHIND],
     ("actions.py", "_pause"): [Can.READ_WHILE_RUNNING],
     ("actions.py", "brief"): [PODMAN],
     ("actions.py", "descriptions"): [Can.READ_WHILE_RUNNING],
-    ("actions.py", "goes_elsewhere"): [SHARES],
     ("api/containers_api.py", "chosen_runtime"): [PODMAN, MACHINE, PODMAN],
     ("api/containers_api.py", "runtimes_for"): [PODMAN],
     ("api/workloads.py", "made_on"): [PVE, LXC],
@@ -76,10 +86,8 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("selfmanage/backups.py", "_due"): [Can.READ_WHILE_RUNNING],
     ("selfmanage/backups.py", "_tests"): [Can.TRY_ONLINE],
     ("selfmanage/workloads.py", "lost_data"): [VOLUMES],
-    ("workloads/backup_ops.py", "BackupOps._pass_on"): [BEHIND],
     ("workloads/backups.py", "sealed_copy"): [Can.TRY_ONLINE],
     ("workloads/backups.py", "yes_needed"): [Can.TRY_ONLINE],
-    ("workloads/clone_address.py", "told"): [SHARES],
     ("workloads/declined.py", "failed_machine"): [PVE],
     ("workloads/entry_ports.py", "apply"): [FIREWALL],
     ("workloads/entry_ports.py", "refusal"): [FIREWALL],
@@ -91,21 +99,16 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guests.py", "backend_of"): [PVE],
     ("workloads/guests.py", "make"): [PVE],
     ("workloads/guests.py", "unmake"): [PVE, PVE],
-    ("workloads/host_ufw.py", "_look"): [SHARES],
     ("workloads/lost.py", "asker"): [PVE],
     ("workloads/manager.py", "address_refusal"): [
         Can.FIXED_ADDRESS,
         Can.OWN_GATEWAY,
         Can.OWN_GATEWAY,
     ],
-    ("workloads/plan.py", "host_ports_on"): [SHARES],
     ("workloads/plan.py", "read_only_stopped"): [Can.READ_WHILE_RUNNING],
     ("workloads/plan.py", "volume_ref"): [LXC],
     ("workloads/relocate.py", "_set_policies"): [PODMAN],
-    ("workloads/relocate.py", "restore_forwarders"): [SHARES],
     ("workloads/relocate_job.py", "Relocate.preview"): [Can.READ_WHILE_RUNNING, PVE],
-    # Asked for machines only, and shown so far for those of Proxmox.
-    ("workloads/relocate_job.py", "_port_would_stop"): [PVE],
     ("workloads/removal.py", "_machine"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
     ("workloads/update_ops.py", "UpdateOps._switch"): [VOLUMES],
@@ -223,6 +226,63 @@ def test_only_a_machine_behind_its_server_is_reached_through_it(runtime: str):
     assert bool(guest_door.guests_behind_nat(store)) is behind
     # An entry on the server comes to it directly: a machine beside it in the network.
     assert seen_from.server_of(store, w) == ("linux:server" if runtime == "proxmox-vm" else "")
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+async def test_who_has_the_ports_of_an_application(runtime: str, monkeypatch):
+    """Only Podman opens them on the host itself; for a machine behind its server the server
+    does, and for another machine where that was set up."""
+    on_host, behind = runtime in ("", "podman"), runtime == "libvirt-vm"
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    guest = {"kind": runtime, "server": "server", "address": "10.0.0.7"}
+    w = app.model_copy(update={"runtime": runtime, "guest": guest, "host_id": "linux:a"})
+    store = Store(":memory:")
+    host, server = (
+        Host(id=f"linux:{n}", name=n, platform=Platform.LINUX, address=a)
+        for n, a in (("a", "10.0.0.7"), ("server", "10.0.0.1"))
+    )
+    for h in (host, server):
+        store.put("host", h.id, h)
+    store.put("node", "server", {"id": "server", "host_id": server.id})
+    store.put("workload", w.id, w)
+
+    # What it tells people as its address, without one a person chose.
+    assert (clone_address.told(w, "10.0.0.9") is not None) is on_host
+    # Port 22 is the host's own SSH; elsewhere the application may have it.
+    ssh = PortSpec(container=22, exposure=Exposure.LAN)
+    one = w.model_copy(update={"services": [w.services[0].model_copy(update={"ports": [ssh]})]})
+    assert bool(plan.host_ports_on(one.model_copy(update={"guest": None}), host, [])) is on_host
+
+    async def ask(side: object, **request: object) -> dict:
+        return {"firewall": "ufw"}
+
+    monkeypatch.setattr(host_ufw.guest_reach, "side_of", lambda rt, h: (None, None))
+    monkeypatch.setattr(host_ufw.guest_reach, "ask", ask)
+    assert (await host_ufw._look(SimpleNamespace(), w, "linux:a") is not None) is on_host
+
+    live = actions.LiveBackend(store, {}, {}, {h.id: SimpleNamespace(runner=h.id) for h in (host, server)})  # fmt: skip
+    counts, _runner = live._ports_taken_on(w, host, "linux:a")
+    assert counts.id == (server.id if behind else host.id)
+
+    for set_up in (False, True):
+        asked: list[str] = []
+
+        async def guests(action: str, p: dict, asked: list[str] = asked) -> dict:
+            asked.append(action)
+            return {"guest": guest}
+
+        here = w.model_copy(update={"guest": {**guest, "forwarded": {"way": "host"}}}) if set_up else w  # fmt: skip
+        await BackupOps._pass_on(SimpleNamespace(guests=guests), here)
+        assert bool(asked) is (behind or set_up)
+        asked.clear()
+        await BackupOps._pass_on(SimpleNamespace(guests=guests), here.model_copy(update={"guest": None}))  # fmt: skip
+        assert not asked
+
+    monkeypatch.setattr(relocate_job, "_port_in_use", lambda w, store: True)
+    monkeypatch.setattr(relocate_job, "_published", lambda w, store: True)
+    if runtime in backends.VM_RUNTIMES:  # asked of these only
+        web = w.model_copy(update={"network": w.network.model_copy(update={"egress": "none"})})
+        assert relocate_job._port_would_stop(web, runtime, store) is behind
 
 
 class Quiet:
