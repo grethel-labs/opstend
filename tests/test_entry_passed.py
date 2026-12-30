@@ -368,8 +368,9 @@ async def test_its_read_back_does_not_fail_for_the_forwarder_of_another_applicat
         step = {**p, **extra}
         result = await service.run(w.ctx, action, step)
         assert await service.verify(w.ctx, action, step, result), action
-    with pytest.raises(service.EntryError, match="forwarding on"):
-        await service.run(w.ctx, "entry.apply", {})
+    result = await service.run(w.ctx, "entry.apply", {})  # loads the entry all the same
+    with pytest.raises(service.EntryError, match="not yet set on"):
+        await service.verify(w.ctx, "entry.apply", {}, result)
 
 
 async def test_a_forwarder_left_unfinished_elsewhere_does_not_fail_the_read_back():
