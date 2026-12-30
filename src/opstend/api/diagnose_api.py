@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 
 from opstend import i18n
+from opstend.core.host_names import name_of
 from opstend.core.jobs import JobError
 from opstend.memory_guard import events as memory_events
 from opstend.zorec import diagnose
@@ -33,6 +34,8 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         else:
             host_id = job.target.removeprefix("host/")
         host = rt.store.get("host", host_id) if host_id else None
+        if host:
+            host = {**host, "shown_name": name_of(rt.store, host_id)}
         events = (rt.store.get(memory_events.KIND, host_id) or {}).get("events") if host else None
         incidents = [
             {**x, "title": i18n.stored(x["title"], x.get("i18n", {}).get("title"))}

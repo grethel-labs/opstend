@@ -348,7 +348,7 @@ def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) ->
     if not host:
         not_checked.append(tr("No machine of this job is known, so none was looked at."))
         return
-    name = str(host.get("name") or host.get("id") or "")
+    name = str(host.get("shown_name") or host.get("id") or "")
     href = f"#/infra/host/{host.get('id')}"
     size, used = host.get("capacity") or {}, host.get("usage") or {}
     if size.get("disk_gb") and used.get("disk_gb") is not None:

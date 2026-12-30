@@ -20,19 +20,19 @@
  "Check that the other side is up and the firewall allows it": {
   "de": "Prüfe, ob die Gegenstelle läuft und die Firewall den Weg erlaubt",
   "es": "Comprueba que el otro extremo funciona y que el cortafuegos lo permite",
-  "fr": "Vérifie que l'autre côté fonctionne et que le pare-feu l'autorise",
+  "fr": "Vérifiez que l'autre côté fonctionne et que le pare-feu l'autorise",
   "it": "Controlla che l'altro capo sia acceso e che il firewall lo consenta"
  },
  "Check the date of the machine and the certificate it names, then run it again": {
   "de": "Prüfe das Datum der Maschine und das genannte Zertifikat und starte dann erneut",
   "es": "Comprueba la fecha de la máquina y el certificado que nombra, y vuelve a ejecutarlo",
-  "fr": "Vérifie la date de la machine et le certificat nommé, puis relance",
+  "fr": "Vérifiez la date de la machine et le certificat nommé, puis relancez",
   "it": "Controlla la data della macchina e il certificato indicato, poi esegui di nuovo"
  },
  "Check the machine's name server, then run the job again": {
   "de": "Prüfe den Nameserver der Maschine und starte den Auftrag dann erneut",
   "es": "Comprueba el servidor de nombres de la máquina y vuelve a ejecutar el trabajo",
-  "fr": "Vérifie le serveur de noms de la machine, puis relance la tâche",
+  "fr": "Vérifiez le serveur de noms de la machine, puis relancez la tâche",
   "it": "Controlla il server dei nomi della macchina, poi esegui di nuovo il lavoro"
  },
  "Disk of {host} today: {used} of {size} GB used": {
@@ -44,7 +44,7 @@
  "Look at the checks and the log in the job": {
   "de": "Sieh dir die Prüfungen und das Protokoll im Auftrag an",
   "es": "Mira las comprobaciones y el registro en el trabajo",
-  "fr": "Regarde les vérifications et le journal dans la tâche",
+  "fr": "Regardez les vérifications et le journal dans la tâche",
   "it": "Guarda i controlli e il registro nel lavoro"
  },
  "Memory of {host} today: {used} of {size} MB used": {
@@ -86,7 +86,7 @@
  "Stop what holds the port, or give the application another one": {
   "de": "Beende, was den Port belegt, oder gib der Anwendung einen anderen",
   "es": "Detén lo que ocupa el puerto o dale otro a la aplicación",
-  "fr": "Arrête ce qui occupe le port, ou donne-en un autre à l'application",
+  "fr": "Arrêtez ce qui occupe le port, ou donnez-en un autre à l'application",
   "it": "Ferma ciò che occupa la porta, oppure dai un'altra porta all'applicazione"
  },
  "The application did not pass its checks; why is not known": {
@@ -152,7 +152,7 @@
  "Unseal the secret store, then run the job again": {
   "de": "Entsiegle den Geheimnisspeicher und starte den Auftrag dann erneut",
   "es": "Abre el sello del almacén de secretos y vuelve a ejecutar el trabajo",
-  "fr": "Descelle le coffre des secrets, puis relance la tâche",
+  "fr": "Descellez le coffre des secrets, puis relancez la tâche",
   "it": "Sblocca l'archivio dei segreti, poi esegui di nuovo il lavoro"
  },
  "a process": {

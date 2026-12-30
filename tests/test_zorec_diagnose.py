@@ -164,7 +164,7 @@ def test_earlier_failures_and_earlier_changes_are_facts():
 def test_the_host_of_the_application_today_is_said_as_today():
     host = {
         "id": "linux:a",
-        "name": "a",
+        "shown_name": "a",
         "health": "ok",
         "capacity": {"disk_gb": 100, "memory_mb": 8000},
         "usage": {"disk_gb": 97, "memory_mb": 1000},
