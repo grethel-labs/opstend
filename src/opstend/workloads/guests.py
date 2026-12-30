@@ -144,6 +144,28 @@ async def make(
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 
 
+async def begun_by(rt: Runtime, w: Workload, host_id: str, job: str) -> dict[str, Any] | None:
+    """The machine `job` made for `w` on this server and never handed over: its record, as
+    `make` would have returned it. None: there is none, or it is not certain which."""
+    from opstend.workloads import declined
+
+    if not job:
+        return None
+    found = await declined.machines(rt, w.model_dump(mode="json"), host_id) or []
+    its = [m for m in found if m.ours and m.here and m.job == job]
+    if len(its) != 1 or not its[0].mac:
+        return None
+    name = vm.guest_name(w)
+    guest = {
+        "server": _server_node(rt, host_id), "name": name, "mac": its[0].mac, "address": "",
+        "node": f"node-{name}", "host": f"linux:{name}", "kind": w.runtime,
+    }  # fmt: skip
+    if not backend_of(rt, w).numbered:
+        return {**guest, "domain": name}
+    place = proxmox_place(rt, host_id)
+    return {**guest, "vmid": int(its[0].ref), "pve_node": place["pve_node"], "storage": ""}
+
+
 def server_host(rt: Runtime, guest: dict[str, Any]) -> str:
     """The host of the server that made this guest."""
     node = rt.store.get("node", str(guest.get("server") or "")) or {}
@@ -258,6 +280,8 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
     if op == "discard_machine":
         await discard_machine(rt, w, params["vmid"])
         return {}
+    if op == "begun":
+        return {"guest": await begun_by(rt, w, str(params["host"]), str(params["job"]))}
     if op == "make":
         return await make(
             rt, w, str(params["host"]), static=bool(params.get("static")),

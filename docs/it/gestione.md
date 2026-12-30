@@ -443,6 +443,12 @@ indirizzo che hai scritto tu (in un’impostazione di un’applicazione o come d
 pubblicazione) resta come l’hai scritto.
 Le applicazioni nominate dal lavoro partono con la sua approvazione. Una già fallita, o installata dopo l’approvazione, riceve un lavoro che aspetta te.
 
+**Uno spostamento interrotto prima che la sua nuova macchina virtuale fosse pronta** lascia
+l’applicazione in funzione nel vecchio posto. Il nuovo leader cerca sul server la macchina che
+questo lavoro ha creato per questa applicazione e propone «Ripulisci» per essa; lì non è mai stato
+salvato nulla. Ripulire viene prima dello spostamento successivo. Se il server non risponde, o non
+è certo quale macchina sia, OpsTend indica dove guardare e non elimina nulla.
+
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio
 (o che ne raggiunge altre direttamente); in una macchina libvirt anche con un indirizzo proprio,

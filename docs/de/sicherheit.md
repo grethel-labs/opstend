@@ -447,6 +447,10 @@ oder in systemd-Credentials. Sie werden nie im replizierten Zustand, in Aufträg
 oder Zorecs Kontext gespeichert. Beitritts-Tokens sind die Ausnahme: Das einmalige
 Geheimnis wird repliziert, damit jeder Voter den Nachweis prüfen kann; es läuft nach
 30 Minuten ab und wird bei der Nutzung gelöscht.
+Ein Token, das ein Auftrag für seine eigene neue virtuelle Maschine erstellt, gilt auch nicht
+mehr, sobald dieser Auftrag endet; so kann eine Maschine, die niemand fertigstellt, nicht später
+beitreten. Tokens, die ein Mensch erstellt, hängen an keinem Auftrag, ebenso wenig die eines
+Leaders mit einer früheren Version.
 
 ### Gelöschte Werte
 

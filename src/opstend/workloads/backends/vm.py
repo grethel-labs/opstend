@@ -215,6 +215,7 @@ class Machine:
     job: str = ""  # the job that began it, where it says
     since: float = 0.0
     disks_gb: tuple[int, ...] = ()
+    mac: str = ""  # its network card: another machine under the number has another one
 
 
 @dataclass(frozen=True)

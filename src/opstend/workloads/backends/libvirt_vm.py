@@ -139,7 +139,7 @@ class ServerFleet(RuntimeFleet):
         from opstend.workloads import guest_door
 
         before = (self.rt.node_by_name(name) or {}).get("id")  # an earlier node's name
-        token = await self.rt.join_token()
+        token = await self.rt.join_token(job=inflight.job_id())
         try:
             await self._set_up(
                 "install", address, host_key, private, 2000,
@@ -285,7 +285,7 @@ class LibvirtVmBackend(vm.GuestBackend):
             vm.Machine(
                 ref=str(there.get("mac") or ""), ours=ours,
                 unfinished=bool(there.get("unfinished")), job=str(there.get("job") or ""),
-                since=float(there.get("at") or 0),
+                since=float(there.get("at") or 0), mac=str(there.get("mac") or ""),
                 disks_gb=tuple(int(there[k]) for k in ("disk_gb", "data_gb") if there.get(k)),
             )
         ]  # fmt: skip

@@ -438,6 +438,10 @@ credenziali di systemd. Non vengono mai salvati nello stato replicato, nelle ope
 nei log o nel contesto di Zorec. I token di adesione sono l'eccezione: il segreto monouso
 viene replicato perché ogni votante possa verificare la prova; scade dopo 30 minuti e
 viene eliminato all'uso.
+Un token creato da un'operazione per la propria nuova macchina virtuale smette di valere anche
+quando quell'operazione finisce: così una macchina che nessuno completa non può aderire più
+tardi. I token creati da una persona non sono legati ad alcuna operazione, e nemmeno quelli di un
+leader con una versione precedente.
 
 ### Valori eliminati
 

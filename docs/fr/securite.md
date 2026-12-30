@@ -451,6 +451,10 @@ propriétaire `opstend`) ou dans des identifiants systemd. Ils ne sont jamais en
 dans l'état répliqué, les tâches, les journaux ni le contexte de Zorec. Les jetons
 d'adhésion sont l'exception : le secret à usage unique est répliqué pour que tout votant
 puisse vérifier la preuve ; il expire après 30 minutes et est supprimé à l'usage.
+Un jeton créé par une tâche pour sa propre nouvelle machine virtuelle cesse aussi d'être valable
+quand cette tâche se termine : une machine que personne ne finit ne peut donc pas adhérer plus
+tard. Les jetons créés par une personne ne sont liés à aucune tâche, pas plus que ceux d'un
+leader dans une version antérieure.
 
 ### Valeurs supprimées
 

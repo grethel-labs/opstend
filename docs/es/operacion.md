@@ -439,6 +439,12 @@ dirección. Una dirección que escribiste tú (en un ajuste de una aplicación o
 publicación) se queda como la escribiste.
 Las aplicaciones que nombraba la tarea se instalan con su aprobación. Una que ya había fallado, o que se instaló después de aprobarla, recibe una tarea que te espera.
 
+**Un traslado que se cortó antes de que su nueva máquina virtual estuviera lista** deja la
+aplicación funcionando en su lugar de siempre. El nuevo líder busca en el servidor la máquina que
+esta tarea creó para esta aplicación y ofrece «Limpiar» para ella; allí nunca se guardó nada.
+Limpiar va antes del siguiente traslado. Si el servidor no responde, o no es seguro qué máquina es,
+OpsTend indica dónde mirar y no borra nada.
+
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o
 que llega directamente a otras); a una máquina de libvirt también con una dirección propia, o

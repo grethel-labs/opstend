@@ -472,6 +472,9 @@ unless a person allowed them to reach the local network.
 
 Join tokens are the exception: the one-time secret is replicated so any voter can
 verify the proof; it expires after 30 minutes and is deleted on use.
+A token a job made for its own new virtual machine also stops working when that job ends,
+so a machine nobody finishes cannot join later. Tokens a person made are not tied to a job,
+and neither are those of a leading node on an earlier version.
 
 ### Deleted values
 
