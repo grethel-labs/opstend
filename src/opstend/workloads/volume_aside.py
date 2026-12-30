@@ -154,7 +154,9 @@ def _copy_files(source: str, target: str) -> None:
             if process.poll() is None:
                 process.kill()
     if process.returncode:
-        raise OSError((said or "").strip()[-500:] or "the copy failed")
+        if said := (said or "").strip()[-500:]:
+            raise OSError(said)
+        raise Refused("the copy failed", "copy")
 
 
 def copy(source: str, target: str, application: str) -> dict[str, int]:

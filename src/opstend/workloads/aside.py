@@ -90,6 +90,8 @@ def explain(stderr: str) -> str:
                     "Its files are halfway to another user range. Start the application "
                     "once, which finishes that."
                 )
+            case "copy":
+                return tr("The copy could not be made.")
             case "used":
                 return tr("The copy is in use by a container and stays.")
     except (IndexError, KeyError, ValueError, TypeError):

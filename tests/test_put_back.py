@@ -44,7 +44,8 @@ async def copy_there(
         if argv[-1] == "volume-aside" and (said := json.loads(input_data))["op"] == "back":
             asked.append(said)
             log.append("a: aside check" if said["check"] else "a: aside back")
-            failed = check if said["check"] else fails
+            broke = fails[0] if isinstance(fails, list) and fails else fails or ""
+            failed = check if said["check"] else broke
             result = type(await run(["true"]))
             if failed:
                 return result(argv, 1, "", failed)
@@ -245,3 +246,34 @@ def test_the_page_asks_for_the_job_and_a_gone_copy_is_said():
         )
         gone = client.post(url, json={"action": "put_back_aside", "aside": "ffffffffffff"})
         assert gone.status_code == 404
+
+
+async def test_a_cut_off_put_back_names_both_states_in_the_reader_s_words(monkeypatch):
+    _log, store, ops, kept, _ = await copy_there(monkeypatch, fails='{"reason": "copy"}')
+    with pytest.raises(RuntimeError) as failed:
+        await ops.put_back("notes", kept["id"], keep_old=True)
+    said = str(failed.value)
+    assert "(The copy could not be made)." in said
+    assert all(aside.PREFIX + e["id"] in said for e in aside.entries(store) if e != kept)
+    assert len(aside.entries(store)) == 2
+
+
+async def test_putting_back_again_keeps_no_half_state_and_starts_what_ran(monkeypatch):
+    broken = ['{"reason": "copy"}']
+    log, store, ops, kept, _ = await copy_there(monkeypatch, fails=broken)
+    with pytest.raises(RuntimeError):
+        await ops.put_back("notes", kept["id"], keep_old=True)
+    assert await ops.keeps_before_put_back("notes", kept["id"]) == {"why": "half"}
+    with pytest.raises(Untouched, match="half written"):
+        await ops.put_back("notes", kept["id"], keep_old=True)
+    broken.clear()  # the disk works again
+    del log[:]
+    await ops.put_back("notes", kept["id"], keep_old=False)
+    assert not any("aside copy" in line for line in log)
+    assert step(log, "aside back") < step(log, "podman start")
+    assert state_of(store) == WorkloadState.RUNNING
+    assert store.get(comeback.KIND, "notes") is None
+    say = {name: s for name, (_c, s) in actions.descriptions(store).items()}
+    params = {"workload": "notes", "aside": kept["id"], "keep_old": False}
+    half = str(say["workload.put_back_aside"](params | {"keep_why": {"why": "half"}}))
+    assert "half written and is not kept" in half

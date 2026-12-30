@@ -2543,7 +2543,9 @@ class BackupOps:
         found = self.copies_to_put_back(current, ident)
         side = self.side(current.host_id or "")[0]
         machine = name_of(self.store, current.host_id or "")
-        return await aside.look_back(side.runner, current.id, found, True, machine)
+        half = comeback.half_written(self.store, current.id) is not None
+        looked = await aside.look_back(side.runner, current.id, found, not half, machine)
+        return {"why": "half"} if half else looked
 
     async def put_back(
         self,
@@ -2581,11 +2583,17 @@ class BackupOps:
             raise self._as_it_was(current, full)
         half = comeback.half_written(self.store, current.id)
         if half is not None:
+            # A half written state is no state to keep, and the person is told so.
+            if keep_old:
+                changed = tr("what is there is half written by now; ask for this again")
+                raise self._as_it_was(current, changed)
             await self._make_again(current)
-        runs = not current.keep_stopped and current.state not in (
-            WorkloadState.STOPPED,
-            WorkloadState.FAILED,
+        ran = (
+            half.was_running
+            if half is not None
+            else current.state not in (WorkloadState.STOPPED, WorkloadState.FAILED)
         )
+        runs = ran and not current.keep_stopped
         if half is None:  # cut off before anything is written: it is started again
             mark = self._restore_mark(current, current, None, was_well=runs)
             await comeback.put(self.write, mark.model_copy(update={"was_running": runs}))
@@ -2622,7 +2630,7 @@ class BackupOps:
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
-            message = await inflight.to_the_end(self._half_put_back(current, found, exc))
+            message = await inflight.to_the_end(self._half_put_back(current, found, kept, exc))
             if isinstance(exc, asyncio.CancelledError):
                 raise
             raise RuntimeError(message) from exc
@@ -2643,9 +2651,9 @@ class BackupOps:
                     raise RuntimeError(outcome.error)
             except Exception as exc:
                 failed = tr(
-                    "The copy was put back, but the application does not start with it: "
-                    "{error} Both stay: the one just put back ({put}) until {when}.",
-                    error=i18n.said(exc, 300),
+                    "The copy was put back, but the application does not start with it "
+                    "({error}). The one just put back ({put}) stays until {when}.",
+                    error=i18n.said(exc, 300).rstrip("."),
                     put=", ".join(aside.PREFIX + e["id"] for e in found),
                     when=until,
                 )
@@ -2674,19 +2682,25 @@ class BackupOps:
         )
 
     async def _half_put_back(
-        self, current: Workload, found: list[dict[str, Any]], exc: BaseException
+        self,
+        current: Workload,
+        found: list[dict[str, Any]],
+        kept: list[dict[str, Any]],
+        exc: BaseException,
     ) -> str:
         await comeback.left_to_a_person(self.write, self.store, current.id)
         message = tr(
-            "Putting the copy back did not finish: {error} The application stays stopped and "
+            "Putting the copy back did not finish ({error}). The application stays stopped and "
             "the copy is kept until {when}. Put it back again.",
             error=(
-                tr("The job was ended.")
+                tr("The job was ended.").rstrip(".")
                 if isinstance(exc, asyncio.CancelledError)
-                else i18n.said(exc, 300)
+                else i18n.said(exc, 300).rstrip(".")
             ),
             when=str(found[0]["until"])[:10],
         )
+        if kept:  # what was there before this job is still there, too
+            message = i18n.joined([message, aside.how_to_get_back(self.store, kept)], " ")
         await self._state(current.id, WorkloadState.FAILED, message)
         return message
 

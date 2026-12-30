@@ -1586,6 +1586,8 @@ def _put_back_said(store: Store, p: dict[str, Any], workload: str) -> str:
             "What it holds now is kept for 7 days on the server it runs on. If that cannot be "
             "done when the job runs, nothing is changed"
         )
+    elif (p.get("keep_why") or {}).get("why") == "half":
+        rest = tr("What it holds now is half written and is not kept")
     else:
         why = p.get("keep_why") or {}
         lost = tr("What it holds now is lost")
