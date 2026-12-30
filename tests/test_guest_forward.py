@@ -105,6 +105,62 @@ async def test_a_forwarder_made_again_is_in_the_networks_it_is_linked_to():
         agent.check(argv)
 
 
+@pytest.mark.parametrize("there", [True, False])
+async def test_the_image_of_the_forwarders_is_fetched_once_and_before_the_ports_close(there):
+    """Seen live: the registry was asked for an image that was there, for 54 seconds, while
+    nothing answered at the application's ports."""
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import manager
+
+    class Host(Runner):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[list[str]] = []
+            self.there = there
+
+        async def run(self, argv, input_data=None, check=True, timeout=None, **_):
+            self.calls.append(list(argv))
+            if argv[:2] == ["podman", "pull"]:
+                self.there = True
+            missing = argv[:3] == ["podman", "image", "exists"] and not self.there
+            return Result(list(argv), 1 if missing else 0, "", "")
+
+        def pulls(self):
+            return [a[-1] for a in self.calls if a[:2] == ["podman", "pull"]]
+
+    w, host = workload(), Host()
+    await manager.fetch_forwarder(w, host)  # Podman publishes itself: nothing to fetch
+    assert host.calls == []
+    w.runtime = "proxmox-lxc"
+    await manager.fetch_forwarder(w, host)
+    assert host.pulls() == ([] if there else [ingress.IMAGE])
+    for argv in host.calls:
+        agent.check(argv)
+    host.calls.clear()
+    ways = guest_forward.ways_for(w, {"broker": "192.168.1.60"})
+    await manager.make_forwarders(w, host, "10.0.0.1", ways)
+    assert host.pulls() == [] and any(a[:2] == ["podman", "run"] for a in host.calls)
+    host.there = False  # removed since: it is fetched after all
+    await manager.make_forwarders(w, host, "10.0.0.1", ways)
+    assert host.pulls() == [ingress.IMAGE]
+
+
+async def test_a_missing_image_that_cannot_be_fetched_is_named_with_what_it_is_for():
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import manager
+
+    class Host(Runner):
+        async def run(self, argv, input_data=None, check=True, timeout=None, **_):
+            return Result(list(argv), 125, "", "Error: manifest unknown")
+
+    w = workload()
+    w.runtime = "proxmox-lxc"
+    with pytest.raises(RuntimeError) as told:
+        await manager.fetch_forwarder(w, Host())
+    said = str(told.value)
+    assert ingress.IMAGE in said and w.name in said and "manifest unknown" in said
+
+
 async def test_a_forwarder_is_not_replaced_when_its_networks_cannot_be_asked():
     from opstend.adapters.runner import Result, Runner
     from opstend.workloads import manager

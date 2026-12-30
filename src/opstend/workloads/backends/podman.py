@@ -73,6 +73,12 @@ async def image_exists(runner: Runner, image: str) -> bool:
     return found.code == 0
 
 
+async def pull_once(runner: Runner, image: str) -> Result:
+    """One attempt to download an image; the caller reads how it went."""
+    with inflight.stoppable():
+        return await runner.run(["podman", "pull", "--quiet", image], check=False, timeout=600)
+
+
 async def storage_free(runner: Runner) -> int | None:
     """Bytes free where images are kept; None where Podman does not say."""
     shown = "{{.Store.GraphRootAllocated}} {{.Store.GraphRootUsed}}"

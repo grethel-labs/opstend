@@ -1035,6 +1035,31 @@ def interruption(w: Workload) -> str:
     return tr("Its ports are unreachable for a moment while their forwarders are made anew.")
 
 
+async def fetch_forwarder(w: Workload, runner: Runner) -> None:
+    """Download the forwarders' image where `w` needs them and the server lacks it, before
+    the application stops: nothing at its ports waits for a registry."""
+    if publishes_on_host(w) or not ingress.ports(w):
+        return
+    if await podman_backend.image_exists(runner, ingress.IMAGE):
+        return
+
+    async def once() -> Result:
+        return await podman_backend.pull_once(runner, ingress.IMAGE)
+
+    done = await pulling.retried(ingress.IMAGE, ["pull", ingress.IMAGE], once)
+    if done.code != 0:
+        raise RuntimeError(
+            tr(
+                "{image} could not be downloaded. The server needs it to pass the ports of "
+                "{name} on. Check that the server reaches the registry, then try again. "
+                "Podman said: {error}",
+                image=ingress.IMAGE,
+                name=w.name,
+                error=(done.stderr or done.stdout).strip()[-300:],
+            )
+        )
+
+
 async def make_forwarders(
     w: Workload,
     runner: Runner,
@@ -1060,7 +1085,12 @@ async def make_forwarders(
             found = await runner.run(guest_forward.subnets_command(name), check=True, timeout=30)
             near += found.stdout.split()
         passed = {port: replace(p, sources=(*p.sources, *near)) for port, p in passed.items()}
-    for cmd in guest_forward.forward_plan(w, bind, ways, dns, links, passed):
+    steps = guest_forward.forward_plan(w, bind, ways, dns, links, passed)
+    # One version by its tag: what is there is not asked for again while the ports are
+    # closed. A registry or name server that answers slowly would keep them closed.
+    if steps and await podman_backend.image_exists(runner, ingress.IMAGE):
+        steps = [c for c in steps if not podman_backend.is_pull(c.argv)]
+    for cmd in steps:
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
