@@ -817,9 +817,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return build_host.cli_source()
     if args.command == "backup-store":
-        from opstend.workloads import backup_store
+        from opstend.workloads import backup_store, sparse_restore
 
-        return backup_store.cli()
+        return backup_store.cli(sparse_restore)
     if args.command == "backup-delete":
         from opstend.workloads import transfer
 
