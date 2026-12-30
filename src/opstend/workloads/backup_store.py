@@ -267,6 +267,18 @@ def begin(restic: Local, workload: str, backup: str) -> dict[str, Any]:
     return {"base": base, "created": created}
 
 
+def _stored(restic: Local, arguments: tuple[str, ...]) -> Any:
+    """One `restic backup`. A snapshot that misses files is taken out again at once: it
+    must never be read, kept or copied as if it were the backup."""
+    done = restic(*arguments, check=False)
+    if done.returncode == INCOMPLETE:
+        for line in done.stdout.splitlines():
+            if line.startswith("{") and '"summary"' in line:
+                if snapshot := json.loads(line).get("snapshot_id"):
+                    restic("forget", str(snapshot), check=False)
+    return done
+
+
 def commit(
     restic: Local,
     workload: str,
@@ -302,18 +314,25 @@ def commit(
             "backup", "--json", "--host", offsite.HOST_TAG,
             "--tag", f"opstend,app={workload},backup={backup}", str(mirror),
         )  # fmt: skip
-        done = restic(*arguments, check=False)
-        if done.returncode == INCOMPLETE:
-            raise StoreError("some files of the backup could not be read")
+        done = _stored(restic, arguments)
         # Looked at after every backup: a damaged repository takes a new one without
-        # complaint and leaves out what it believes to hold already.
+        # complaint and leaves out what it believes to hold already, or ends as if a file
+        # could not be read where the listings of the last backup are gone.
         why, old = offsite.unsound(restic), None
         if why and why["kind"] == "damaged":
             old = _set_aside(restic, folder, mirror)
-            done = restic(*arguments, check=False)
+            done = _stored(restic, arguments)
             why = offsite.unsound(restic)
             if why and why["kind"] == "damaged":
                 raise StoreError(f"damaged-again: {why['reason']}")
+        if done.returncode == INCOMPLETE:
+            unchecked = why and why["kind"] == "unchecked"
+            doubt = (
+                f", and whether the repository is damaged could not be checked: {why['reason']}"
+                if why and unchecked
+                else ""
+            )
+            raise StoreError(f"some files of the backup could not be read{doubt}")
         if done.returncode != 0:
             raise StoreError(" ".join(done.stderr.strip().splitlines()[-3:])[:600])
         summary: dict[str, Any] = {}
