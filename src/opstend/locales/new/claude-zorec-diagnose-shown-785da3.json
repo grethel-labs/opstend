@@ -161,12 +161,6 @@
   "fr": "Sur quoi cela repose",
   "it": "Su cosa si basa"
  },
- "Whether its containers run right now was not looked at yet.": {
-  "de": "Ob seine Container gerade laufen, wurde noch nicht geprüft.",
-  "es": "Todavía no se ha comprobado si sus contenedores funcionan ahora.",
-  "fr": "On n'a pas encore vérifié si ses conteneurs fonctionnent en ce moment.",
-  "it": "Non è ancora stato controllato se i suoi container sono in esecuzione."
- },
  "Why did this fail?": {
   "de": "Warum ist das fehlgeschlagen?",
   "es": "¿Por qué falló?",

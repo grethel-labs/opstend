@@ -544,7 +544,7 @@ def test_the_stored_answer_comes_without_asking_the_machine(client, monkeypatch)
     monkeypatch.setattr(podman.PodmanBackend, "states", states)
     found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
     assert not asked
-    assert any("not looked at" in said for said in found["not_checked"])
+    assert any("were not asked" in said for said in found["not_checked"])
 
 
 def test_lines_say_when_a_secret_could_not_be_hidden(client, monkeypatch):
@@ -601,4 +601,110 @@ def test_a_machine_that_is_silent_is_not_said_to_be_asked_later(client):
     client.rt.store.put("host", doc["host_id"], {**host, "health": "unknown"})
     found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
     assert any("could not be asked" in said for said in found["not_checked"])
-    assert not any("not looked at yet" in said for said in found["not_checked"])
+    assert not any("from what was stored" in said for said in found["not_checked"])
+
+
+def asked(client, question, lang="en"):
+    answer = client.post(
+        "/api/zorec", json={"question": question}, headers={"accept-language": lang}
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_without_a_model_zorec_answers_why_with_the_diagnosis(client, monkeypatch):
+    units_say(client, monkeypatch, f"bind: address already in use {SENTINEL}")
+    said = asked(client, "Why is Uptime Kuma broken?")
+    assert said["source"] == "rules"
+    assert "already taken" in said["text"] and "Next step:" in said["text"]
+    assert SENTINEL not in json.dumps(said)
+    job_id = stored(
+        client, failed_job(job_id="j-why-1", error="Vault is sealed", target="workload/kuma")
+    )
+    said = asked(client, f"why did the job {job_id} fail?")
+    assert "sealed" in said["text"] and "Settings, Secrets" in said["text"]
+
+
+def test_a_question_that_only_says_why_is_not_taken_for_it(client):
+    said = asked(client, "why is Uptime Kuma printed?")
+    assert "Next step:" not in said["text"]
+
+
+def killed(at):
+    of = {"kind": "container", "name": "w1-app", "app": "w1"}
+    return {"at": int(at.timestamp()), "name": "java", "of": of}
+
+
+def stamp(at):
+    return at.strftime("%Y-%m-%d %H:%M:%S.123456 +0000 UTC")
+
+
+def test_a_kill_after_which_the_unit_ran_again_explains_nothing_now():
+    # Seen live: stopped by hand hours after a kill, and memory was still named.
+    kill = utcnow() - timedelta(hours=2)
+    stopped = {"running": False, "status": "exited", "restarts": 0}
+    again = of_app(
+        units={"w1-app": {**stopped, "started": stamp(kill + timedelta(hours=1))}},
+        memory=[killed(kill)],
+    )
+    assert [c["kind"] for c in again["causes"]] == ["stopped"]
+    since = of_app(
+        units={"w1-app": {**stopped, "started": stamp(kill - timedelta(hours=1))}},
+        memory=[killed(kill)],
+    )
+    assert "out_of_memory" in [c["kind"] for c in since["causes"]]
+
+
+def test_an_old_kill_is_no_cause_for_an_application_that_runs_well():
+    found = of_app(memory=[killed(utcnow() - timedelta(hours=2))])
+    assert found["causes"] == []
+
+
+def test_an_object_is_found_by_its_name_too(client):
+    # Seen live: a small model asked for "Advisories", the name the person used.
+    for name, ident in (("Uptime Kuma", "kuma"), ("uptime kuma", "kuma"), ("nuc-c", "linux:nuc-c")):
+        answer = client.get(f"/api/diagnose/objects/{name}")
+        assert answer.status_code == 200, name
+        assert answer.json()["target"]["id"] == ident
+
+
+def gone(**how):
+    return {"w1-app": {"running": False, "status": "exited", "restarts": 0, **how}}
+
+
+def test_a_stopped_unit_says_how_it_ended():
+    said = [f["text"] for f in of_app(units=gone(exit_code=7))["facts"]]
+    assert any("exit code 7" in str(x) for x in said)
+    said = [f["text"] for f in of_app(units=gone(exit_code=None))["facts"]]
+    assert any("exit code not known" in str(x) for x in said)
+    assert not any("exit code 0" in str(x) for x in said)
+
+
+def test_a_unit_that_reached_its_memory_limit_names_that_as_likely():
+    found = of_app(units=gone(exit_code=137, out_of_memory=True))
+    assert [(c["kind"], c["certainty"]) for c in found["causes"]] == [("out_of_memory", "likely")]
+    assert not any("Exit codes" in str(x) for x in found["not_checked"])
+
+
+def test_the_live_look_carries_how_a_unit_ended(client, monkeypatch):
+    from opstend.workloads.backends import UnitState
+
+    async def states(self, runner, names, **kw):
+        return {n: UnitState(False, "exited", 0, exit_code=137, out_of_memory=True) for n in names}
+
+    async def log_tail(self, runner, name, lines=60):
+        return ""
+
+    monkeypatch.setattr(podman.PodmanBackend, "states", states)
+    monkeypatch.setattr(podman.PodmanBackend, "log_tail", log_tail)
+    found = client.get("/api/diagnose/objects/kuma").json()
+    assert found["causes"][0]["kind"] == "out_of_memory"
+    assert any("exit code 137" in said["text"] for said in found["facts"])
+
+
+def test_an_application_is_found_by_the_name_its_own_service_shares(client):
+    client.rt.store.put(
+        "service", "wl-kuma", {"id": "wl-kuma", "name": "Uptime Kuma", "workload_id": "kuma"}
+    )
+    found = client.get("/api/diagnose/objects/Uptime Kuma").json()
+    assert found["target"]["kind"] == "application"

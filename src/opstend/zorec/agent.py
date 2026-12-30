@@ -116,6 +116,8 @@ Rules:
   the groups at the public entry separately. Use typed repair tools for Directory,
   publication, application settings and egress. Offer a retry once the sign-in provider
   sees the group. Use VM inventory to identify the machine and its host.
+- Asked why something failed or does not work, call diagnose_job or diagnose_object first.
+  Give the cause and the next step it names, and add no guesses of your own.
 - The VMs and containers on a machine are "VMs and containers", never "guests".
 {rules}"""
 

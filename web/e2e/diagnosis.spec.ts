@@ -99,6 +99,31 @@ test("a slow host does not hold the page back, and its late answer moves nothing
   await expect(why).toContainText("Something else now.");
 });
 
+test("a late answer with the same finding is not announced and moves nothing", async ({ page }) => {
+  await sick(page, []);
+  await page.route("**/api/diagnose/objects/kuma?live=0", (route) => route.fulfill({ json: found() }));
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/diagnose/objects/kuma", async (route) => {
+    await held;
+    await route.fulfill({ json: found({ lines_available: true, not_checked: [], facts: [{ id: "F1", text: "Right now kuma-app is exited, exit code 7" }, { id: "F2", text: "Open incident: Reboot", href: "#/" }] }) });
+  });
+  await page.goto("/#/apps/kuma");
+  const why = page.getByTestId("diagnosis");
+  const below = page.getByTestId("app-flows");
+  await expect(below).toBeVisible({ timeout: 4000 });
+  const where = () => below.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+  const before = await where();
+  answer();
+  // the lines the look brought are offered where the status stood
+  await expect(why.getByRole("button", { name: "Show log lines" })).toBeVisible();
+  await expect(why.getByRole("button", { name: "New finding, show it" })).toHaveCount(0);
+  await why.getByText("What it rests on").click();
+  await expect(why).toContainText("exit code 7");
+  await why.getByText("What it rests on").click();
+  expect(await where()).toBe(before);
+});
+
 test("a host that is down is not asked", async ({ page }) => {
   const asked: string[] = [];
   await sick(page, asked);

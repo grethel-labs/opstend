@@ -17,12 +17,6 @@
   "fr": "Vérifiez que la machine est allumée et qu'OpsTend peut la joindre",
   "it": "Controlla che la macchina sia accesa e che OpsTend possa raggiungerla"
  },
- "Exit codes of its containers and memory kills right now were not looked at.": {
-  "de": "Exit-Codes ihrer Container und Abbrüche wegen Speichermangel wurden gerade nicht angesehen.",
-  "es": "No se miraron los códigos de salida de sus contenedores ni los cierres por falta de memoria.",
-  "fr": "Les codes de sortie de ses conteneurs et les arrêts faute de mémoire n'ont pas été examinés.",
-  "it": "Non sono stati esaminati i codici di uscita dei suoi container né le chiusure per mancanza di memoria."
- },
  "Failed job “{title}”: {cause}": {
   "de": "Fehlgeschlagener Auftrag „{title}“: {cause}",
   "es": "Trabajo fallido «{title}»: {cause}",

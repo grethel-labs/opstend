@@ -103,6 +103,8 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                         "status": u.status,
                         "restarts": u.restarts,
                         "started": u.started,
+                        "exit_code": u.exit_code,
+                        "out_of_memory": u.out_of_memory,
                     }
                     for name, u in states.items()
                 }
@@ -125,6 +127,23 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         read = [str(v) for v in found if not isinstance(v, BaseException)]
         return read, len(read) == len(found)
 
+    def by_name(asked: str) -> str:
+        """The id of what is meant: a small model asks with the name the person used.
+        Only a name that one thing alone has counts."""
+        kinds = ("workload", "host", "service")
+        if any(rt.store.get(kind, asked) for kind in kinds):
+            return asked
+        found = [
+            str(doc["id"])
+            for kind in kinds
+            for doc in rt.store.list(kind)
+            # An application's own service bears its name: the application is meant.
+            if not (kind == "service" and doc.get("workload_id"))
+            and asked.casefold()
+            == str(name_of(rt.store, doc["id"]) if kind == "host" else doc.get("name")).casefold()
+        ]
+        return found[0] if len(found) == 1 else asked
+
     @app.get("/api/diagnose/objects/{object_id}", tags=["Diagnosis"])
     async def diagnose_object(
         object_id: str,
@@ -140,6 +159,7 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         asking the machine. With `lines=true` an administrator who is signed in to the web
         app gets the lines themselves (`log_lines`); tokens and AI programs never do. It
         only reads."""
+        object_id = by_name(object_id)
         doc = rt.store.get("workload", object_id)
         if doc is not None:
             w = Workload.model_validate(doc)
@@ -152,7 +172,9 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                 elif (host_doc(w.host_id or "") or {}).get("health") == "unknown":
                     no_look = tr("Its machine could not be asked now.")
                 else:
-                    no_look = tr("Whether its containers run right now was not looked at yet.")
+                    no_look = tr(
+                        "This answer is from what was stored; the containers were not asked for it."
+                    )
             services = [x for x in rt.store.list("service") if x.get("workload_id") == w.id]
             elsewhere = w.recovery_failed or {}
             may_read = s.role == Role.ADMIN and in_person(request, s)
