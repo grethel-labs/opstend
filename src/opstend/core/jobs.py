@@ -580,6 +580,8 @@ class Engine:
                 raise JobError(f"job is {job.state}, not awaiting approval")
             if takeover and actor == "policy":
                 raise JobError("the policy has approved this job already")
+            if actor == "policy" and self.waits_as_drafted(job):
+                raise JobError("only a person approves this job")
             await self._check_approval(job, actor, fingerprint, in_person=in_person, proven=proven)
             if keep is not None:
                 await keep()

@@ -11,9 +11,10 @@ import pytest
 from fastapi.routing import APIRoute
 
 from opstend import settings_control, settings_index
+from opstend.ai_tools import bridge
 from opstend.ai_tools.catalog import FOR_ZOREC
-from opstend.api.auth import Role
-from opstend.core.jobs import Job, Step
+from opstend.api.auth import Role, Session
+from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.zorec.providers import Reply
 from opstend.zorec.toolbox import Toolbox
 from test_ai_tools import Mcp, access
@@ -208,3 +209,97 @@ def test_the_log_says_that_zorec_looked_with_an_administrators_rights(client):
     ask(client, ("list_systems", {}))
     entry = next(e for e in client.rt.audit.entries() if e["action"] == "ai.tool")
     assert json.loads(json.dumps(entry["detail"]))["role"] == "admin"
+
+
+def test_the_rules_never_start_it_later_however_they_are_loosened(client):
+    wish = {"changes": {"automation/backup-first": False}}
+    before = {j["id"] for j in jobs(client)}
+    said, _results = ask(client, ("prepare_setting", wish))
+    (offer,) = said["actions"]
+    pressed = {"tool": offer["tool"], "arguments": offer["params"]}
+    assert client.post("/api/zorec/prepare", json=pressed).status_code == 200
+    (job,) = [j for j in jobs(client) if j["id"] not in before]
+    for area in client.rt.governor.policy.autonomy:
+        client.rt.governor.policy.autonomy[area] = "auto"
+    with pytest.raises(JobError, match="only a person"):
+        client.portal.call(client.rt.engine.approve, job["id"], "policy")
+    assert client.rt.engine.get(job["id"]).state == JobState.AWAITING_APPROVAL
+    # a person who starts all that waits is fine
+    started = client.post(f"/api/jobs/{job['id']}/approve", json={})
+    assert started.status_code == 200, started.text
+
+
+# Reading tools that are not compared, and why.
+NOT_COMPARED = {
+    "probe_application_https": "reaches the network",
+    "check_publication": "looks the name up in the network",
+    "inspect_software_source": "reaches the network",
+    "model_table_inspect": "reaches the network",
+    "get_update_review": "the demo has no review",
+}
+# Reading tools whose answer an administrator's rights change, and why that is wanted.
+DIFFERS: dict[str, str] = {}
+
+
+def test_zorec_reads_nothing_more_with_an_administrators_rights(client):
+    """What a route shows an administrator only does not reach the model on the way."""
+    private = {"changes": {"notifications/server": "https://private.example.net/topic"}}
+    assert client.post("/api/settings/changes", json=private).status_code == 200
+    person = Session("", "demo", "Demo", Role.ADMIN, "", float("inf"), "en")
+    boxes = [
+        Toolbox(client.app, person, client.rt.audit.record, in_person=in_web)
+        for in_web in (False, True)
+    ]
+    assert [b.session.role for b in boxes] == [Role.OPERATOR, Role.ADMIN]
+
+    def ids(path):
+        found = client.get(path).json()
+        items = (
+            found
+            if isinstance(found, list)
+            else next(v for v in found.values() if isinstance(v, list))
+        )
+        return [{"id": x["id"]} for x in items]
+
+    hosts, guests, apps = ids("/api/hosts"), ids("/api/guests"), ids("/api/workloads")
+    job_ids = ids("/api/jobs")
+    asked = {
+        **dict.fromkeys(("get_system", "memory_guard_status", "host_storage"), hosts),
+        "get_vm_or_container": guests,
+        **dict.fromkeys(
+            (
+                "get_application",
+                "inspect_application_access",
+                "list_application_backups",
+                "list_update_reviews",
+            ),
+            apps,
+        ),
+        **dict.fromkeys(("get_job", "diagnose_job"), job_ids),
+        "diagnose_object": hosts + apps + ids("/api/services"),
+        "get_proxmox_firewall": [{"cluster": "home"}],
+        "check_directory_group": [{"group": "family"}],
+        "search_docs": [{"q": "backup"}],
+        "explain_network_path": [{"src": guests[0]["id"], "dst": guests[1]["id"]}],
+    }
+
+    async def read(box, tool, arguments):
+        try:
+            return await bridge.call(client.app, box.session, tool, arguments)
+        except bridge.ToolError as exc:
+            return f"refused: {exc}"
+
+    differs = set()
+    for tool in boxes[1].looking():
+        if tool.name in NOT_COMPARED:
+            continue
+        assert tool.name in asked or not tool.required, f"compare or except {tool.name}"
+        for arguments in asked.get(tool.name, [{}]):
+            # The demo's jobs move on by themselves: asked again as operator, so that a
+            # change between two calls is not taken for a difference of rights.
+            operator, admin, again = (
+                client.portal.call(read, b, tool, arguments) for b in (boxes[0], boxes[1], boxes[0])
+            )
+            if admin not in (operator, again):
+                differs.add(tool.name)
+    assert differs == set(DIFFERS)
