@@ -346,6 +346,18 @@ def test_a_file_that_cannot_be_read_is_still_said_and_nothing_is_set_aside(root)
     assert snapshots_of(NEWER) == [], "what was stored of it must never count as a backup"
 
 
+def test_an_incomplete_snapshot_that_cannot_be_removed_is_said(root):  # noqa: F811
+    made(OLDER, os.urandom(1000))
+
+    def removes_nothing(argv, **kw):
+        if "forget" in argv:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return subprocess.run(argv, **kw)
+
+    with pytest.raises(backup_store.StoreError, match="stayed in the repository"):
+        with_an_unreadable_file(NEWER, removes_nothing)
+
+
 def test_after_a_backup_that_failed_on_a_damaged_repository_no_part_of_it_stays(root):  # noqa: F811
     made(OLDER, os.urandom(200_000))
     for pack in packs():

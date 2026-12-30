@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import pytest
 
 from opstend.selfmanage import backups as planner
-from opstend.workloads import locations
+from opstend.workloads import locations, outside
 from opstend.workloads.backups import Backup
 from test_backups import app
 from test_dr_verify import RESTIC_DAMAGED, WHERE, Damaged, ops
@@ -146,3 +146,20 @@ async def test_the_places_a_copy_follows_to_are_told_apart():
         "10.0.0.5 (http://10.0.0.5:3900/a)",
         "10.0.0.5 (http://10.0.0.5:3900/b)",
     ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"), [("incomplete", "is incomplete"), ("gone", "no such copy in")]
+)
+async def test_a_copy_that_is_not_brought_back_says_why_in_the_users_language(
+    monkeypatch, kind: str, words: str
+):
+    made, _ = ops(CannotFetch())
+    made.side = lambda host: [type("S", (), {"runner": CannotFetch()})()]  # type: ignore
+
+    async def refuse(*args, **kwargs):
+        raise outside.Refused("there is no such copy", kind)
+
+    monkeypatch.setattr(made, "storage_call", refuse)
+    with pytest.raises(RuntimeError, match=words):
+        await made.fetch_outside("notes", "aa11" * 16, "n", "l1")

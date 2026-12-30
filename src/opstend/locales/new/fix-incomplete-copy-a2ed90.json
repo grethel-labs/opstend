@@ -1,0 +1,14 @@
+{
+ "There is no such copy in {place}.": {
+  "de": "Diese Kopie gibt es in {place} nicht.",
+  "es": "Esa copia no existe en {place}.",
+  "fr": "Cette copie n'existe pas dans {place}.",
+  "it": "Questa copia non esiste in {place}."
+ },
+ "This copy in {place} is incomplete and is not brought back. Choose another copy.": {
+  "de": "Diese Kopie in {place} ist unvollständig und wird nicht zurückgeholt. Wähle eine andere Kopie.",
+  "es": "Esta copia en {place} está incompleta y no se recupera. Elige otra copia.",
+  "fr": "Cette copie dans {place} est incomplète et n'est pas rapatriée. Choisissez une autre copie.",
+  "it": "Questa copia in {place} è incompleta e non viene recuperata. Scegli un'altra copia."
+ }
+}
