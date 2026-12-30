@@ -70,7 +70,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
+from opstend.workloads.backends import backend_for, proxmox_lxc, traits_of, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, doubted, other_host_away, storage_node
 from opstend.workloads.backups import (
@@ -1408,7 +1408,7 @@ def routes(
     ) -> lost.Found | None:
         """The machine of this name on the server that no record points at, if any. A
         preview is asked again at every keystroke: it waits shortly and remembers."""
-        if w.runtime not in VM_RUNTIMES or w.environment == Environment.SANDBOX:
+        if not traits_of(w.runtime).own_machine or w.environment == Environment.SANDBOX:
             return None
         ask = lost.asker(rt, str(w.runtime))
         if quickly:
@@ -2666,7 +2666,7 @@ def routes(
         """Where a failed installation left an unfinished VM, discarding is a job that
         deletes exactly that one, approved by a person. Returns its id, else "". None: the
         server did not answer, so there may be one that nobody knows of."""
-        if w.runtime not in VM_RUNTIMES or w.guest or not w.host_id:
+        if not traits_of(w.runtime).own_machine or w.guest or not w.host_id:
             return ""
         vmid = await declined.unfinished_machine(rt, w.model_dump(mode="json"), w.host_id)
         if not vmid:

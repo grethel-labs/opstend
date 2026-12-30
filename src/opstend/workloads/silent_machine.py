@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads import comeback, guests
-from opstend.workloads.backends import VM_RUNTIMES, proxmox_vm, runtime_of
+from opstend.workloads.backends import proxmox_vm, runtime_of, traits_of
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import volume_owners
 
@@ -35,7 +35,7 @@ def _move(rt: Runtime, job_id: str) -> comeback.Mark | None:
         if mark.job != job_id or mark.back or not mark.after.get("guest"):
             continue
         before, after = Workload.model_validate(mark.before), Workload.model_validate(mark.after)
-        if runtime_of(after) == "proxmox-vm" and runtime_of(before) not in VM_RUNTIMES:
+        if runtime_of(after) == "proxmox-vm" and not traits_of(before.runtime).own_machine:
             return mark
     return None
 

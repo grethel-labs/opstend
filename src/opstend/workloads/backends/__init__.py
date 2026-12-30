@@ -303,8 +303,10 @@ def offered(
 
 
 def traits_of(runtime: str) -> Traits:
-    """What is so with every application of this runtime ("" is the default one)."""
-    return load(runtime or DEFAULT_RUNTIME).traits
+    """What is so with every application of this runtime ("" is the default one). Nothing
+    is known of one this version does not have: a newer node may have stored it."""
+    name = runtime or DEFAULT_RUNTIME
+    return load(name).traits if name in RUNTIMES else Traits()
 
 
 def why_not(w: Workload, what: Can) -> str:

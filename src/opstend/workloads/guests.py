@@ -1,4 +1,4 @@
-"""The guest of an application whose runtime is a VM (`backends.VM_RUNTIMES`).
+"""The guest of an application that has a machine of its own (`backends.Traits`).
 
 Installing such an application first makes the guest (`make`): a VM on the host the person
 chose, joined to the fleet as a managed node without a vote. The application then goes to
@@ -29,12 +29,6 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 JOIN_WAIT_S = 180.0
-
-
-def is_vm(w: Workload) -> bool:
-    from opstend.workloads.backends import VM_RUNTIMES
-
-    return w.runtime in VM_RUNTIMES
 
 
 def _server_node(rt: Runtime, host_id: str) -> str:

@@ -18,7 +18,7 @@ from opstend.core.jobs import JobState
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads import declined, guests, manager
-from opstend.workloads.backends import VM_RUNTIMES, vm
+from opstend.workloads.backends import traits_of, vm
 from opstend.workloads.models import Workload, WorkloadState
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ async def look(rt: Runtime, job: Job) -> None:
     look is not lost when leadership changes again meanwhile (`resume`)."""
     workload_id = _installation(job)
     doc = rt.store.get("workload", workload_id) if workload_id else None
-    if job.ended_by or doc is None or doc.get("runtime") not in VM_RUNTIMES:
+    if job.ended_by or doc is None or not traits_of(doc.get("runtime") or "").own_machine:
         return
     note = {"id": job.id, "since": time.time(), "tried": 0.0, "unanswered": False}
     await rt.write({"op": "put", "kind": KIND, "id": job.id, "data": note})

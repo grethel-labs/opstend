@@ -210,13 +210,13 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
     if why := offered.get(runtime, ""):
         return why
     # Where no port can be passed on to a virtual machine (#921, #926).
-    if runtime in backends.VM_RUNTIMES and _port_would_stop(w, runtime, store):
+    if backends.traits_of(runtime).own_machine and _port_would_stop(w, runtime, store):
         return tr(
             "{name} cannot move into a virtual machine yet: it is reached at a port of its "
             "host, and that port would stop answering after the move.",
             name=w.name,
         )
-    if runtime in backends.VM_RUNTIMES and _tied_to_others(w, store):
+    if backends.traits_of(runtime).own_machine and _tied_to_others(w, store):
         return tr(
             "{name} cannot move into a virtual machine: it and other applications reach each "
             "other directly, and that only works on the same host.",
@@ -417,7 +417,7 @@ class Relocate:
                     names=", ".join(names),
                 )
             )
-        if runtime in backends.VM_RUNTIMES:
+        if backends.traits_of(runtime).own_machine:
             there = w.model_copy(update={"runtime": runtime})
             more += await guest_reach.notes(self.rt, there, str(w.host_id))
         if runtime == "proxmox-vm" and _port_in_use(w, self.rt.store):
@@ -434,7 +434,7 @@ class Relocate:
                 **said,
             )
             return joined([moved, *more], " ")
-        if runtime in backends.VM_RUNTIMES and not _port_in_use(w, self.rt.store):
+        if backends.traits_of(runtime).own_machine and not _port_in_use(w, self.rt.store):
             moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back.",
@@ -462,7 +462,7 @@ class Relocate:
         target = relocate.Target(
             backend=load(runtime, {"rt": self.rt}), side=side, workload=moved, runtime=runtime
         )
-        if runtime in backends.VM_RUNTIMES:
+        if backends.traits_of(runtime).own_machine:
             _guest_hooks(self.rt, target, str(w.host_id))
         return target
 

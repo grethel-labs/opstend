@@ -18,7 +18,7 @@ from opstend.core.jobs import PERSON, Context, JobError, Step
 from opstend.core.policy import Category
 from opstend.i18n import joined, said, tr
 from opstend.workloads import comeback, relocate
-from opstend.workloads.backends import VM_RUNTIMES, backend_for, runtime_of, vm
+from opstend.workloads.backends import backend_for, runtime_of, traits_of, vm
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import _address
 from opstend.workloads.plan import volume_owners
@@ -56,7 +56,7 @@ def _made(mark: comeback.Mark) -> bool:
     """Whether the new place exists: a VM is known only once it was made, and units on
     the same computer under the same backend would be the old ones."""
     before, after = _sides(mark)
-    if runtime_of(after) in VM_RUNTIMES:
+    if traits_of(after.runtime).own_machine:
         return bool(after.guest)
     return after.host_id != before.host_id or backend_for(after).name != backend_for(before).name
 
@@ -149,7 +149,7 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
                 discard = True
         else:
             await _remove_new(ops, after)
-    elif runtime_of(after) in VM_RUNTIMES:
+    elif traits_of(after.runtime).own_machine:
         notes.append(
             tr(
                 "A virtual machine or system container {name} may have been left half made "
@@ -362,7 +362,7 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
                 host=name_of(rt.store, before.host_id or ""),
             )
         )
-        if not _made(mark) and runtime_of(after) in VM_RUNTIMES:
+        if not _made(mark) and traits_of(after.runtime).own_machine:
             told.append(
                 tr(
                     "A half made virtual machine or system container may be left on {host}.",

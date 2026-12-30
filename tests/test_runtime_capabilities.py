@@ -9,12 +9,16 @@ for it. A place that asks its backend goes from both lists.
 import ast
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from opstend import i18n
-from opstend.workloads import backends, backups
+from opstend import actions, i18n
+from opstend.core.models import Host, Platform
+from opstend.core.store import Store
+from opstend.workloads import backends, backups, relocate, removal
 from opstend.workloads.backends import Can, Traits
+from opstend.workloads.models import Workload
 
 ROOT = Path(__file__).parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests/runtime_contract")]
@@ -44,11 +48,9 @@ PODMAN = only("podman")  # also what an empty name stands for
 
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
-    ("actions.py", "LiveBackend._deploy_from_sandbox"): [MACHINE, MACHINE],
     ("actions.py", "LiveBackend._ports_taken_on"): [BEHIND],
-    ("actions.py", "LiveBackend._remove"): [MACHINE],
     ("actions.py", "LiveBackend._reshape"): [LXC],
-    ("actions.py", "LiveBackend._workload"): [BEHIND, MACHINE, Can.OWN_GATEWAY, BEHIND],
+    ("actions.py", "LiveBackend._workload"): [BEHIND, Can.OWN_GATEWAY, BEHIND],
     ("actions.py", "_and_new_ports"): [BEHIND],
     ("actions.py", "_pause"): [Can.READ_WHILE_RUNNING],
     ("actions.py", "brief"): [PODMAN],
@@ -57,8 +59,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("api/containers_api.py", "chosen_runtime"): [PODMAN, MACHINE, PODMAN],
     ("api/containers_api.py", "runtimes_for"): [PODMAN],
     ("api/workloads.py", "made_on"): [PVE, LXC],
-    ("api/workloads.py", "routes.discard_with_machine"): [MACHINE],
-    ("api/workloads.py", "routes.look_lost"): [MACHINE],
     ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
     ("appaccess.py", "network_limit_refusal"): [Can.SEE_CALLERS],
@@ -93,12 +93,10 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guest_reach.py", "through_host"): [BEHIND],
     ("workloads/guests.py", "action"): [PVE],
     ("workloads/guests.py", "backend_of"): [PVE],
-    ("workloads/guests.py", "is_vm"): [MACHINE],
     ("workloads/guests.py", "make"): [PVE],
     ("workloads/guests.py", "unmake"): [PVE, PVE],
     ("workloads/host_ufw.py", "_look"): [SHARES],
     ("workloads/lost.py", "asker"): [PVE],
-    ("workloads/made_machine.py", "look"): [MACHINE],
     ("workloads/manager.py", "address_refusal"): [
         Can.FIXED_ADDRESS,
         Can.OWN_GATEWAY,
@@ -109,25 +107,12 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/plan.py", "read_only_stopped"): [Can.READ_WHILE_RUNNING],
     ("workloads/plan.py", "volume_ref"): [LXC],
     ("workloads/relocate.py", "_set_policies"): [PODMAN],
-    ("workloads/relocate.py", "preview"): [MACHINE],
     ("workloads/relocate.py", "restore_forwarders"): [SHARES],
-    ("workloads/relocate_job.py", "Relocate._target"): [PODMAN, MACHINE],
-    ("workloads/relocate_job.py", "Relocate.preview"): [
-        Can.READ_WHILE_RUNNING,
-        MACHINE,
-        PVE,
-        MACHINE,
-    ],
+    ("workloads/relocate_job.py", "Relocate.preview"): [Can.READ_WHILE_RUNNING, PVE],
     # Asked for machines only, and shown so far for those of Proxmox.
     ("workloads/relocate_job.py", "_port_would_stop"): [PVE],
-    ("workloads/relocate_job.py", "refusal"): [MACHINE, MACHINE],
     ("workloads/removal.py", "_machine"): [PVE, PVE],
-    ("workloads/removal.py", "_old"): [MACHINE],
-    ("workloads/removal.py", "drop_old"): [MACHINE],
-    ("workloads/runtime_resume.py", "_made"): [MACHINE],
-    ("workloads/runtime_resume.py", "_what"): [MACHINE],
-    ("workloads/runtime_resume.py", "go_back"): [MACHINE],
-    ("workloads/silent_machine.py", "_move"): [PVE, MACHINE],
+    ("workloads/silent_machine.py", "_move"): [PVE],
     ("workloads/update_ops.py", "UpdateOps._switch"): [VOLUMES],
 }
 # Read otherwise: a constant, which has a test of its own below, and the web app, which
@@ -214,6 +199,66 @@ def test_every_refusal_of_a_row_is_known():
 
 def test_a_sandbox_is_there_where_it_is_said():
     assert {r or backends.DEFAULT_RUNTIME for r in backups.SANDBOXED} == answer(Can.TRY_ON_COPY)
+
+
+def test_nothing_is_known_of_a_runtime_of_a_later_version():
+    """A newer node may have stored one while the fleet updates."""
+    assert backends.traits_of("later") == Traits()
+    assert backends.traits_of("") == backends.load(backends.DEFAULT_RUNTIME).traits
+
+
+class Quiet:
+    """A host on which nothing may be run."""
+
+    async def run(self, argv: list[str], **kw: object) -> None:
+        raise AssertionError(f"ran {argv}")
+
+
+def later(**kw: object) -> Workload:
+    return Workload.model_validate(
+        {"id": "notes", "name": "Notes", "runtime": "later", "host_id": "linux:a", **kw}
+    )
+
+
+@pytest.mark.parametrize("params", [{"action": "deploy"}, {"action": "deploy", "fresh": True},
+                                    {"action": "remove"}, {"action": "remove", "purge": True}])  # fmt: skip
+async def test_a_runtime_of_a_later_version_is_neither_started_nor_deleted(params: dict):
+    store = Store(":memory:")
+    host = Host(id="linux:a", name="a", platform=Platform.LINUX, address="10.0.0.1")
+    store.put("host", host.id, host)
+    store.put("workload", "notes", later())
+    asked: list[str] = []
+
+    async def machines(action: str, p: dict) -> dict:
+        asked.append(action)
+        return {}
+
+    async def write(op: dict) -> None:
+        store.put(op["kind"], op["id"], op["data"])
+
+    live = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=Quiet())})
+    live.guests, live.write = machines, write
+    params = dict(params)
+    with pytest.raises(ValueError, match="unknown runtime 'later'"):
+        await live._workload(f"workload.{params.pop('action')}", {"workload": "notes", **params})
+    assert not asked and store.get("workload", "notes")["runtime"] == "later"
+
+
+async def test_an_old_copy_of_a_runtime_of_a_later_version_is_kept(monkeypatch):
+    store = Store(":memory:")
+    store.put("host", "linux:a", {"id": "linux:a", "name": "a"})
+    now = later(runtime="", host_id="linux:b")
+    held = relocate.Relocation(
+        workload="notes", from_runtime="later", to_runtime="podman", from_host="linux:a",
+        to_host="linux:b", state=relocate.State.HELD, before=later().model_dump(mode="json"),
+    )  # fmt: skip
+    store.put(relocate.KIND, "notes", held)
+    monkeypatch.setattr(
+        removal.guest_reach, "side_of", lambda rt, h: (SimpleNamespace(runner=Quiet()), None)
+    )
+    with pytest.raises(ValueError, match="unknown runtime 'later'"):
+        await removal.drop_old(SimpleNamespace(store=store), now)
+    assert store.get(relocate.KIND, "notes")
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
