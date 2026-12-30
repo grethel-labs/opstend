@@ -985,22 +985,25 @@ def _that_save(app: str, container: str, volumes: list[Volume]) -> list[str]:
     return [n for n, facts in found.items() if facts is not None and facts[0] == app and facts[1]]
 
 
-def stop_to_save(containers: list[str]) -> None:
+def stop_to_save(containers: list[str]) -> list[str]:
     """Before the data of running containers is closed: end them, so that they write what
-    they still keep in memory. Refuses when one does not end, and lets the others run on."""
-    grace = GRACE_S
+    they still keep in memory. Refuses when one does not end, and lets the others run on.
+    Returns their IDs: another container may have their name when they start again."""
+    grace, ids = GRACE_S, []
     for name in containers:
-        found = _podman("container", "inspect", "--format", "json", name)
-        asked = ((found or [{}])[0].get("Config") or {}).get("StopTimeout")
+        found = (_podman("container", "inspect", "--format", "json", name) or [{}])[0]
+        asked = (found.get("Config") or {}).get("StopTimeout")
         grace = max(grace, min(int(asked or 0), LONGEST_S))
+        ids.append(str(found.get("Id") or name))
     with contextlib.suppress(subprocess.TimeoutExpired):  # what still runs is looked at below
         subprocess.run(
             ["podman", "stop", "--time", str(grace), *containers],  # noqa: S607
             check=False, capture_output=True, text=True, timeout=grace + 120,
         )  # fmt: skip
     if any((now := container_facts(name)) is not None and now[1] for name in containers):
-        _run_again(containers)
+        _run_again(ids)
         raise Refused("runs_on")
+    return ids
 
 
 def _run_again(containers: list[str]) -> None:
@@ -1019,9 +1022,8 @@ def _close_all(
 ) -> dict[str, Any]:
     """The end of `prepare`: what runs with the data saves it and ends, then it is closed.
     If that fails half way, everything is as before."""
-    ran = _that_save(app, container, volumes)
-    if ran:
-        stop_to_save(ran)
+    running = _that_save(app, container, volumes)
+    ran = stop_to_save(running) if running else []
     try:
         return {v.name: close(v, records, disk, by=container, ran=ran) for v in volumes}
     except BaseException:

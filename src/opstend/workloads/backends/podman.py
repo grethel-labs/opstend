@@ -50,6 +50,18 @@ def is_podman(argv: list[str]) -> bool:
     return argv[:1] == ["podman"]
 
 
+def made(argv: list[str]) -> str:
+    """The container a plan's command creates or runs, or nothing."""
+    return argv[argv.index("--name") + 1] if is_podman(argv) and "--name" in argv else ""
+
+
+def started(argv: list[str]) -> str:
+    """The container a plan's command starts, or nothing."""
+    if argv[:2] == ["podman", "start"]:
+        return argv[-1]
+    return made(argv) if "run" in argv[:4] else ""
+
+
 def is_pull(argv: list[str]) -> bool:
     """Whether a plan's command downloads an image."""
     return argv[:2] == ["podman", "pull"]

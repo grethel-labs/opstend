@@ -21,6 +21,7 @@ from opstend.workloads.models import (
 )
 from opstend.workloads.plan import (
     candidates,
+    container_names,
     isolation_summary,
     match_devices,
     parse_udev,
@@ -618,7 +619,103 @@ async def test_a_failing_secret_still_undoes_the_plan():
     host = Broken("4.9.3")
     with pytest.raises(RuntimeError, match="disk full"):
         await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
-    assert ["podman", "network", "rm", "-f", "opstend-wl-vault"] in host.calls
+    assert ["podman", "network", "rm", "opstend-wl-vault"] in host.calls
+
+
+class FailingHost(SecretHost):
+    """Podman of a host whose containers, networks and secrets are remembered. `fails`: the
+    container that cannot be made."""
+
+    def __init__(self, fails, containers=(), networks=(), secrets=(), blind=False):
+        super().__init__("5.4.2", secrets)
+        self.fails, self.blind = fails, blind
+        self.containers, self.networks = dict.fromkeys(containers, "old"), set(networks)
+
+    async def run(self, argv, **kw):
+        from opstend.adapters.runner import Result
+
+        words = argv[1:3] if argv[0] == "podman" else []
+        if words[:1] == ["inspect"]:
+            if self.blind:
+                return Result(argv, 124, "", "timed out")
+            lines = [f"{n}\ttrue\trunning\t0\t{{}}" for n in argv if n in self.containers]
+            return Result(argv, 0, "\n".join(lines), "")
+        if words == ["network", "create"]:
+            if argv[-1] in self.networks:
+                return Result(argv, 125, "", "Error: network already exists")
+            self.networks.add(argv[-1])
+        elif words == ["network", "rm"]:
+            assert "-f" not in argv, "it would take the containers in it along"
+            self.networks.discard(argv[-1])
+        elif words[:1] == ["rm"]:
+            self.containers.pop(argv[-1], None)
+        elif "--name" in argv and argv[0] == "podman":
+            name = argv[argv.index("--name") + 1]
+            if name == self.fails:
+                return Result(argv, 125, "", "Error: disk full")
+            self.containers[name] = "new"
+        return await super().run(argv, **kw)
+
+
+def vault_app():
+    w = CATALOG["vaultwarden"].instantiate("vault", "Safe", {}, {"admin_token": "s1"})
+    w.secrets = {"KEY": "s1"}
+    return w
+
+
+async def failed_plan(w, host):
+    from opstend.workloads import manager
+
+    with pytest.raises(RuntimeError, match="disk full") as failed:
+        await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    return str(failed.value)
+
+
+async def test_a_failed_first_installation_leaves_nothing():
+    w = vault_app()
+    host = FailingHost(w.container(w.services[-1].name))
+    said = await failed_plan(w, host)
+    assert (host.containers, host.networks, host.secrets) == ({}, set(), {})
+    assert "Not everything" not in said
+
+
+@pytest.mark.parametrize("blind", [False, True])
+async def test_a_failed_plan_takes_away_only_what_it_made(blind):
+    """The container from before runs on: with `network rm -f` it would go with its network,
+    and it could not start again without its secret."""
+    w = vault_app()
+    old = w.container(w.services[0].name)
+    host = FailingHost(old, [old], [w.network_name], ["opstend-vault-key"], blind)
+    said = await failed_plan(w, host)
+    assert host.containers[old] == "old"
+    assert w.network_name in host.networks and "opstend-vault-key" in host.secrets
+    assert ("Not everything" in said) is blind, "what cannot be seen is not promised"
+
+
+async def test_what_took_the_place_of_a_running_container_stays_when_the_plan_fails():
+    """The one before it is gone: without its entry nobody would reach the application."""
+    from test_backups import app
+
+    w = app()
+    db, web = (w.container(s.name) for s in w.services)
+    entry = next(c for c in container_names(w) if c not in (db, web))
+    host = FailingHost(entry, [db, web], [w.network_name])
+    await failed_plan(w, host)
+    assert host.containers == {db: "new", web: "new"}
+
+
+async def test_a_failed_plan_says_what_does_not_run_any_more():
+    w = vault_app()
+    old = w.container(w.services[0].name)
+
+    class Replaced(FailingHost):
+        async def run(self, argv, **kw):
+            if "--replace" in argv:
+                self.containers.pop(argv[argv.index("--name") + 1], None)
+            return await super().run(argv, **kw)
+
+    said = await failed_plan(w, Replaced(old, [old], [w.network_name]))
+    assert f"{old} may not run any more" in said and "Start the application again" in said
 
 
 # --- a small single node -------------------------------------------------------------------

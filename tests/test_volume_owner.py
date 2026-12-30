@@ -626,7 +626,7 @@ def test_without_its_container_only_the_applications_own_volume_is_closed(monkey
 # --- the container there is saves its data before it is closed -------------------------------
 
 
-def saving(monkeypatch, tmp_path, *, running, ends=True, asks=None):
+def saving(monkeypatch, tmp_path, *, running, ends=True, asks=None, ident=None):
     """A container that writes its data when it is told to stop, as databases do."""
     v = facts(monkeypatch, tmp_path, running=running)
     records, disk = Records(tmp_path / "records"), FakeDisk()
@@ -637,7 +637,11 @@ def saving(monkeypatch, tmp_path, *, running, ends=True, asks=None):
         seen.append(f"{' '.join(argv[1:])}: {closed}")
         if argv[1] in ("stop", "start") and ends:
             facts(monkeypatch, tmp_path, running=argv[1] == "start")
-        out = json.dumps([{"Config": {"StopTimeout": asks}}]) if argv[1] == "container" else ""
+        out = (
+            json.dumps([{"Id": ident, "Config": {"StopTimeout": asks}}])
+            if argv[1] == "container"
+            else ""
+        )
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     monkeypatch.setattr(vo.subprocess, "run", podman)
@@ -687,6 +691,14 @@ def test_what_shares_the_data_saves_it_too(monkeypatch, tmp_path):
     assert seen[-1] == "stop --time 30 notes-db notes-worker: open"
     vo.handle({"action": "open", **ask}, records, disk)
     assert next(x for x in seen if x.startswith("start")) == "start notes-db: open"
+
+
+def test_the_new_container_is_not_started_in_place_of_the_old_one(monkeypatch, tmp_path):
+    """It has the name of the one that was stopped, but the data is not its own yet."""
+    ask, records, disk, seen = saving(monkeypatch, tmp_path, running=True, ident="1a2b")
+    vo.handle({"action": "prepare", **ask}, records, disk)
+    vo.handle({"action": "open", **ask}, records, disk)
+    assert seen[-1] == "start 1a2b: open"
 
 
 def test_what_another_application_runs_is_left_alone(monkeypatch, tmp_path):
