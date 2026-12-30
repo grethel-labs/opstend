@@ -5255,7 +5255,7 @@ class LiveBackend:
     async def _remove(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         """Remove an application, with `purge` with its data: also where the machine made
         for it does not answer any more (#930), and the old copy a move left behind."""
-        from opstend.workloads import comeback, removal
+        from opstend.workloads import comeback, manager, removal
 
         # Before anything goes: an application whose machine a sandbox entry names too
         # would lose its data and keep the machine.
@@ -5287,14 +5287,15 @@ class LiveBackend:
             doc.update(state="stopped", keep_stopped=True)
             await self._save_workload(doc)
         silent = machine and here is None
+        killed: list[str] = []
         if here is not None:
             try:
-                await backend_for(wl).remove(wl, here.runner, purge)
+                killed = await backend_for(wl).remove(wl, here.runner, purge)
             except Exception:
                 if not machine:
                     raise
                 silent = True  # its data goes with the machine
-        notes: list[str] = []
+        notes: list[str] = [manager.killed_text(killed)] if killed else []
         shared_with: list[str] = []
         if wl.guest and self.guests is not None:
             done = await self.guests("unmake", {"workload": wl.id, "purge": purge})
@@ -5541,7 +5542,7 @@ class LiveBackend:
             await _address(runner, "add", wl.address)
         await self._restart_policy(wl, runner, names, "always")
         if what == "restart":
-            await backend.restart(runner, names)
+            await backend.restart(runner, names, wl.network_name)
         else:
             await backend.start_all(runner, names, wl.network_name)
 
@@ -5647,7 +5648,7 @@ class LiveBackend:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[wl.host_id].runner
         backend = backend_for(wl)
-        result = await backend.restart(runner, backend.units(wl), check=False)
+        result = await backend.restart(runner, backend.units(wl), wl.network_name, check=False)
         redeployed = result.code != 0
         # The containers that are there start as they were made. Making them anew, and
         # passing settings on, takes a definition this version can read (#1068).

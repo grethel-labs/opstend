@@ -962,7 +962,7 @@ def look(
 
 def stop(container: str) -> None:
     subprocess.run(
-        ["podman", "stop", "--time", "10", container],  # noqa: S607
+        ["podman", "stop", "--time", str(GRACE_S), container],  # noqa: S607
         check=False, capture_output=True, text=True, timeout=120,
     )  # fmt: skip
 

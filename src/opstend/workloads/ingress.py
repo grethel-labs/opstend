@@ -47,6 +47,16 @@ def container_name(workload: str, port: int) -> str:
     return f"{workload}-in-{port}"
 
 
+# A forwarder takes no new connection once it is told to stop, and waits for those there are.
+# They end anyway: the application behind it stops as well. The public entry keeps its
+# connections open, so a longer time would be waited for in full, with the port closed.
+STOP_S = 5
+
+
+def is_forwarder(name: str) -> bool:
+    return _FORWARDER.fullmatch(name) is not None
+
+
 def config_name(workload: str, port: int) -> str:
     return f"opstend-{container_name(workload, port)}-config"
 

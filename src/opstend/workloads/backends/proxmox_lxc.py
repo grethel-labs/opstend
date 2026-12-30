@@ -808,10 +808,10 @@ class ProxmoxLxcBackend:
             if "invalid request" not in str(exc):
                 raise
 
-    async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
+    async def remove(self, w: Workload, runner: Runner, purge: bool) -> list[str]:
         from opstend.workloads import manager
 
-        await manager.remove(w, runner, purge)
+        return await manager.remove(w, runner, purge)
 
     def units(self, w: Workload) -> list[str]:
         names = [f"{w.id}-egress"] if w.through_proxy() else []
@@ -911,7 +911,12 @@ class ProxmoxLxcBackend:
     ) -> None:
         await self.call(
             runner,
-            {"action": "power", "verb": "stop", "names": names, "grace": grace or 10},
+            {
+                "action": "power",
+                "verb": "stop",
+                "names": names,
+                "grace": 30 if grace is None else grace,
+            },
             timeout=timeout,
             check=check,
         )
@@ -929,7 +934,9 @@ class ProxmoxLxcBackend:
         )
         return set(found["down"]) if "down" in found else None
 
-    async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
+    async def restart(
+        self, runner: Runner, names: list[str], network: str = "", *, check: bool = True
+    ) -> Result:
         argv = ["lxc-guest", "restart", *names]
         try:
             await self.call(

@@ -174,7 +174,7 @@ async def test_repair_restarts_or_deploys_again_when_containers_are_gone(monkeyp
         result = await backend.call("service.restart", {"service": service["id"]})
         assert result == {"redeployed": redeployed}
         ran = [" ".join(argv) for argv in podman.calls]
-        assert any(c.startswith("podman restart who-web") for c in ran)
+        assert any(c.startswith("podman restart --time 30 who-web") for c in ran)
         assert any(c.startswith("podman run") for c in ran) is redeployed
         assert store.get("service", "wl-who")["checks"] == []
 

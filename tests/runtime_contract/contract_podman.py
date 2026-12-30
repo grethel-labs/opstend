@@ -201,6 +201,7 @@ class PodmanHost(Runner):
                     "2026-01-01 00:00:00 +0000 UTC", "0" if c.running else "143", "false",
                 ]),
                 "{{.ImageDigest}}": DIGEST,
+                "{{.Config.StopTimeout}}": "10",
                 "{{json .State.Health}}": json.dumps(health),
                 "{{.Config.Healthcheck.Interval}}": "0s",
                 "{{json .HostConfig.IDMappings}}": json.dumps({"UidMap": ["0:100000:1024"]}),
