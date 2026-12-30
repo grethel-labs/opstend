@@ -50,6 +50,17 @@ def test_every_loss_is_named_by_what_a_person_knows(tmp_path):
     }
 
 
+def test_a_limited_name_behind_an_entry_in_a_machine_is_named_with_the_way_out(tmp_path):
+    store = _store(tmp_path)
+    assert ("app.example.org", "caller") not in _lost(tmp_path, "1.213.5")
+    store.put("workload", "e", {"id": "e", "adapter": "caddy", "guest": {"server": "node-a"}})
+    assert ("app.example.org", "caller") in _lost(tmp_path, "1.213.5")
+    assert ("app.example.org", "caller") not in _lost(tmp_path, "1.213.6")
+    told = going_back.said([("app.example.org", "caller")])
+    assert "app.example.org" in told and "everyone who reaches the public entry" in told
+    assert "back to its server first" in told and "sign in" in told
+
+
 def test_only_what_the_version_asked_for_does_not_know(tmp_path):
     _store(tmp_path)
     assert _lost(tmp_path, "1.119.0") == {

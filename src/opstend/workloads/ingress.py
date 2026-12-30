@@ -13,6 +13,7 @@ from pydantic import Field, IPvAnyAddress
 from opstend.core.models import Model
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr
+from opstend.workloads.backends import TOLD
 from opstend.workloads.models import ID, Egress, Workload
 
 IMAGE = "docker.io/library/haproxy:3.2.28-alpine"
@@ -69,12 +70,20 @@ def config(
     proxy: str | None = None,
     bind: str = "",
     sources: tuple[str, ...] = (),
+    callers: bool = False,
 ) -> str:
     """The forwarder's configuration. It names the service and resolves it again when the
     service is made anew; for a service in a guest of its own, `address` is where the guest
     is (an address, never a name) and `target_port` the port it listens on there. A
     forwarder in its host's own network listens on `bind` only ("address:port"). With
-    `sources`, a connection from any other address is closed at once."""
+    `sources`, a connection from any other address is closed at once.
+
+    `callers`: what listens there is the entry's TLS port, which may take the client's address
+    ahead of the bytes. haproxy itself finds out whether it does: plain HTTP sent to a TLS
+    port behind that header is answered (400) only where the header was understood. Where it
+    is not (an earlier version set Caddy up), the way without it is used, so the names go on
+    answering. A refusal comes at once and changes the way within two seconds; a slow answer
+    has ten seconds, three times."""
     if address:
         ipaddress.ip_address(address)  # nothing else gets into the file
         server = f"{endpoint(address, target_port or port)} check"
@@ -91,6 +100,15 @@ def config(
             str(ipaddress.ip_network(a) if "/" in a else ipaddress.ip_address(a)) for a in sources
         )
         only = f"\n  acl fleet src {listed}\n  tcp-request connection reject unless fleet"
+    check = ""
+    if callers:
+        only += f"\n  tcp-request connection set-dst ipv4({TOLD})"
+        check = "\n  timeout check 10s\n  option httpchk GET /\n  http-check expect status 400"
+        plain = server.removesuffix(" check")
+        server = (
+            f"{plain} send-proxy-v2 check check-send-proxy inter 2s fastinter 500ms "
+            f"downinter 500ms fall 3 rise 1\n  server plain {plain} backup"
+        )
     return f"""global
   nbthread 1
   maxconn 1024
@@ -109,7 +127,7 @@ frontend ingress
   bind {bind or f":{port}"}{only}
   default_backend service
 
-backend service
+backend service{check}
   server app {server}
 """
 

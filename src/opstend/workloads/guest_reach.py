@@ -24,7 +24,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr
 from opstend.workloads import guest_forward, guests, ingress, manager
-from opstend.workloads.backends import backend_for, publishes_on_host, traits_of
+from opstend.workloads.backends import CALLERS_FEATURE, backend_for, publishes_on_host, traits_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
@@ -343,7 +343,11 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
         return {}
     side, _host = side_of(rt, guests.server_host(rt, guest))
     address = str(guest.get("address") or "")
+    # The mark is what `_ways` goes by, also when the forwarders are made again later.
+    callers = await _comes_from(rt, side, w, address)
+    w.guest = {**guest, "forwarded": {**(guest.get("forwarded") or {}), "callers": callers}}
     ways = _ways(w, address)
+    w.guest = guest
     await _confirm(side, w, address, ways[0].target_port)
     before = guest.get("forwarded") or {}
     given_up = set(before.get("ports") or []) - set(ports)
@@ -353,6 +357,8 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     kept: dict[str, Any] = {"host": side.host_id, "ports": ports}
     if through_host(w):
         kept["way"] = "host"
+    if callers is not None:
+        kept["callers"] = callers
     w.guest = {**guest, "forwarded": kept}
     # Probed where it was opened, as the application's ports on this host always were.
     here = w.model_copy(update={"runtime": "", "guest": None, "host_id": side.host_id})
@@ -371,6 +377,7 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
             "target": way.address,
             "target_port": way.target_port,
         }
+        | ({"callers": True} if way.callers else {})  # an earlier version refuses the word
         for way in ways
     ]
     try:
@@ -459,10 +466,41 @@ async def _as_before(side: Side, w: Workload, before: dict[str, Any], tried: lis
 
 def _ways(w: Workload, address: str) -> list[guest_forward.Way]:
     ipaddress.ip_address(address)
+    tells = bool(((w.guest or {}).get("forwarded") or {}).get("callers"))
     return [
-        guest_forward.Way(service.name, port.container, address, w.host_port(port.container))
+        guest_forward.Way(
+            service.name,
+            port.container,
+            address,
+            w.host_port(port.container),
+            callers=tells and port.container == ENTRY_TLS,
+        )
         for service, port in passed_on(w)
     ]
+
+
+ENTRY, ENTRY_TLS = "caddy", 443  # the public entry, and its port with names and ranges
+
+
+async def _comes_from(rt: Runtime, side: Side, w: Workload, address: str) -> str | None:
+    """The server's own address towards the machine of a public entry, which its forwarder
+    comes from there, "" where the server names none. None for any other application, and
+    where the version of the server or of the node in the machine knows nothing of it."""
+    if w.adapter != ENTRY:
+        return None
+    inside = str((w.guest or {}).get("host") or "")
+    knows = {
+        str(n.get("host_id"))
+        for n in rt.store.list("node")
+        if CALLERS_FEATURE in (n.get("features") or [])
+    }
+    if not {side.host_id, inside} <= knows:
+        return None
+    found = await side.runner.run(["ip", "-j", "-4", "route", "get", address], check=False)
+    try:
+        return str(ipaddress.IPv4Address(json.loads(found.stdout)[0]["prefsrc"]))
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
 
 
 async def unreach(rt: Runtime, w: Workload) -> None:

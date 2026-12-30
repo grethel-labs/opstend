@@ -14,7 +14,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Endpoint, Publication
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.workloads import guest_forward, guest_reach
+from opstend.workloads import backends, guest_forward, guest_reach
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
 from test_move import Host, position, workload
@@ -59,6 +59,69 @@ async def test_the_host_passes_the_port_on_to_the_confirmed_address(monkeypatch)
         log, "--publish 10.0.0.1:1883"
     )
     assert position(log, "--publish 10.0.0.1:1883") < position(log, "ingress-probe")
+
+
+def entry_in(runtime):
+    w = moved(runtime)
+    w.adapter = "caddy"
+    port = w.services[0].ports[0]
+    w.services[0].ports = [
+        port.model_copy(update={"container": n, "exposure": Exposure.PUBLIC}) for n in (80, 443)
+    ]
+    return w
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+@pytest.mark.parametrize(
+    ("server_knows", "machine_knows"),
+    [(True, True), (False, True), (True, False)],
+    ids=["this version", "an earlier server", "an earlier node in the machine"],
+)
+async def test_the_way_to_an_entry_says_who_asks_and_its_server_confirms_it(
+    monkeypatch, runtime, server_knows, machine_knows
+):
+    knows = server_knows and machine_knows
+    log: list[str] = []
+    configs: list[str] = []
+
+    class Told(Server):
+        async def run(self, argv, **kw):
+            result = await super().run(argv, **kw)
+            data = (kw.get("input_data") or b"").decode()
+            if "secret" in argv[:2] or argv[1:2] == ["guest-forward"]:
+                configs.append(data)
+            agent.check(argv)
+            if argv[:5] == ["ip", "-j", "-4", "route", "get"]:
+                return Result(argv, 0, json.dumps([{"prefsrc": "192.168.1.5"}]), "")
+            return result
+
+    rt = server(monkeypatch, Told(log))
+    rt.store = Store(":memory:")
+    for host, able in (("linux:a", server_knows), ("linux:vm", machine_knows)):
+        features = [backends.CALLERS_FEATURE] if able else []
+        rt.store.put("node", host, {"id": host, "host_id": host, "features": features})
+    w = entry_in(runtime)
+    w.guest["host"] = "linux:vm"
+    kept = await guest_reach.reach(rt, w)
+    assert kept.get("callers") == ("192.168.1.5" if knows else None)
+    assert w.guest["forwarded"] == kept
+    if runtime == "libvirt-vm":
+        opened = [r for r in map(json.loads, configs) if r.get("action") == "open"]
+        # An earlier version refuses a word it does not know.
+        assert [r.get("callers") for r in opened] == [None, True if knows else None]
+        assert all("callers" in r or not knows or r["port"] == 80 for r in opened)
+    else:
+        sent = [c for c in configs if "backend service" in c]
+        assert ["send-proxy-v2" in c for c in sent] == [False, knows]
+        # Made again by the server itself: the same way.
+        assert [x.callers for x in guest_reach._ways(w, "192.168.1.61")] == [False, knows]
+
+
+async def test_no_other_application_is_told_who_asks(monkeypatch):
+    log: list[str] = []
+    w = entry_in("proxmox-vm")
+    w.adapter = "web"
+    assert "callers" not in await guest_reach.reach(server(monkeypatch, Server(log)), w)
 
 
 @pytest.mark.parametrize("seen", ["de:ad:be:ef:00:01", ""], ids=["another card", "nobody"])

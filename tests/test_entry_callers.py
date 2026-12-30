@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from opstend import actions
+from opstend.core.host_names import name_of
 from opstend.core.models import Publication
 from opstend.core.store import Store
 from opstend.entry import caddy, callers, service
@@ -65,6 +67,172 @@ def test_a_limited_name_answers_nobody_where_the_entry_is_blind(runtime):
     assert "nobody can open only.example.org through Public entry" in said
     for way in ("on a server with Podman", "sign in instead", "remove the limit"):
         assert way in said
+
+
+TOLD_BY = "192.168.122.1"
+
+
+def told(runtime: str = "libvirt-vm") -> dict:
+    guest = {"server": "a", "forwarded": {"ports": [80, 443], "callers": TOLD_BY}}
+    return running(runtime) | {"guest": guest}
+
+
+def matches(document: dict, name: str) -> list:
+    """What shuts this name before anything else is looked at."""
+    routes = document["apps"]["http"]["servers"]["entry"]["routes"]
+    route = next(r for r in routes if r.get("match", [{}])[0].get("host") == [name])
+    return route["handle"][0]["routes"][0].get("match", [])
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+def test_an_entry_that_is_told_who_asks_checks_the_address(runtime):
+    w = world(told(runtime))
+    want = w.desired()
+    config = want.configs["entry"]
+    assert not want.problems and not callers.notices(w.store, service.entries(w.store, CATALOG))
+    proxy, tls = config["apps"]["http"]["servers"]["entry"]["listener_wrappers"]
+    # Not "REQUIRE": measured, that one believes an address whoever says it.
+    assert (proxy["allow"], proxy["fallback_policy"]) == ([f"{TOLD_BY}/32"], "REJECT")
+    assert tls == {"wrapper": "tls"}  # after it: the header comes ahead of TLS
+    assert not matches(config, "media.example.org")
+
+
+def test_a_limited_name_stays_shut_for_whatever_comes_without_word_of_who_asks():
+    """Whichever address it has: the forwarder's may change, and may be inside the range."""
+    shut = matches(world(told()).desired().configs["entry"], "only.example.org")
+    assert {"not": [{"remote_ip": {"ranges": [RANGE]}}]} in shut
+    # Any one of these is enough. The second names no address of a client at all.
+    assert {"not": [{"vars": {"{http.request.local.host}": [backends.TOLD]}}]} in shut
+    assert len(shut) == 2
+
+
+@pytest.mark.parametrize("said", ["", None, "nonsense", "::1"])
+def test_without_a_confirmed_address_the_entry_is_blind(said):
+    doc = told()
+    doc["guest"]["forwarded"]["callers"] = said
+    config = world(doc).desired().configs["entry"]
+    assert answers(config, "only.example.org") == "closed"
+    assert "proxy_protocol" not in json.dumps(config)
+
+
+def test_the_node_puts_in_what_a_leader_of_an_earlier_version_leaves_out():
+    """Before Caddy sees it: without it every name would be gone for a moment."""
+    w = world(told())
+    sees = world(entry()).desired().configs["entry"]
+    for earlier, only in ((sees, "asked for its address"), (caddy.closed(sees), "closed")):
+        argv, data = _sent(earlier)
+        got = json.loads(callers.kept_closed(w.store, argv, data))
+        assert "listener_wrappers" in got["apps"]["http"]["servers"]["entry"]
+        assert answers(got, "only.example.org") == only
+    assert len(matches(caddy.told(sees, TOLD_BY), "only.example.org")) == 2
+    argv, data = _sent(w.desired().configs["entry"])  # of this version: as it is
+    assert json.loads(callers.kept_closed(w.store, argv, data)) == json.loads(data)
+
+
+@pytest.mark.parametrize("told_by_server", [True, False])
+def test_a_configuration_of_another_form_is_loaded_closed(told_by_server):
+    """A leader of another version: never with ranges checked against the forwarder."""
+    w = world(told() if told_by_server else running("libvirt-vm"))
+    sees = world(entry()).desired().configs["entry"]
+    servers = sees["apps"]["http"]["servers"]
+    servers["renamed"] = servers.pop("entry")
+    argv, data = _sent(sees)
+    got = json.loads(callers.kept_closed(w.store, argv, data))
+    assert got == caddy.closed(sees) != sees
+    assert "remote_ip" not in json.dumps(got)
+    for odd in ({"match": 5, "x": [{"match": None}]}, [1], {"apps": {"http": None}}):
+        argv, data = _sent(odd)
+        assert json.loads(callers.kept_closed(w.store, argv, data)) == odd
+
+
+SERVER = "linux:server"  # runs the machine EDGE
+
+
+def older(asked: bool = False) -> World:
+    """An entry in a machine whose ports an earlier version passed on; its server has been
+    updated since."""
+    doc = told()
+    doc["guest"]["forwarded"] = {"host": SERVER, "ports": [80, 443]} | (
+        {"callers": ""} if asked else {}
+    )
+    w = world(doc)
+    knows(w, SERVER)
+    knows(w, EDGE)
+    return w
+
+
+def knows(w: World, host_id: str, able: bool = True) -> None:
+    features = [backends.CALLERS_FEATURE] if able else []
+    w.store.put("node", host_id, {"id": host_id, "host_id": host_id, "features": features})
+
+
+async def test_bringing_the_entry_up_to_date_has_its_ports_passed_on_anew():
+    w = older()
+    [found] = service.entries(w.store, CATALOG)
+    limited = Publication.model_validate(w.stored("pub-only-example-org"))
+    assert "Its server can tell it now" in callers.problem(w.store, limited, [found], "")
+    assert "break off for a few seconds" in actions._apply_effect(w.store)
+    done = []
+
+    async def pass_on(workload_id: str) -> None:
+        done.append(workload_id)
+        w.store.put("workload", workload_id, told())
+
+    w.ctx.pass_on = pass_on
+    assert service.due(w.store, CATALOG)
+    await service.run(w.ctx, "entry.apply", {})
+    assert await service.verify(w.ctx, "entry.apply", {}, {})
+    assert done == ["entry"] and not w.desired().problems
+    assert not service.due(w.store, CATALOG)
+    await service.run(w.ctx, "entry.apply", {})
+    assert done == ["entry"]  # once is enough
+    assert "break off" not in actions._apply_effect(w.store)
+
+
+async def test_ports_that_could_not_be_passed_on_anew_keep_nothing_else_back():
+    w = older()
+
+    async def pass_on(_: str) -> None:
+        raise RuntimeError("the server is away")
+
+    w.ctx.pass_on = pass_on
+    with pytest.raises(service.EntryError, match="stay closed: the server is away"):
+        await service.run(w.ctx, "entry.apply", {})
+    assert not service.stale(w.store, CATALOG)  # the configuration was loaded all the same
+    assert answers(w.desired().configs["entry"], "only.example.org") == "closed"
+
+
+async def test_it_is_not_tried_for_nothing():
+    w = older(asked=True)  # its server named no address: by itself only once
+    [found] = service.entries(w.store, CATALOG)
+    assert callers.can_be_told(w.store, found) and not callers.awaits(w.store, found)
+    w = older()
+    w.store.delete("publication", "pub-only-example-org")  # no name is closed for want of it
+    assert not callers.awaits(w.store, found)
+
+
+@pytest.mark.parametrize("behind", [SERVER, EDGE], ids=["the server", "the node in the machine"])
+def test_it_waits_until_both_are_updated(behind):
+    """An earlier node in the machine closes the names whatever it is sent, and the leader
+    would take them for open."""
+    w = older()
+    knows(w, behind, False)
+    [found] = service.entries(w.store, CATALOG)
+    assert not callers.can_be_told(w.store, found) and not callers.awaits(w.store, found)
+    limited = Publication.model_validate(w.stored("pub-only-example-org"))
+    said = callers.problem(w.store, limited, [found], "")
+    assert f"updated on these nodes: {name_of(w.store, behind)}." in said
+    knows(w, behind)
+    assert callers.can_be_told(w.store, found) and callers.awaits(w.store, found)
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+def test_an_entry_with_limited_names_moves_where_its_server_tells_who_asks(runtime):
+    w = world(entry())
+    moving = Workload.model_validate(w.store.get("workload", "entry"))
+    w.store.put("node", "n", {"id": "n", "host_id": EDGE, "features": [backends.CALLERS_FEATURE]})
+    assert not callers.move_problem(w.store, moving, runtime)
+    assert callers.move_problem(w.store, moving, "proxmox-lxc")
 
 
 def test_an_entry_behind_a_forwarder_is_blind():

@@ -64,6 +64,7 @@ class Request(BaseModel):
     sources: list[str] = []  # node-open: who may come through
     taken: list[int] = []  # node-open: ports that applications here publish
     open_port: bool = True  # node-open
+    callers: bool = False  # open: say who asks to the public entry there
     mac: str = Field(default="", pattern=r"^([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})?$")  # where
     # allow: the containers' own ports to let through a ufw, and the way out
     release: list[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}/(tcp|udp)$")]] = []
@@ -309,6 +310,7 @@ def _start(run: Run, req: Request) -> None:
         req.target,
         req.target_port,
         bind=ingress.endpoint(req.listen, req.listen_port),
+        callers=req.callers,
     )
     _forwarder(
         run,

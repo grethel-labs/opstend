@@ -168,6 +168,14 @@ and part of its [backup](backups.md).
   an explicit choice to open such a port or an administration port to everyone) and
   leaves the sign-in in front as it is. Zorec prepares the same job with
   `prepare_publication_access`.
+  An entry in a **virtual machine of its own** is reached through its server, which tells
+  it who asks. Where the server cannot do that (an earlier version made the way to the
+  entry, or made its configuration), a name limited to address ranges opens for nobody,
+  and OpsTend says so; every other name goes on answering.
+  Once the server can, bringing the public entry up to date sets it up: OpsTend does that
+  by itself while names are closed for want of it, or choose **Check and load the
+  configuration again** under Public access. Connections through the entry break off for a
+  few seconds.
 - **Sign-in first**, if chosen: the sign-in service is asked about each request before
   the application sees it (see below).
 - **Paths**, if chosen: parts of the application this name blocks, or opens only after

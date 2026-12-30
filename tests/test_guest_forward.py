@@ -33,6 +33,18 @@ def test_an_unknown_address_is_refused_and_nothing_else_gets_into_the_config():
         ingress.config("broker", 1883, "1.2.3.4\n  server x evil:1")
 
 
+def test_the_way_to_the_entry_offers_the_caller_and_goes_on_without():
+    got = ingress.config("server", 443, "192.168.1.60", 443, callers=True)
+    told, plain = [x.split() for x in got.splitlines() if x.startswith("  server ")]
+    assert told[1:4] == ["app", "192.168.1.60:443", "send-proxy-v2"]
+    assert "check-send-proxy" in told  # the check asks for what the clients get
+    assert plain == ["server", "plain", "192.168.1.60:443", "backup"]
+    # A TLS port that did not understand the header does not answer plain HTTP with this.
+    assert "http-check expect status 400" in got
+    assert "tcp-request connection set-dst ipv4(192.0.0.8)" in got
+    assert "proxy" not in ingress.config("server", 443, "192.168.1.60", 443)
+
+
 def test_the_old_configuration_is_unchanged_without_an_address():
     assert "server app broker:1883 resolvers podman init-addr none" in ingress.config(
         "broker", 1883

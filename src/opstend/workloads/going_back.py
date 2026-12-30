@@ -67,6 +67,7 @@ SINCE: dict[str, str] = {
     "name-access": "0.41.0",
     "name-sign-in": "1.50.0",
     sizing.FEATURE: "1.215.0",
+    "caller-unseen": "1.213.6",
 }
 
 
@@ -75,6 +76,7 @@ CODES = (
     "certificate",
     "sign-in",
     "access",
+    "caller",
     "closed-off",
     "local-network",
     "second-factor",
@@ -91,6 +93,11 @@ def what(code: str) -> str:
         "certificate": tr("the certificate of the target would no longer be checked"),
         "sign-in": tr("the name would open without signing in"),
         "access": tr("the name would open from any network"),
+        "caller": tr(
+            "the name would let in everyone who reaches the public entry, whatever its limit "
+            "says. Bring the public entry back to its server first, or ask people to sign in "
+            "instead of the limit"
+        ),
         "closed-off": tr("the application closed off from the internet could be reached again"),
         "local-network": tr("the application could reach this machine and your local network"),
         "second-factor": tr("sign-in would no longer ask for the second factor"),
@@ -128,7 +135,14 @@ def _lacking(target: str, feature: str) -> bool:
     return newer(SINCE[feature], target)
 
 
+def _entry_in_a_machine(store: Reader) -> bool:
+    """Whether a public entry runs behind a forwarder of its server. Before "caller-unseen"
+    it took the server's address for that of whoever asks."""
+    return any(d.get("adapter") == "caddy" and d.get("guest") for d in store.list("workload"))
+
+
 def _publications(store: Reader, target: str) -> Iterator[tuple[str, str]]:
+    unseen = _lacking(target, "caller-unseen") and _entry_in_a_machine(store)
     for doc in store.list("publication"):
         name = str(doc.get("hostname") or doc.get("id"))
         if doc.get("paths") and _lacking(target, paths.FEATURE):
@@ -142,6 +156,8 @@ def _publications(store: Reader, target: str) -> Iterator[tuple[str, str]]:
             yield name, "sign-in"
         if doc.get("access") and not doc.get("public") and _lacking(target, "name-access"):
             yield name, "access"
+        elif doc.get("access") and unseen and doc.get("protocol", "http") == "http":
+            yield name, "caller"
 
 
 def _unreadable(data: dict[str, Any], target: str) -> bool:

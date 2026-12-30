@@ -49,12 +49,14 @@ What it sets, and why:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 from dataclasses import dataclass
 from typing import Any
 
 from opstend.entry import paths
 from opstend.entry.trust import TargetTrust
+from opstend.workloads.backends import TOLD
 
 ADMIN = "unix//tmp/caddy-admin.sock"
 HTTP_PORT = 80
@@ -176,9 +178,49 @@ def closed(part: Any) -> Any:
         return [closed(p) for p in part]
     if not isinstance(part, dict):
         return part
-    if any("remote_ip" in no for m in part.get("match") or [] for no in _none_of(m)):
+    if any("remote_ip" in no for m in _matches(part) for no in _none_of(m)):
         return {"handle": [_static(403, CLOSED_TEXT)], "terminal": True}
     return {k: closed(v) for k, v in part.items()}
+
+
+def told(document: dict[str, Any], forwarder: str) -> dict[str, Any]:
+    """A configuration for an entry behind a forwarder that says who asks, ahead of the
+    bytes (PROXY protocol). Only `forwarder` may say so: whoever else tries is cut off
+    (`REJECT`; `REQUIRE` would believe anyone). Without the header everything is served as
+    before, but a name with address ranges opens only where it was said: what comes without
+    it has an address of the server, whoever asks. That does not depend on the address the
+    forwarder comes from, which may change. The same again changes nothing."""
+    out: dict[str, Any] = _where_told(document)
+    server = out["apps"]["http"]["servers"][SERVER]
+    server["listener_wrappers"] = [
+        {
+            "wrapper": "proxy_protocol",
+            "timeout": READ_HEADER_TIMEOUT,
+            "allow": [f"{ipaddress.IPv4Address(forwarder)}/32"],
+            "fallback_policy": "REJECT",
+        },
+        {"wrapper": "tls"},
+    ]
+    return out
+
+
+_UNTOLD = {"not": [{"vars": {"{http.request.local.host}": [TOLD]}}]}
+
+
+def _where_told(part: Any) -> Any:
+    if isinstance(part, list):
+        return [_where_told(p) for p in part]
+    if not isinstance(part, dict):
+        return part
+    match = _matches(part)
+    if any("remote_ip" in no for m in match for no in _none_of(m)) and _UNTOLD not in match:
+        return {**part, "match": [*match, _UNTOLD]}
+    return {k: _where_told(v) for k, v in part.items()}
+
+
+def _matches(part: dict[str, Any]) -> list[Any]:
+    found = part.get("match")
+    return found if isinstance(found, list) else []
 
 
 def _none_of(match: Any) -> list[Any]:

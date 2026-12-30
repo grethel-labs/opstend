@@ -27,6 +27,7 @@ class Way:
     port: int  # the port of the service (and the forwarder's own)
     address: str  # the guest
     target_port: int  # where the guest listens (the same, for a container of its own)
+    callers: bool = False  # the public entry's TLS port: its forwarder says who asks
 
 
 def ways_for(w: Workload, addresses: dict[str, str], inside_ports: bool = False) -> list[Way]:
@@ -213,7 +214,12 @@ def forward_plan(
                 ["podman", "secret", "create", cfg, "-"],
                 tr("Configure the TCP forwarder for {service}", service=way.service),
                 stdin_text=ingress.config(
-                    way.service, way.port, way.address, way.target_port, sources=sources
+                    way.service,
+                    way.port,
+                    way.address,
+                    way.target_port,
+                    sources=sources,
+                    callers=way.callers,
                 ),
                 creates=cfg,
             )

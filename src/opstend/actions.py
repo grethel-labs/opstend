@@ -792,6 +792,22 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     return _without_trial_said(store, p, said)
 
 
+def _apply_effect(store: Store) -> str:
+    from opstend.entry import callers
+    from opstend.entry.service import store_entries
+
+    if any(callers.can_be_told(store, e) for e in store_entries(store)):
+        return tr(
+            "Bring the public entry up to date: its server passes its ports on anew, so that "
+            "it sees which address a request comes from. Connections through the entry break "
+            "off for a few seconds. Then its configuration is checked and loaded"
+        )
+    return tr(
+        "Bring the public entry up to date: its configuration is checked, then "
+        "loaded while requests in progress finish"
+    )
+
+
 def _image_effect(store: Store, p: dict[str, Any]) -> str:
     name = _name(store, "workload", p["workload"])
     if not p.get("image"):
@@ -2179,10 +2195,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "entry.guards": (Category.SYSTEM, lambda p: _guards_effect(p)),
         "entry.apply": (
             Category.RESTART,
-            lambda p: tr(
-                "Bring the public entry up to date: its configuration is checked, then "
-                "loaded while requests in progress finish"
-            ),
+            lambda p: _apply_effect(store),
         ),
         "entry.image": (Category.DEPLOY, lambda p: _image_effect(store, p)),
         "entry.release": (
