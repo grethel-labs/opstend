@@ -260,3 +260,50 @@ async def test_the_events_are_left_once_the_last_container_is_gone():
     restarts.answer(["podman", "rm", "-f", NAME], "")
     await settle()
     assert waiting.done()
+
+
+# As Podman 4.9.3 writes them (Ubuntu 24.04): the time as text, no `timeNano`.
+PODMAN_4 = (
+    '{"ID":"' + ID + '","Image":"docker.io/library/alpine:3.22","Name":"shop-web",'
+    '"Status":"start","Time":"2026-12-30T05:24:02.748357945Z","Type":"container",'
+    '"Attributes":{"opstend.workload":"shop"}}'
+)
+THEN = 1798608242.748357  # the same moment
+
+
+async def test_a_start_by_hand_releases_the_hold_whatever_podman_calls_the_time():
+    for said in (
+        PODMAN_4,
+        event("start")[:-1] + f', "time": {int(THEN)}, "timeNano": {int(THEN * 1e9)}}}',
+        event("start")[:-1] + f', "time": {int(THEN)}}}',
+        event("start"),  # no time at all: when it arrived
+    ):
+        podman, clock = Podman(), Clock()
+        restarts = make(podman, clock)
+        restarts.rules.wall = lambda: THEN - 60
+        await restarts.saw(["podman", "stop", NAME])
+        restarts.rules.wall = lambda: THEN
+        restarts.wall = lambda: THEN
+        restarts.happened(said)  # a person starts it on the machine
+        await crash(restarts, podman)
+        assert len(podman.starts) == 1, said
+
+
+async def test_a_start_from_before_the_stop_releases_nothing():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    restarts.rules.wall = lambda: THEN + 60
+    await restarts.saw(["podman", "stop", NAME])
+    restarts.happened(PODMAN_4)
+    await crash(restarts, podman)
+    assert podman.starts == []
+
+
+async def test_nothing_is_kept_of_a_removed_container():
+    podman, clock = Podman(), Clock()
+    restarts = make(podman, clock)
+    await crash(restarts, podman)
+    assert restarts.rules.said(NAME)
+    await restarts.saw(["podman", "rm", "-f", NAME])
+    restarts.answer(["podman", "rm", "-f", NAME], "")
+    assert not (restarts.rules._names or restarts.rules._done or restarts.rules._held)

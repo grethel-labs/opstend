@@ -64,6 +64,16 @@ class Crashed:
             if held == "*" or held in named or any(_meant({held}, *x) for x in also.items()):
                 del self._held[held]
 
+    def removed(self, named: set[str]) -> None:
+        """These are gone: nothing is kept about them."""
+        gone = {i: n for i, n in self._names.items() if _meant(named, i, n)}
+        for ident, name in gone.items():
+            del self._names[ident]
+            self._done.pop(name, None)
+        for held in list(self._held):
+            if held == "*" or held in named or any(_meant({held}, *x) for x in gone.items()):
+                del self._held[held]
+
     async def _drop(self, named: set[str]) -> None:
         for ident, (name, task) in list(self._waiting.items()):
             if not _meant(named, ident, name):

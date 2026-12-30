@@ -21,6 +21,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -61,7 +62,7 @@ class Restarts:
         wall: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self.run, self.now, self.sleep = run, now, sleep
+        self.run, self.now, self.wall, self.sleep = run, now, wall, sleep
         self.rules = Crashed(
             look=self._look, start=self._start, writes=writes, now=now, wall=wall, sleep=sleep
         )
@@ -71,16 +72,9 @@ class Restarts:
     async def saw(self, argv: list[str]) -> None:
         """Before the agent runs a command. Returns once no start of ours is under way for
         what the command stops."""
-        verb, rest = _verb(argv)
-        if verb not in (*STOPS, *STARTS):
-            return
-        if verb == "run":
-            named = {rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "--name"}
-        else:
-            named = {w for w in rest if not w.startswith("-")}
-        if "--all" in rest or "-a" in rest:
-            named.add("*")
-        await (self.rules.stopping if verb in STOPS else self.rules.starting)(named)
+        verb = _verb(argv)[0]
+        if verb in (*STOPS, *STARTS):
+            await (self.rules.stopping if verb in STOPS else self.rules.starting)(_named(argv))
 
     def answer(self, argv: list[str], stdout: str) -> str:
         """After the agent ran a command: fills the state query's last column."""
@@ -88,6 +82,7 @@ class Restarts:
         if verb in ("create", *STARTS):
             self._made.set()
         elif verb == "rm":
+            self.rules.removed(_named(argv))
             self._removed.set()
         asked = argv[:3] == ["podman", "inspect", "--format"] and len(argv) > 3
         if not asked or not argv[3].endswith("\t" + COLUMN):
@@ -105,7 +100,7 @@ class Restarts:
         try:
             event = json.loads(line)
             ident, name, status = event["ID"], event["Name"], event["Status"]
-            at = int(event.get("timeNano") or 0) / 1e9
+            at = _when(event) or self.wall()
             ours = LABEL in event["Attributes"]
         except (ValueError, KeyError, TypeError):
             return
@@ -188,6 +183,17 @@ def start_command(name: str) -> list[str]:
     return ["podman", "start", name]
 
 
+def _when(event: dict[str, Any]) -> float:
+    """When the event happened, in seconds since 1970; 0 where it does not say. Podman 4
+    writes it as text ("Time"), Podman 5 as numbers ("time", "timeNano")."""
+    if number := event.get("timeNano"):
+        return int(number) / 1e9
+    if number := event.get("time"):
+        return float(number)
+    text = event.get("Time")
+    return datetime.fromisoformat(text).timestamp() if text else 0.0
+
+
 def _end(process: asyncio.subprocess.Process) -> None:
     if process.returncode is None:
         process.kill()
@@ -196,6 +202,18 @@ def _end(process: asyncio.subprocess.Process) -> None:
 def _left_over(process: asyncio.subprocess.Process, asked: asyncio.Task[None]) -> None:
     if not asked.cancelled():
         _end(process)
+
+
+def _named(argv: list[str]) -> set[str]:
+    """The containers a Podman command is about, "*" for all of them."""
+    verb, rest = _verb(argv)
+    if verb == "run":
+        named = {rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "--name"}
+    else:
+        named = {w for w in rest if not w.startswith("-")}
+    if "--all" in rest or "-a" in rest:
+        named.add("*")
+    return named
 
 
 def _verb(argv: list[str]) -> tuple[str, list[str]]:
