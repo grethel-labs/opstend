@@ -2193,14 +2193,22 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             binary = ensure_starter(ctx)
             ensure_target(ctx, rootfs, STARTER_TARGET, "file", base)
             entries.append(f"{binary} {STARTER_TARGET.lstrip('/')} none bind,ro,create=file 0 0")
-        (rootfs / "etc").mkdir(exist_ok=True)
+        etc = rootfs / "etc"
+        if etc.is_symlink():
+            raise Failed("/etc in the image is a link; no file is put there")
+        etc.mkdir(exist_ok=True)
+        for own in (etc / "hosts", etc / "resolv.conf"):
+            if own.is_dir() and not own.is_symlink():
+                raise Failed(f"/etc/{own.name} in the image is a folder; no file is put there")
+            if own.is_symlink() or (own.exists() and not own.is_file()):
+                own.unlink()  # a file of the guest's own takes its place
         lines = [f"{a} {n}" for n, a in sorted(peers.items())]
-        hosts_file = rootfs / "etc" / "hosts"
+        hosts_file = etc / "hosts"
         keep = [x for x in hosts_file.read_text().splitlines() if "# opstend" not in x] \
             if hosts_file.exists() else ["127.0.0.1 localhost"]  # fmt: skip
         hosts_file.write_text("\n".join([*keep, *(f"{x} # opstend" for x in lines)]) + "\n")
         if settings.net.nameservers:
-            (rootfs / "etc" / "resolv.conf").write_text(
+            (etc / "resolv.conf").write_text(
                 "".join(f"nameserver {s}\n" for s in settings.net.nameservers)
             )
         # The data volumes belong to the guest's user, as the image has the directory.

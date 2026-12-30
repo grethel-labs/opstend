@@ -17,6 +17,7 @@ import sys
 import tarfile
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1456,6 +1457,51 @@ def test_only_one_place_writes_a_configuration() -> None:
     source = Path(g.__file__).read_text()
     assert not re.findall(r"(?:conf|conf_path|ctx\.conf\(.*\))\.(?:write|read)_text", source)
     assert len(re.findall(r"write_bytes\(text\.encode", source)) == 1
+
+
+@pytest.mark.parametrize("name", ["hosts", "resolv.conf"])
+def test_the_names_of_a_guest_are_files_of_its_own(host: Host, name: str) -> None:
+    """A link the image has in their place is not followed."""
+    outside = host.tmp / "outside"
+    outside.write_text("as before")
+    at_mount(host, lambda root: (root / "etc" / name).symlink_to(outside))
+    deploy(host, unit())
+    place = host.ctx.lxc_dir / "9700" / "rootfs" / "etc" / name
+    assert outside.read_text() == "as before"
+    assert place.is_file() and not place.is_symlink()
+
+
+@pytest.mark.parametrize("name", ["hosts", "resolv.conf"])
+def test_a_folder_in_the_place_of_such_a_file_is_refused(host: Host, name: str) -> None:
+    def folder(root: Path) -> None:
+        (root / "etc" / name).unlink(missing_ok=True)
+        (root / "etc" / name).mkdir()
+
+    at_mount(host, folder)
+    with pytest.raises(g.Failed, match=f"/etc/{name} in the image is a folder"):
+        deploy(host, unit())
+    assert not host.members
+
+
+def test_an_etc_that_is_a_link_is_refused(host: Host) -> None:
+    outside = host.tmp / "outside"
+    outside.mkdir()
+    at_mount(host, lambda root: ((root / "etc").rmdir(), (root / "etc").symlink_to(outside)))
+    with pytest.raises(g.Failed, match="/etc in the image is a link"):
+        deploy(host, unit())
+    assert not list(outside.iterdir()) and not host.members
+
+
+def at_mount(host: Host, change: Callable[[Path], Any]) -> None:
+    """`change` is made to the image's root when it is mounted."""
+    run = host.run
+
+    def mounting(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "mount"]:
+            change(host.ctx.lxc_dir / argv[2] / "rootfs")
+        return run(argv, **kw)
+
+    host.ctx.run = mounting
 
 
 # --- the ID range of a guest stays as long as somebody needs it ---------------------------
