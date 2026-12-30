@@ -145,7 +145,9 @@ def _diagnosed(looked: list[tuple[str, dict[str, Any]]]) -> str:
     """The diagnosis for a model to word, as the data it is."""
     if not looked:
         return ""
-    found = "\n".join(json.dumps(f, ensure_ascii=False)[:3000] for _, f in looked)
+    # Without a cause the events it lists are left out: a small model takes one for it.
+    told = [f if f["causes"] else {**f, "facts": []} for _, f in looked]
+    found = "\n".join(json.dumps(f, ensure_ascii=False)[:3000] for f in told)
     rule = (
         "Rest your answer on the causes and next steps it names; add no guesses of your own."
         if any(f["causes"] for _, f in looked)

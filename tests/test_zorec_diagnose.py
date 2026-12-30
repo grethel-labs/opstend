@@ -866,3 +866,9 @@ def test_a_model_is_told_when_the_diagnosis_found_no_cause(client, monkeypatch):
     model = with_model(client, monkeypatch, Reply("Nothing shows.", "m"))
     asked(client, "Why is Uptime Kuma broken?")
     assert "found NO cause" in sent(model)
+
+
+def test_without_a_cause_a_small_model_gets_no_events_to_mistake_for_one():
+    looked = [("t", {"summary": "No fault.", "causes": [], "facts": [{"text": "Open incident: x"}],
+                     "not_checked": []})]  # fmt: skip
+    assert "Open incident" not in assistant._diagnosed(looked)
