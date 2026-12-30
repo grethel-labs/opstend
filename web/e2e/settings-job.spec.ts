@@ -118,8 +118,24 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await page.goto(`/#/jobs/${waiting.id}`);
   await expect(page.locator(".job-step")).toContainText("→ a-topic-of-this-test");
   await settled(page, "/settings?tab=notifications");
+  // #1249: once, on a CI runner and on both attempts, "Save" never came after this: the box was
+  // empty again. It could not be made to happen since, so what tells why is kept should it.
+  const seen: string[] = [];
+  page.on("pageerror", (error) => seen.push(`page error: ${error.message}`));
+  page.on("requestfailed", (r) => seen.push(`failed: ${r.method()} ${new URL(r.url()).pathname} ${r.failure()?.errorText}`));
+  page.on("response", (r) => { const path = new URL(r.url()).pathname; if (path.startsWith("/api/settings") || !r.ok()) seen.push(`${r.status()} ${path}`); });
   await topic.fill("a-topic-of-this-test");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await topic.evaluate((box) => { box.dataset.filled = "yes"; });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeVisible().catch(async (error) => {
+    // Another box than the one typed into: the form was drawn anew. The same one: its draft was dropped.
+    seen.push(`box: ${JSON.stringify(await topic.evaluate((box) => ({ value: (box as HTMLInputElement).value, same: box.dataset.filled === "yes", focused: box === document.activeElement })))}`);
+    seen.push(`server: ${JSON.stringify(await topicNow(page))}`);
+    await test.info().attach("what-happened", { body: seen.join("\n"), contentType: "text/plain" });
+    console.log(seen.join("\n"));
+    throw error;
+  });
+  await save.click();
   await approveChange(page, "→ a-topic-of-this-test");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   expect(await topicNow(page)).toBe("a-topic-of-this-test");
