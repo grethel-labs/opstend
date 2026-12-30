@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.runner import Runner
 from opstend.agent_rules import OWN_COMMAND
 from opstend.core.host_names import name_of
@@ -120,7 +121,7 @@ async def keep(
         raise RuntimeError(
             tr(
                 "The data there now could not be kept, so nothing was changed: {error}",
-                error=str(exc)[:300],
+                error=i18n.said(exc, 300),
             )
         ) from exc
     return made
