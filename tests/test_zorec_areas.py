@@ -4,6 +4,8 @@ tools for a small window, and not one thing more that he may do."""
 # ruff: noqa: F811 (the fixture `client` is imported)
 import json
 
+import pytest
+
 from opstend.ai_tools import server
 from opstend.ai_tools.catalog import BY_NAME, FOR_ZOREC
 from opstend.api.auth import Role, Session
@@ -160,3 +162,57 @@ def test_what_the_server_checks_anyway_is_not_told_the_model_again():
     group = next(s for s in merged if s.name == "prepare_directory_group")
     assert "description" in group.schema["properties"]
     assert every()[0].schema == next(s for s in every()).schema  # the originals stay
+
+
+def test_every_tool_is_still_reached_as_it_was():
+    offered = {s.name: s for s in every()}
+    merged = {s.name: s for s in areas.merge(every(), lead="")}
+    for name in (t.name for t in FOR_ZOREC):
+        area = next((a for a, said in areas.AREAS.items() if name in said["what"]), None)
+        if area is None:
+            assert name in merged
+            continue
+        what = areas.AREAS[area]["what"][name][0]
+        shown = merged[area].schema["properties"]
+        assert what in shown["what"]["enum"]
+        # every argument of the tool can still be given, and arrives unchanged
+        own = list(offered[name].schema.get("properties") or {})
+        assert set(own) <= set(shown)
+        arguments = {key: f"v-{key}" for key in own}
+        found = areas.resolve(ToolCall("c", area, {"what": what, **arguments}), offered)
+        assert (found.name, found.arguments) == (name, arguments)
+
+
+@pytest.mark.parametrize("role", [Role.VIEWER, Role.OPERATOR, Role.ADMIN])
+def test_every_value_of_what_is_a_tool_the_person_may_use(role):
+    person = Session("", "demo", "Demo", role, "", float("inf"), "en")
+    allowed = {t.name for t in server.allowed(person, FOR_ZOREC)}
+    offered = {s.name: s for s in specs(*allowed)}
+    merged = {s.name: s for s in areas.merge(list(offered.values()), lead="")}
+    for area, said in areas.AREAS.items():
+        may = [what for name, (what, _) in said["what"].items() if name in allowed]
+        assert (area in merged) == bool(may)
+        if may:
+            assert sorted(merged[area].schema["properties"]["what"]["enum"]) == sorted(may)
+        for name, (what, _) in said["what"].items():
+            found = areas.resolve(ToolCall("c", area, {"what": what}), offered)
+            assert (getattr(found, "name", None) == name) is (name in allowed)
+
+
+def test_an_old_name_still_works_and_a_button_carries_it(client):
+    """A model may remember a tool's own name, and buttons made before name it too."""
+    app = client.get("/api/workloads").json()[0]["id"]
+    model, said = ask(
+        client,
+        asks(("list_systems", {})),
+        asks(("prepare_application", {"what": "action", "id": app, "action": "restart"})),
+    )
+    result = next(m for m in model.chats[1]["messages"] if m["role"] == "tool")
+    assert not result["is_error"] and "nuc" in result["content"]
+    (offer,) = said["actions"]
+    before = {j["id"] for j in client.get("/api/jobs").json()}
+    pressed = client.post(
+        "/api/zorec/prepare", json={"tool": offer["tool"], "arguments": offer["params"]}
+    )
+    assert pressed.status_code == 200, pressed.text
+    assert len({j["id"] for j in client.get("/api/jobs").json()} - before) == 1
