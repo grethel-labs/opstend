@@ -39,7 +39,7 @@ export function Switch({ id, name, on, onChange, effect = "draft", by, disabled 
   const el = useElement(spec, { shape: "box" });
   useFormMarks(id, { edited, missing, problem });
   return (
-    <TickBox el={{ ...data, ...el }} checked={on} onTick={onChange} disabled={Boolean(disabled)} title={disabled || undefined} name={field} aria-label={children === name ? undefined : name}>
+    <TickBox el={{ ...data, ...el }} checked={on} onTick={onChange} why={disabled || undefined} name={field} aria-label={children === name ? undefined : name}>
       {children}
     </TickBox>
   );

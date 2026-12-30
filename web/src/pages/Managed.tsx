@@ -10,7 +10,7 @@ export function Managed({ session }: { session: Session }) {
   return (
     <main style={{ display: "grid", placeItems: "center", minHeight: "100%", padding: 16 }}>
       <div style={{ width: "min(440px, 100%)", display: "grid", gap: 14 }}>
-        <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
+        <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} height={40} /><h1>OpsTend</h1></div>
         {session.island && <IslandBanner island={session.island} journal={false} />}
         {session.removed && <div className="banner warn">{t("This machine was removed from its cluster. What you see here no longer changes. Reinstall it to use it again.")}</div>}
         <Section id="managed/where" name={t("This machine is managed from elsewhere.")}>
