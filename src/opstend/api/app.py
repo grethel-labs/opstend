@@ -2694,7 +2694,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return dump(answer)
 
         if "application/x-ndjson" in request.headers.get("accept", ""):
-            return zorec_api.streamed(answered, lambda ident: zorec_api.shown_name(rt.store, ident))
+            named = functools.partial(zorec_api.shown_name, rt.store)
+            return zorec_api.streamed(answered, named, s.lang)
         async with zorec_api.leaving(request) as gone:
             try:
                 return await answered(gone)

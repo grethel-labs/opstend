@@ -10,7 +10,9 @@ import time
 import httpx
 import pytest
 import uvicorn
+from fastapi import HTTPException
 
+from opstend import i18n
 from opstend.api import zorec_api
 from opstend.api.app import build_app
 from opstend.config import Config
@@ -21,6 +23,14 @@ from test_zorec_tools import Model, asks, client, config  # noqa: F401
 
 STREAM = {"accept": "application/x-ndjson"}
 QUESTION = {"question": "Tell me about my machines, in detail"}
+
+
+def tr_in(lang, text):
+    token = i18n.current.set(lang)
+    try:
+        return str(i18n.tr(text))
+    finally:
+        i18n.current.reset(token)
 
 
 def lines(response):
@@ -162,3 +172,32 @@ def test_a_question_too_long_for_the_model_is_said_plainly(client, body):
     got = client.post("/api/zorec", json=QUESTION).json()
     assert "context window" in got["text"] and "400" not in got["text"]
     assert got["state"] == "limit"
+
+
+def test_steps_and_the_error_line_speak_the_persons_language(client, monkeypatch):
+    client.use(Model(asks(("list_systems", {})), Reply("Five.", "m")))
+    german = {**STREAM, "accept-language": "de"}
+    client.cookies.clear()
+    session = client.get("/api/session", headers={"accept-language": "de"}).json()
+    client.headers["x-csrf-token"] = session["csrf"]
+    # A question whose words tell no language: the person's own holds.
+    said = lines(client.post("/api/zorec", json={"question": "kuma ?"}, headers=german))
+    assert said[0]["text"] == tr_in("de", "Asking the model")
+
+    async def breaks(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(assistant.Zorec, "ask", breaks)
+    said = lines(client.post("/api/zorec", json=QUESTION, headers=german))
+    assert said == [{"type": "error", "status": 500, "detail": tr_in("de", "The question failed.")}]
+
+
+def test_a_refusal_keeps_its_own_words(client, monkeypatch):
+    async def refuses(*_args, **_kwargs):
+        raise HTTPException(429, "Too many questions, wait a minute.")
+
+    monkeypatch.setattr(assistant.Zorec, "ask", refuses)
+    said = lines(client.post("/api/zorec", json=QUESTION, headers=STREAM))
+    assert said == [
+        {"type": "error", "status": 429, "detail": "Too many questions, wait a minute."}
+    ]

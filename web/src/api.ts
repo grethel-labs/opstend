@@ -73,14 +73,38 @@ export function watchJobs(watch: JobWatcher): () => void {
   };
 }
 
-async function request<T>(method: string, path: string, body?: unknown, held?: Held): Promise<T> {
+/** For a call that says what it is doing while it runs (`application/x-ndjson`): `onLine` gets
+ * each line before the answer; `signal` stops it, and the server then stops working. */
+export type Live = { onLine: (line: Record<string, unknown>) => void; signal: AbortSignal };
+
+/** The answer at the end of such lines. A refusal among them is an `ApiError` as ever; lines
+ * that end without one mean the connection broke off. */
+async function answerAmongLines<T>(stream: ReadableStream<Uint8Array>, onLine: Live["onLine"]): Promise<T> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) throw new TypeError("the answer ended early");
+    const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = lines.pop() ?? "";
+    for (const text of lines) {
+      const line = JSON.parse(text) as Record<string, unknown>;
+      if (line.type === "answer") return line as T;
+      if (line.type === "error") throw new ApiError(Number(line.status), String(line.detail));
+      onLine(line);
+    }
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, held?: Held, live?: Live): Promise<T> {
   if (ONLINE_DEMO) {
     const found = await online.answer(method, path, body);
     const data = structuredClone(found.body) as { detail?: string } | null;
     if (found.status >= 400) throw new ApiError(found.status, data?.detail ?? "", data ?? undefined);
     return data as T;
   }
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = { accept: live ? "application/x-ndjson" : "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (held?.tag) headers["if-none-match"] = held.tag;
   if (method !== "GET") headers["x-csrf-token"] = csrf;
@@ -92,11 +116,15 @@ async function request<T>(method: string, path: string, body?: unknown, held?: H
     // Nothing of an answer goes into the browser's HTTP cache on disk, where it would
     // outlast the session. The offline copy is the service worker's, and ends with it.
     cache: "no-store",
+    signal: live?.signal,
   });
   offline = res.headers.get("x-opstend-offline") === "1";
   if (held) {
     if (res.status === 304) return UNCHANGED as T;
     held.tag = res.headers.get("etag");
+  }
+  if (live && res.ok && res.body && res.headers.get("content-type")?.startsWith("application/x-ndjson")) {
+    return answerAmongLines<T>(res.body, live.onLine);
   }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
@@ -128,7 +156,7 @@ export const api = {
   get: <T,>(path: string) => request<T>("GET", path),
   /** GET that names the answer already held. On a new answer `held` takes its tag. */
   getUnlessHeld: <T,>(path: string, held: Held) => request<T | typeof UNCHANGED>("GET", path, undefined, held),
-  post: <T,>(path: string, body: unknown = {}) => request<T>("POST", path, body),
+  post: <T,>(path: string, body: unknown = {}, live?: Live) => request<T>("POST", path, body, undefined, live),
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
   del: <T,>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
