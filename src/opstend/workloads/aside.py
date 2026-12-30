@@ -17,8 +17,10 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.agent_rules import OWN_COMMAND
+from opstend.core.host_names import name_of
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.workloads.backups import size_text
 
 log = logging.getLogger("opstend.aside")
 
@@ -78,9 +80,9 @@ async def keep(
     application: str,
     host: str,
     volumes: dict[str, str],
-) -> str:
+) -> list[dict[str, Any]]:
     """Copy `volumes` (the adapter's name -> the volume) aside, all of them or none.
-    Returns until when they are kept."""
+    Returns their entries."""
     until = (datetime.now(UTC) + timedelta(days=DAYS)).isoformat()
     made: list[dict[str, Any]] = []
     try:
@@ -121,7 +123,22 @@ async def keep(
                 error=str(exc)[:300],
             )
         ) from exc
-    return until
+    return made
+
+
+def how_to_get_back(db: Store, entry: dict[str, Any]) -> str:
+    """What the finished job says of one copy."""
+    return tr(
+        "Kept: the data ({name}, {size}) from before, on {host} until {until}. Delete it "
+        "earlier with “Delete now” on the Backups page. To put it back: Stop the "
+        "application, run on that server “{command}”, start it again.",
+        name=str(entry["name"]),
+        size=size_text(int(entry["bytes"])),
+        host=name_of(db, str(entry["host"])),
+        until=str(entry["until"])[:10],
+        command=f"sudo opstend volume-aside-back {PREFIX}{entry['id']} "
+        f"opstend-{entry['application']}-{entry['name']}",
+    )
 
 
 async def expire(write: Write, db: Store, entry: dict[str, Any]) -> dict[str, Any]:

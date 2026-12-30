@@ -11,6 +11,7 @@ from opstend import actions
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import NOTE
 from opstend.runtime import Runtime
 from opstend.workloads import aside
 from test_backups import Machine, app, lab, new_record, operations, puller, sides
@@ -243,3 +244,13 @@ def test_the_api_puts_it_into_the_job(monkeypatch, keeps, said):
         job = client.post("/api/workloads/station/actions", json=body).json()
     assert job["steps"][0]["params"]["keep_old"] is keeps
     assert said in job["title"] and said in job["steps"][0]["title"]
+
+
+async def test_the_finished_job_says_what_is_kept_and_how_to_get_it_back(monkeypatch):
+    _log, store, record, ops = setup(monkeypatch)
+    result = await ops.restore(record.id, unsaved=True, keep_old=True)
+    [kept] = aside.entries(store)
+    said = str(result[NOTE])
+    assert "1.0 GB" in said and kept["until"][:10] in said and "a" in said
+    assert f"sudo opstend volume-aside-back opstend-aside-{kept['id']} opstend-notes-db" in said
+    assert "Delete now" in said and "Stop the application" in said

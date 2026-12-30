@@ -2423,9 +2423,9 @@ class BackupOps:
         if self.built is not None:
             await self.built.ensure_workload(target, side.host_id)
         await self._prepared(target, missing=False, start=False)
-        until = ""
+        kept_old: list[dict[str, Any]] = []
         if keep_old and half is not None:  # its mark stays as it is until the copy is made
-            until = await self._kept_aside(current, record, side, said)
+            kept_old = await self._kept_aside(current, record, side, said)
         if half is not None:  # the state from before that job stays the one to go back to
             await comeback.put(
                 self.write,
@@ -2436,7 +2436,7 @@ class BackupOps:
                 self.write, self._restore_mark(current, target, safety, was_well=was_well)
             )
         if keep_old and half is None:  # marked: cut off here, it is started again
-            until = await self._kept_aside(current, record, side, said)
+            kept_old = await self._kept_aside(current, record, side, said)
         begins()
         await self._state(current.id, WorkloadState.RESTORING)
         try:
@@ -2459,13 +2459,13 @@ class BackupOps:
             await self._rest(target, side)
             target.state = WorkloadState.STOPPED
             done = tr("{done} It was stopped and stays stopped.", done=done)
-        if until:
+        if kept_old:
             done = i18n.joined(
                 [
                     done,
                     tr(
                         "What was there before is kept until {when} on the server it ran on.",
-                        when=until[:10],
+                        when=str(kept_old[0]["until"])[:10],
                     ),
                 ],
                 " ",
@@ -2483,7 +2483,11 @@ class BackupOps:
                 "data": target.model_dump(mode="json"),
             }
         )
-        return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+        out = {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+        if kept_old:
+            texts = [aside.how_to_get_back(self.store, e) for e in kept_old]
+            out[NOTE] = i18n.joined(texts, " ")
+        return out
 
     async def keeps_old(self, backup_id: str) -> bool:
         """Whether a restore of this backup can keep what it overwrites, as measured now."""
@@ -2517,7 +2521,7 @@ class BackupOps:
         record: Backup,
         side: Side,
         said: Callable[[str], Awaitable[None]] | None,
-    ) -> str:
+    ) -> list[dict[str, Any]]:
         """Stop the application and copy aside what the restore is about to overwrite."""
         backend = backend_for(current)
         if said:
