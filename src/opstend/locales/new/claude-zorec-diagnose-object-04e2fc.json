@@ -11,6 +11,12 @@
   "fr": "Vérifiez que la machine est allumée et qu'OpsTend peut la joindre",
   "it": "Controlla che la macchina sia accesa e che OpsTend possa raggiungerla"
  },
+ "Check the name and version of the image, and whether it needs a sign-in": {
+  "de": "Prüfe Name und Version des Images und ob dafür eine Anmeldung nötig ist",
+  "es": "Comprueba el nombre y la versión de la imagen y si requiere iniciar sesión",
+  "fr": "Vérifiez le nom et la version de l'image, et si une connexion est nécessaire",
+  "it": "Controlla il nome e la versione dell'immagine e se richiede un accesso"
+ },
  "Exit codes of its containers and memory kills right now were not looked at.": {
   "de": "Exit-Codes ihrer Container und Abbrüche wegen Speichermangel wurden gerade nicht angesehen.",
   "es": "No se miraron los códigos de salida de sus contenedores ni los cierres por falta de memoria.",
@@ -77,6 +83,12 @@
   "fr": "Rien de ce qui a été examiné ne montre de problème.",
   "it": "Nulla di quanto esaminato mostra un problema."
  },
+ "Port {port}, which {where} needs, is already taken": {
+  "de": "Port {port}, den {where} braucht, ist schon belegt",
+  "es": "El puerto {port}, que {where} necesita, ya está ocupado",
+  "fr": "Le port {port}, dont {where} a besoin, est déjà pris",
+  "it": "La porta {port}, che serve a {where}, è già occupata"
+ },
  "Public entry {hostname}: {state}": {
   "de": "Öffentlicher Eingang {hostname}: {state}",
   "es": "Entrada pública {hostname}: {state}",
@@ -119,6 +131,12 @@
   "fr": "Le disque de {host} est presque plein",
   "it": "Il disco di {host} è quasi pieno"
  },
+ "The image registry lets this address download no more for now": {
+  "de": "Das Image-Register lässt diese Adresse vorerst nichts mehr herunterladen",
+  "es": "El registro de imágenes no permite más descargas desde esta dirección por ahora",
+  "fr": "Le registre d'images n'autorise plus de téléchargement depuis cette adresse pour le moment",
+  "it": "Il registro delle immagini per ora non consente altri download da questo indirizzo"
+ },
  "The list of updates of {host} may be incomplete": {
   "de": "Die Liste der Updates von {host} ist vielleicht unvollständig",
   "es": "La lista de actualizaciones de {host} puede estar incompleta",
@@ -131,11 +149,23 @@
   "fr": "La machine a arrêté {name} le {date} faute de mémoire",
   "it": "La macchina ha terminato {name} il {date} perché la memoria scarseggiava"
  },
+ "The registry does not hand out an image that was asked for": {
+  "de": "Das Register gibt ein angefragtes Image nicht heraus",
+  "es": "El registro no entrega una imagen que se pidió",
+  "fr": "Le registre ne fournit pas une image demandée",
+  "it": "Il registro non consegna un'immagine richiesta"
+ },
  "There is no application, machine or service with this id.": {
   "de": "Es gibt keine Anwendung, Maschine und keinen Dienst mit dieser ID.",
   "es": "No hay ninguna aplicación, máquina ni servicio con este ID.",
   "fr": "Aucune application, machine ni service n'a cet identifiant.",
   "it": "Non esiste alcuna applicazione, macchina o servizio con questo ID."
+ },
+ "Wait some hours, or use a mirror of the registry, then run the job again": {
+  "de": "Warte einige Stunden oder nutze einen Spiegel des Registers und starte den Auftrag dann erneut",
+  "es": "Espera unas horas o usa un espejo del registro y vuelve a ejecutar el trabajo",
+  "fr": "Attendez quelques heures, ou utilisez un miroir du registre, puis relancez la tâche",
+  "it": "Attendi qualche ora, o usa un mirror del registro, poi esegui di nuovo il lavoro"
  },
  "Whether its containers run right now was not looked at: that needs the role operator or more.": {
   "de": "Ob ihre Container gerade laufen, wurde nicht angesehen: dafür braucht es mindestens die Rolle Operator.",

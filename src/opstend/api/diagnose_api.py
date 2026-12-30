@@ -61,8 +61,10 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
     def of_job(job: Job) -> dict[str, Any]:
         host_id = host_of(job)
         host = host_doc(host_id)
+        app = rt.store.get("workload", job.target.removeprefix("workload/")) or {}
         return diagnose.job(
             job,
+            subject=str(app.get("name") or ""),
             others=rt.engine.list(target=job.target),
             host=host,
             memory=events(host_id) if host else [],

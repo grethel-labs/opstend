@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from opstend.builder.causes import Cause, Kind
 from opstend.core.jobs import Job, JobState, Step, StepState
-from opstend.i18n import tr, trn
+from opstend.i18n import render, tr, trn
 from opstend.zorec.commands import redact
 
 RECENT = timedelta(days=7)  # changes this long before the failure are told
@@ -70,9 +70,22 @@ _SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 
 
-def _sentences(kind: str, where: str, disk: float | None = None) -> tuple[str, str]:
-    """What a sign means and what to do about it; `where`: the service or the step;
-    `disk`: how much of the machine's disk is used today."""
+# What only a step's own error says: a log with these words means something else.
+_STEP_SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    # OpsTend's own check of the ports, word for word.
+    ("port_in_use", SURE, re.compile(r"port (?P<port>\d+) (is used by|on \S+ is not free)")),
+    ("registry_limit", SURE, re.compile(r"(?i)toomanyrequests|reached your (pull )?rate limit")),
+    (
+        "image_unavailable",
+        LIKELY,
+        re.compile(r"(?i)manifest unknown|requested access to the resource is denied"),
+    ),
+)
+
+
+def _sentences(kind: str, where: str, disk: float | None = None, port: str = "") -> tuple[str, str]:
+    """What a sign means and what to do about it; `where`: what met it; `disk`: how much
+    of the machine's disk is used today."""
     if kind == "file_watchers":
         return (
             tr(
@@ -89,6 +102,16 @@ def _sentences(kind: str, where: str, disk: float | None = None) -> tuple[str, s
             ),
             tr("Look at the size of the application's volumes and of /tmp, then run it again"),
         )
+    if kind == "registry_limit":
+        return (
+            tr("The image registry lets this address download no more for now"),
+            tr("Wait some hours, or use a mirror of the registry, then run the job again"),
+        )
+    if kind == "image_unavailable":
+        return (
+            tr("The registry does not hand out an image that was asked for"),
+            tr("Check the name and version of the image, and whether it needs a sign-in"),
+        )
     if kind == "secrets_sealed":
         return (
             tr("The secret store is sealed, so {where} could not read its secrets", where=where),
@@ -101,7 +124,9 @@ def _sentences(kind: str, where: str, disk: float | None = None) -> tuple[str, s
         )
     if kind == "port_in_use":
         return (
-            tr("A port that {where} needs is already taken on the machine", where=where),
+            tr("Port {port}, which {where} needs, is already taken", port=port, where=where)
+            if port
+            else tr("A port that {where} needs is already taken on the machine", where=where),
             tr("Stop what holds the port, or give the application another one"),
         )
     if kind == "name_resolution":
@@ -184,8 +209,9 @@ def job(
     host: dict[str, Any] | None = None,
     memory: Sequence[dict[str, Any]] = (),
     incidents: Sequence[dict[str, Any]] = (),
+    subject: str = "",
 ) -> dict[str, Any]:
-    """What is known about `job`. `others`: jobs to compare with; `host`: the machine it
+    """What is known about `job`. `subject`: the application it works on, by name. `others`: jobs to compare with; `host`: the machine it
     worked on; `memory`: what that machine ended for lack of memory; `incidents`: what
     self-management is dealing with."""
     found = _Found()
@@ -211,7 +237,8 @@ def job(
             not_checked.append(
                 tr("This job kept no log of the application, so no log was looked at.")
             )
-        _from_error(found, job, step, told, isinstance(trial, dict), disk)
+        where = subject or _short(job.stored_text("title"), TITLE_CHARS)
+        _from_error(found, where, step, told, isinstance(trial, dict), disk)
     if failed:
         _earlier(found, job, step, others)
     _changes(found, job, others)
@@ -582,13 +609,15 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | No
 
 
 def _from_error(
-    found: _Found, job: Job, step: Step, fact: str, tried: bool, disk: float | None
+    found: _Found, where: str, step: Step, fact: str, tried: bool, disk: float | None
 ) -> None:
-    error = step.error or ""
-    for kind, certainty, pattern in _SIGNS:
-        if pattern.search(error):
-            where = _short(job.stored_text("title"), TITLE_CHARS)
-            text, next_step = _sentences(kind, where, disk)
+    meta = step.i18n.get("error")
+    # OpsTend's own sentences are read in English, whoever caused them.
+    error = render(meta, "en") if meta else step.error or ""
+    for kind, certainty, pattern in (*_STEP_SIGNS, *_SIGNS):
+        if match := pattern.search(error):
+            port = match.groupdict().get("port") or ""
+            text, next_step = _sentences(kind, where, disk, port)
             found.cause(kind, certainty, text, next_step, fact)
     if tried and not found.causes:
         found.cause(

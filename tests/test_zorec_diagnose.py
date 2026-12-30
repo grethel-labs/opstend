@@ -386,3 +386,52 @@ def test_a_host_and_a_service_are_objects_too(client):
     assert client.get("/api/diagnose/objects/linux:nuc-c").json()["target"]["kind"] == "host"
     assert client.get("/api/diagnose/objects/media").json()["target"]["kind"] == "service"
     assert client.get("/api/diagnose/objects/nope").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "error, kind, certainty, said",
+    [
+        # Word for word what a lab job said when its port was taken.
+        (
+            "a cannot take Uptime Kuma: port 3001 is used by python3. python3 listens on every "
+            "address of a, so no address of it is free for that port.",
+            "port_in_use",
+            "sure",
+            "3001",
+        ),
+        (
+            "Start app: port 80 on 10.0.0.1 is not free. Already listening there: nginx.",
+            "port_in_use",
+            "sure",
+            "80",
+        ),
+        (
+            "Error: initializing source docker://x: toomanyrequests: You have reached your limit",
+            "registry_limit",
+            "sure",
+            "registry",
+        ),
+        (
+            "Error: initializing source docker://x/y:1: reading manifest 1: manifest unknown",
+            "image_unavailable",
+            "likely",
+            "image",
+        ),
+    ],
+)
+def test_what_a_step_really_says_names_the_cause(error, kind, certainty, said):
+    cause = top(checked(run(failed_job(error=error))))
+    assert (cause["kind"], cause["certainty"]) == (kind, certainty)
+    assert said in cause["text"]
+
+
+def test_an_application_that_asks_too_often_is_no_registry_limit():
+    seen = trial(container(log="API said: toomanyrequests"))
+    kinds = [c["kind"] for c in run(failed_job(trial=seen))["causes"]]
+    assert "registry_limit" not in kinds
+
+
+def test_the_sentence_names_the_application_not_the_job():
+    job = failed_job(error="connect: no route to host")
+    job.title = "Install App"
+    assert top(run(job, subject="App"))["text"].startswith("App could not reach")
