@@ -115,7 +115,7 @@ def test_zorec_looks_things_up_itself(client):
     got = ask(client, "Tell me about my machines, in detail")
     assert got["text"] == "There are 5 systems." and got["used"] == ["Systems"]
     names = {t.name for t in model.chats[0]["tools"]}
-    assert {"list_systems", "fleet_overview", "open_page", "show_diagram"} <= names
+    assert {"about_systems", "fleet_overview", "open_page", "show_diagram"} <= names
     assert "ask_zorec" not in names and not any(n.startswith("prepare_") for n in names)
     # The question travels without the fleet crammed into it.
     assert len(model.chats[0]["messages"][-1]["content"]) < 500 and not model.completions

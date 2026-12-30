@@ -15,7 +15,7 @@ from mcp import types as mcp_types
 from opstend.ai_tools import bridge, server
 from opstend.api.auth import Role
 from opstend.i18n import tr
-from opstend.zorec import answering, calls, steps
+from opstend.zorec import answering, areas, calls, steps
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     Provider,
@@ -32,6 +32,7 @@ from opstend.zorec.toolbox import (
     Toolbox,
     app_tools,
     command_tool,
+    offer_lead,
     offers,
 )
 
@@ -270,7 +271,18 @@ async def with_tools(
             # A tool that does not say it only reads is taken to change something.
             reading = {t.name for t in offered if t.annotations and t.annotations.read_only_hint}
 
+            # Zorec sees one tool for an area (`areas`); the calls are of the tools behind.
+            behind = {s.name: s for s in specs}
+            specs = areas.merge(specs, lead=offer_lead(toolbox, agent=agent))
+            system = areas.renamed(system, list(behind.values()))
+
+            def meant(call: ToolCall) -> ToolCall:
+                found = areas.resolve(call, behind)
+                return call if isinstance(found, str) else found
+
             async def run(call: ToolCall) -> tuple[str, bool]:
+                if call.name in areas.AREAS:  # `what` did not say which tool
+                    return str(areas.resolve(call, behind)), True
                 step = steps.looking(titles.get(call.name) or call.name, call.arguments)
                 result = await mcp.call_tool(call.name, call.arguments)
                 steps.end(step, bool(result.is_error))
@@ -304,7 +316,7 @@ async def with_tools(
                 if reply.cut and reply.tool_calls:
                     reply = replace(reply, tool_calls=[])
                 if reply.refused or not reply.tool_calls or turn == ROUNDS or stop:
-                    looking.not_run += [c.name for c in reply.tool_calls]
+                    looking.not_run += [meant(c).name for c in reply.tool_calls]
                     send = functools.partial(
                         answering.during, gone, provider.chat, system, tools=specs
                     )
@@ -314,7 +326,8 @@ async def with_tools(
                     break
                 seconds += reply.seconds
                 messages.append({"role": "assistant", "content": reply.text, "reply": reply})
-                results = await looking.step(reply.tool_calls, turn == 0, gone)
+                asked_for = [meant(c) for c in reply.tool_calls]
+                results = await looking.step(asked_for, turn == 0, gone)
                 for call, (text, failed) in zip(reply.tool_calls, results, strict=True):
                     messages.append(
                         {"role": "tool", "call": call, "content": text, "is_error": failed}
