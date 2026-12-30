@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from opstend.workloads import guest_door
+from opstend.workloads.backends import traits_of
 from opstend.workloads.host_forward import CLUSTER_PORT
 
 if TYPE_CHECKING:
@@ -22,13 +23,13 @@ PATH = "/cluster/guest-answers"
 
 
 def _machine(rt: Runtime, node_id: str) -> tuple[str, dict[str, Any]] | None:
-    """The application whose libvirt machine on this server is that node."""
+    """The application whose machine behind this server is that node."""
     for doc in rt.store.list("workload"):
         guest = doc.get("guest") or {}
         if (
             guest.get("node") == node_id
-            and guest.get("kind") == "libvirt-vm"
             and guest.get("server") == rt.config.node.id
+            and traits_of(guest.get("kind") or "").behind_server
         ):
             return str(doc["id"]), guest
     return None

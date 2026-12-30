@@ -29,6 +29,7 @@ from opstend.core.policy import Category, Verdict
 from opstend.i18n import joined, tr
 from opstend.logtext import one_line
 from opstend.workloads import guest_door
+from opstend.workloads.backends import traits_of
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -52,7 +53,8 @@ def _machines(rt: Runtime) -> list[tuple[str, dict[str, Any]]]:
     return [
         (str(doc["id"]), guest)
         for doc in rt.store.list("workload")
-        if (guest := doc.get("guest") or {}).get("kind") == "libvirt-vm"
+        if (guest := doc.get("guest") or {})
+        and traits_of(guest.get("kind") or "").behind_server
         and guest.get("node")
         and guest.get("address")
         and guest.get("mac")

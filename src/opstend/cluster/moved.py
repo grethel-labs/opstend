@@ -31,6 +31,7 @@ from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads import guest_door
+from opstend.workloads.backends import traits_of
 from opstend.workloads.host_forward import CLUSTER_PORT
 
 if TYPE_CHECKING:
@@ -257,10 +258,11 @@ def _recorded(rt: Runtime, node_id: str) -> str:
 
 
 def _machine(rt: Runtime, node_id: str) -> bool:
-    """A libvirt machine's node is followed through its server (`cluster.follow.tick`)."""
+    """The node of a machine behind its server is followed through that server
+    (`cluster.follow.tick`)."""
     return any(
-        (doc.get("guest") or {}).get("node") == node_id
-        and (doc.get("guest") or {}).get("kind") == "libvirt-vm"
+        (guest := doc.get("guest") or {}).get("node") == node_id
+        and traits_of(guest.get("kind") or "").behind_server
         for doc in rt.store.list("workload")
     )
 
