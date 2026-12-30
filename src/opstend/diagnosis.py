@@ -25,6 +25,7 @@ ERROR_CHARS = 300
 TITLE_CHARS = 100  # a step's title is its whole preview text
 FULL = 0.9  # nearly full: what is kept back for root never counts as used
 ROOM = 0.8  # below this much the disk of the machine is not what ran out
+JUST = timedelta(minutes=15)  # a restart this short ago is the case at hand
 
 SURE, LIKELY, OPEN = "sure", "likely", "open"
 _ORDER = {SURE: 0, LIKELY: 1, OPEN: 2}
@@ -90,6 +91,16 @@ _STEP_SIGNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 
 
+# Own next steps for these two: the builder's promise a retry of its own, and its memory
+# step a limit a person cannot change for an installed application.
+def _free_memory() -> str:
+    return tr("Free memory on the host, or run the application on a host with more memory")
+
+
+def _free_space() -> str:
+    return tr("Free space on the host, or move the application to a host with more free space")
+
+
 def _sentences(kind: str, where: str, disk: float | None = None, port: str = "") -> tuple[str, str]:
     """What a sign means and what to do about it; `where`: what met it; `disk`: how much
     of the machine's disk is used today."""
@@ -98,7 +109,7 @@ def _sentences(kind: str, where: str, disk: float | None = None, port: str = "")
             tr(
                 "{where} may not watch more files: the limit of the machine is used up", where=where
             ),
-            tr("Raise fs.inotify.max_user_watches on the machine, then run the job again"),
+            tr("Raise fs.inotify.max_user_watches on the machine, then try again"),
         )
     if kind == "disk_full" and disk is not None and disk < ROOM:
         return (
@@ -107,47 +118,49 @@ def _sentences(kind: str, where: str, disk: float | None = None, port: str = "")
                 "be a smaller store of the application, not the disk of the machine",
                 where=where,
             ),
-            tr("Look at the size of the application's volumes and of /tmp, then run it again"),
+            tr("Look at the size of the application's volumes and of /tmp, then try again"),
         )
     if kind == "registry_limit":
         return (
             tr("The image registry lets this address download no more for now"),
-            tr("Wait some hours, or use a mirror of the registry, then run the job again"),
+            tr("Wait some hours, then try again"),
         )
     if kind == "image_unavailable":
         return (
             tr("The registry does not hand out an image that was asked for"),
-            tr("Check the name and version of the image, and whether it needs a sign-in"),
+            tr("Check the name and version of the image"),
         )
     if kind == "secrets_sealed":
         return (
             tr("The secret store is sealed, so {where} could not read its secrets", where=where),
-            tr("Unseal the secret store, then run the job again"),
+            tr("Unseal the secret store under Settings, Secrets, then try again"),
         )
     if kind == "certificate":
         return (
             tr("A certificate that {where} met is expired or not yet valid", where=where),
-            tr("Check the date of the machine and the certificate it names, then run it again"),
+            tr("Check the date of the machine and the certificate it names, then try again"),
         )
     if kind == "port_in_use":
         return (
             tr("Port {port}, which {where} needs, is already taken", port=port, where=where)
             if port
             else tr("A port that {where} needs is already taken on the machine", where=where),
-            tr("Stop what holds the port, or give the application another one"),
+            tr(
+                "Stop what holds the port or let it use a different port, or choose another "
+                "host for the application"
+            ),
         )
     if kind == "name_resolution":
         return (
             tr("{where} could not look up a name (DNS)", where=where),
-            tr("Check the machine's name server, then run the job again"),
+            tr("Check the machine's name server, then try again"),
         )
     if kind == "unreachable":
         return (
             tr("{where} could not reach another machine over the network", where=where),
             tr("Check that the other side is up and the firewall allows it"),
         )
-    cause = Cause(Kind.DISK_FULL, where)
-    return tr("The disk is full: {service} could not write", service=where), cause.next_step()
+    return tr("The disk is full: {service} could not write", service=where), _free_space()
 
 
 class _Found:
@@ -296,6 +309,7 @@ def application(
     units: dict[str, dict[str, Any]] | None = None,
     logs: dict[str, str] | None = None,
     no_look: str = "",
+    with_lines: bool = False,
 ) -> dict[str, Any]:
     """What is known about an application. `failed`: the diagnoses of its last failed
     jobs, newest first; `units` and `logs`: what its containers are and printed just now,
@@ -348,9 +362,13 @@ def application(
         not_checked.append(
             tr("Exit codes of its containers and memory kills right now were not looked at.")
         )
-        not_checked.append(
-            tr("Lines of logs are not repeated here; an administrator sees them in the web app.")
-        )
+        if not with_lines:
+            not_checked.append(
+                tr(
+                    "Lines of logs are not repeated here; an administrator sees them in the web "
+                    "app."
+                )
+            )
     for need in dependencies:
         if need.get("text") and need.get("required"):
             fact = found.fact(
@@ -413,6 +431,16 @@ def application(
     )
 
 
+def _just_started(started: str) -> bool:
+    """Whether this run began a moment ago; a time that cannot be read is not that."""
+    try:  # as Podman writes it: "2026-12-30 02:11:16.123456789 +0000 UTC"
+        day, clock, zone = started.split()[:3]
+        at = datetime.strptime(f"{day} {clock[:8]} {zone}", "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:
+        return False
+    return datetime.now(UTC) - at < JUST
+
+
 def _units(
     found: _Found,
     name: str,
@@ -433,6 +461,9 @@ def _units(
             href=href,
             current=True,
         )
+        # Restarts counted some day say nothing about now, and neither does an old log.
+        if is_now.get("running") and not _just_started(str(is_now.get("started") or "")):
+            continue
         signs = [s for s in _SIGNS if s[2].search(logs.get(unit, ""))]
         for kind, _certainty, _pattern in signs:
             text, next_step = _sentences(kind, unit)
@@ -596,7 +627,7 @@ def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | No
         service = str(c.get("service") or "")
         if c.get("oom"):
             oom = Cause(Kind.OUT_OF_MEMORY, service, limit_mb=c.get("memory_mb"))
-            found.cause(oom.kind, SURE, oom.text(), oom.next_step(), states[service])
+            found.cause(oom.kind, SURE, oom.text(), _free_memory(), states[service])
     if cause and cause.kind == Kind.SOCKETS_REFUSED and cause.service in states:
         found.cause(
             cause.kind,
@@ -773,7 +804,7 @@ def _host(
                 "disk_full",
                 LIKELY,
                 tr("The disk of {host} is nearly full", host=name),
-                Cause(Kind.DISK_FULL, name).next_step(),
+                tr("Free space on the host"),
                 disk_fact,
             )
     if (
@@ -814,7 +845,7 @@ def _short_of_memory(found: _Found, fact: str, ours: bool) -> None:
             "out_of_memory",
             LIKELY,
             tr("The application was probably stopped because memory ran short"),
-            tr("Give it more memory or free memory on the machine, then try again"),
+            _free_memory(),
             fact,
         )
     else:

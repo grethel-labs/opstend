@@ -16,6 +16,7 @@ from opstend.core.models import utcnow
 from opstend.i18n import tr
 from opstend.runtime import Runtime
 from opstend.workloads import manager, plan
+from opstend.workloads.backends import podman
 from test_ai_tools import Mcp, access
 
 SENTINEL = "zq-raw-log-line-7731"
@@ -363,7 +364,7 @@ def test_a_host_that_does_not_report_is_a_cause():
 
 
 def units_say(client, monkeypatch, log):
-    from opstend.workloads.backends import UnitState, podman
+    from opstend.workloads.backends import UnitState
 
     async def states(self, runner, names, **kw):
         return {n: UnitState(False, "exited", 3) for n in names}
@@ -378,14 +379,23 @@ def units_say(client, monkeypatch, log):
 def test_who_gets_what_of_an_application(client, monkeypatch):
     units_say(client, monkeypatch, f"no space left on device {SENTINEL}")
     path = "/api/diagnose/objects/kuma"
-    admin = client.get(path).json()
+    viewed = client.get(path).json()
+    assert "log_lines" not in viewed  # a page view reads no secret
+    # who has the button needs no sentence about who may see the lines
+    assert viewed["lines_available"] is True
+    assert not any("not repeated" in said for said in viewed["not_checked"])
+    admin = client.get(path, params={"lines": 1}).json()
     assert SENTINEL in admin["log_lines"]["kuma-app"]
+    # "lines are not repeated" must not stand under the lines
+    assert not any("not repeated" in said for said in admin["not_checked"])
     assert admin["causes"][0]["kind"] == "disk_full"
     for role in ("admin", "operator", "viewer"):
         token = access(client, f"o-{role}", role=role, kind="api")
-        answer = client.get(path, headers={"authorization": f"Bearer {token}"})
+        headers = {"authorization": f"Bearer {token}"}
+        answer = client.get(path, params={"lines": 1}, headers=headers)
         assert answer.status_code == 200, answer.text
         assert SENTINEL not in answer.text and "log_lines" not in answer.json()
+        assert "lines_available" not in answer.json()
         kinds = [c["kind"] for c in answer.json()["causes"]]
         assert ("disk_full" in kinds) == (role != "viewer"), role
     mcp = Mcp(client, access(client, "bot"))
@@ -522,3 +532,73 @@ def test_a_disk_full_for_everyone_but_root_counts_as_full():
     # ext4 keeps 5 % back for root: a completely full disk reads as little as 92 % used.
     cause = top(no_space(host=machine_with_disk(92)))
     assert (cause["kind"], cause["certainty"]) == ("disk_full", "sure")
+
+
+def test_the_stored_answer_comes_without_asking_the_machine(client, monkeypatch):
+    asked = []
+
+    async def states(self, runner, names, **kw):
+        asked.append(names)
+        return {}
+
+    monkeypatch.setattr(podman.PodmanBackend, "states", states)
+    found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
+    assert not asked
+    assert any("not looked at" in said for said in found["not_checked"])
+
+
+def test_lines_say_when_a_secret_could_not_be_hidden(client, monkeypatch):
+    units_say(client, monkeypatch, "a line")
+
+    def broken(secret):
+        raise RuntimeError("sealed")
+
+    doc = client.rt.store.get("workload", "kuma")
+    client.rt.store.put("workload", "kuma", {**doc, "secrets": {"KEY": "nowhere"}})
+    monkeypatch.setattr(client.rt.vault, "reveal", broken)
+    found = client.get("/api/diagnose/objects/kuma", params={"lines": 1}).json()
+    assert "could not be read" in found["log_lines_note"]
+    assert "may be in these lines" in found["log_lines_note"]
+
+
+def restarted(started):
+    return {"w1-app": {"running": True, "status": "running", "restarts": 5, "started": started}}
+
+
+def test_restarts_long_ago_are_a_fact_not_a_cause():
+    old = (utcnow() - timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S.123456 +0000 UTC")
+    found = of_app(units=restarted(old), logs={"w1-app": "no space left on device"})
+    assert found["causes"] == []
+    assert any("restarts: 5" in f["text"] for f in found["facts"])
+
+
+def test_restarts_just_now_are_read_as_the_case_at_hand():
+    now = (utcnow() - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S.123456 +0000 UTC")
+    found = of_app(units=restarted(now), logs={"w1-app": "bind: address already in use"})
+    assert top(found)["kind"] == "port_in_use"
+
+
+def test_a_next_step_names_only_what_can_really_be_done():
+    # A port cannot be given to an installed application, its memory limit cannot be
+    # changed, and OpsTend keeps no mirror of a registry.
+    steps = [
+        top(run(failed_job(error="listen: address already in use")))["next_step"],
+        top(run(failed_job(trial=trial(container(oom=True)))))["next_step"],
+        top(run(failed_job(error="toomanyrequests")))["next_step"],
+        top(run(failed_job(error="Vault is sealed")))["next_step"],
+    ]
+    assert "choose another host" in steps[0] and "give the application" not in steps[0]
+    assert "more memory to" not in steps[1] and "host with more memory" in steps[1]
+    assert not steps[1].startswith("Give")
+    assert "mirror" not in steps[2]
+    assert "Settings, Secrets" in steps[3]
+    assert not any("run the job again" in step for step in steps)
+
+
+def test_a_machine_that_is_silent_is_not_said_to_be_asked_later(client):
+    doc = client.rt.store.get("workload", "kuma")
+    host = client.rt.store.get("host", doc["host_id"])
+    client.rt.store.put("host", doc["host_id"], {**host, "health": "unknown"})
+    found = client.get("/api/diagnose/objects/kuma", params={"live": 0}).json()
+    assert any("could not be asked" in said for said in found["not_checked"])
+    assert not any("not looked at yet" in said for said in found["not_checked"])

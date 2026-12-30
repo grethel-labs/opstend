@@ -1,0 +1,176 @@
+{
+ "A secret of this application could not be read and so could not be hidden. It may be in these lines.": {
+  "de": "Ein Geheimnis dieser Anwendung ließ sich nicht lesen und deshalb nicht schwärzen. Es könnte in den Zeilen stehen.",
+  "es": "No se pudo leer un secreto de esta aplicación, así que no se pudo ocultar. Puede estar en estas líneas.",
+  "fr": "Un secret de cette application n'a pas pu être lu ni donc masqué. Il peut se trouver dans ces lignes.",
+  "it": "Non è stato possibile leggere un segreto di questa applicazione, quindi non è stato oscurato. Potrebbe trovarsi in queste righe."
+ },
+ "Asking the host …": {
+  "de": "Der Host wird gefragt …",
+  "es": "Preguntando al host …",
+  "fr": "Interrogation de l'hôte …",
+  "it": "Sto chiedendo all'host …"
+ },
+ "Cause": {
+  "de": "Ursache",
+  "es": "Causa",
+  "fr": "Cause",
+  "it": "Causa"
+ },
+ "Cause certain": {
+  "de": "Ursache sicher",
+  "es": "Causa segura",
+  "fr": "Cause certaine",
+  "it": "Causa certa"
+ },
+ "Cause likely": {
+  "de": "Ursache wahrscheinlich",
+  "es": "Causa probable",
+  "fr": "Cause probable",
+  "it": "Causa probabile"
+ },
+ "Cause open": {
+  "de": "Ursache offen",
+  "es": "Causa sin aclarar",
+  "fr": "Cause non établie",
+  "it": "Causa non accertata"
+ },
+ "Check the date of the machine and the certificate it names, then try again": {
+  "de": "Prüfe das Datum der Maschine und das genannte Zertifikat und versuche es dann erneut",
+  "es": "Comprueba la fecha de la máquina y el certificado que nombra, y vuelve a intentarlo",
+  "fr": "Vérifiez la date de la machine et le certificat nommé, puis réessayez",
+  "it": "Controlla la data della macchina e il certificato indicato, poi riprova"
+ },
+ "Check the machine's name server, then try again": {
+  "de": "Prüfe den Nameserver der Maschine und versuche es dann erneut",
+  "es": "Comprueba el servidor de nombres de la máquina y vuelve a intentarlo",
+  "fr": "Vérifiez le serveur de noms de la machine, puis réessayez",
+  "it": "Controlla il server dei nomi della macchina, poi riprova"
+ },
+ "Check the name and version of the image": {
+  "de": "Prüfe Namen und Version des Images",
+  "es": "Comprueba el nombre y la versión de la imagen",
+  "fr": "Vérifiez le nom et la version de l'image",
+  "it": "Controlla il nome e la versione dell'immagine"
+ },
+ "Free memory on the host, or run the application on a host with more memory": {
+  "de": "Mach Speicher auf dem Host frei, oder betreibe die Anwendung auf einem Host mit mehr Speicher",
+  "es": "Libera memoria en el host, o ejecuta la aplicación en un host con más memoria",
+  "fr": "Libérez de la mémoire sur l'hôte, ou faites tourner l'application sur un hôte avec plus de mémoire",
+  "it": "Libera memoria sull'host, o esegui l'applicazione su un host con più memoria"
+ },
+ "Free space on the host": {
+  "de": "Mach Platz auf dem Host",
+  "es": "Libera espacio en el host",
+  "fr": "Libérez de la place sur l'hôte",
+  "it": "Libera spazio sull'host"
+ },
+ "Free space on the host, or move the application to a host with more free space": {
+  "de": "Mach Platz auf dem Host, oder verschiebe die Anwendung auf einen Host mit mehr freiem Platz",
+  "es": "Libera espacio en el host, o mueve la aplicación a un host con más espacio libre",
+  "fr": "Libérez de la place sur l'hôte, ou déplacez l'application vers un hôte avec plus de place",
+  "it": "Libera spazio sull'host, o sposta l'applicazione su un host con più spazio libero"
+ },
+ "Look at the log lines": {
+  "de": "Sieh dir die Protokollzeilen an",
+  "es": "Mira las líneas del registro",
+  "fr": "Regardez les lignes du journal",
+  "it": "Guarda le righe del registro"
+ },
+ "Look at the size of the application's volumes and of /tmp, then try again": {
+  "de": "Prüfe die Größe der Volumes der Anwendung und von /tmp und versuche es dann erneut",
+  "es": "Comprueba el tamaño de los volúmenes de la aplicación y de /tmp, y vuelve a intentarlo",
+  "fr": "Vérifiez la taille des volumes de l'application et de /tmp, puis réessayez",
+  "it": "Controlla la dimensione dei volumi dell'applicazione e di /tmp, poi riprova"
+ },
+ "Look at what happened in that job": {
+  "de": "Sieh nach, was in diesem Auftrag passiert ist",
+  "es": "Mira qué pasó en ese trabajo",
+  "fr": "Regardez ce qui s'est passé dans cette tâche",
+  "it": "Guarda che cosa è successo in quel lavoro"
+ },
+ "New finding, show it": {
+  "de": "Neuer Befund, ansehen",
+  "es": "Hay un resultado nuevo, verlo",
+  "fr": "Nouveau constat, l'afficher",
+  "it": "Nuovo risultato, mostralo"
+ },
+ "Next step": {
+  "de": "Nächster Schritt",
+  "es": "Siguiente paso",
+  "fr": "Prochaine étape",
+  "it": "Prossimo passo"
+ },
+ "Not looked at": {
+  "de": "Nicht geprüft",
+  "es": "No comprobado",
+  "fr": "Non vérifié",
+  "it": "Non controllato"
+ },
+ "Open the application": {
+  "de": "Zur Anwendung",
+  "es": "Abrir la aplicación",
+  "fr": "Ouvrir l'application",
+  "it": "Apri l'applicazione"
+ },
+ "Raise fs.inotify.max_user_watches on the machine, then try again": {
+  "de": "Erhöhe fs.inotify.max_user_watches auf der Maschine und versuche es dann erneut",
+  "es": "Aumenta fs.inotify.max_user_watches en la máquina y vuelve a intentarlo",
+  "fr": "Augmentez fs.inotify.max_user_watches sur la machine, puis réessayez",
+  "it": "Aumenta fs.inotify.max_user_watches sulla macchina, poi riprova"
+ },
+ "Show log lines": {
+  "de": "Protokollzeilen ansehen",
+  "es": "Ver líneas del registro",
+  "fr": "Voir les lignes du journal",
+  "it": "Mostra le righe del registro"
+ },
+ "Stop what holds the port or let it use a different port, or choose another host for the application": {
+  "de": "Beende, was den Port belegt, oder gib ihm einen anderen Port, oder wähle für die Anwendung einen anderen Host",
+  "es": "Detén lo que ocupa el puerto o ponlo en otro, o elige otro host para la aplicación",
+  "fr": "Arrêtez ce qui occupe le port ou déplacez-le sur un autre, ou choisissez un autre hôte pour l'application",
+  "it": "Ferma ciò che occupa la porta o spostalo su un'altra, oppure scegli un altro host per l'applicazione"
+ },
+ "Unseal the secret store under Settings, Secrets, then try again": {
+  "de": "Entsiegle den Geheimnisspeicher unter Einstellungen, Geheimnisse, und versuche es dann erneut",
+  "es": "Abre el sello del almacén de secretos en Ajustes, Secretos, y vuelve a intentarlo",
+  "fr": "Descellez le coffre des secrets sous Réglages, Secrets, puis réessayez",
+  "it": "Sblocca l'archivio dei segreti in Impostazioni, Segreti, poi riprova"
+ },
+ "Wait some hours, then try again": {
+  "de": "Warte einige Stunden und versuche es dann erneut",
+  "es": "Espera unas horas y vuelve a intentarlo",
+  "fr": "Attendez quelques heures, puis réessayez",
+  "it": "Aspetta qualche ora, poi riprova"
+ },
+ "What else was seen": {
+  "de": "Was sonst noch auffiel",
+  "es": "Qué más se vio",
+  "fr": "Ce qui a encore été vu",
+  "it": "Che cos'altro si è visto"
+ },
+ "What is wrong?": {
+  "de": "Was stimmt nicht?",
+  "es": "¿Qué va mal?",
+  "fr": "Qu'est-ce qui ne va pas ?",
+  "it": "Che cosa non va?"
+ },
+ "What it rests on": {
+  "de": "Worauf sich das stützt",
+  "es": "En qué se basa",
+  "fr": "Sur quoi cela repose",
+  "it": "Su cosa si basa"
+ },
+ "Whether its containers run right now was not looked at yet.": {
+  "de": "Ob seine Container gerade laufen, wurde noch nicht geprüft.",
+  "es": "Todavía no se ha comprobado si sus contenedores funcionan ahora.",
+  "fr": "On n'a pas encore vérifié si ses conteneurs fonctionnent en ce moment.",
+  "it": "Non è ancora stato controllato se i suoi container sono in esecuzione."
+ },
+ "Why did this fail?": {
+  "de": "Warum ist das fehlgeschlagen?",
+  "es": "¿Por qué falló?",
+  "fr": "Pourquoi cela a-t-il échoué ?",
+  "it": "Perché non è riuscito?"
+ }
+}

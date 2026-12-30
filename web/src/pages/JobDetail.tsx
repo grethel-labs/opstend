@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type AuditEntry, type Job } from "../api";
 import { useProof } from "../components/ApprovalProof";
+import { Diagnosis } from "../components/Diagnosis";
 import { PanelResult } from "../components/Panel";
 import { waitsAt } from "../components/firewallWaits";
 import { MovedOut } from "../components/AuditYears";
@@ -248,6 +249,8 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </div>
       )}
+      {["failed", "rolled_back"].includes(j.state) && <Diagnosis id="why" title={t("Why did this fail?")} path={`/api/diagnose/jobs/${encodeURIComponent(j.id)}`}
+        there={j.target.startsWith("workload/") ? { to: `/apps/${encodeURIComponent(j.target.slice(9))}`, name: t("Open the application") } : undefined} />}
       <div className="grid split">
         <Section id="steps" name={t("Steps")}>
           <List id="steps/list" name={t("Steps")} items={keyed(j.steps)} idOf={(s) => s.key} nameOf={(s) => s.step.title || s.step.effect} stateOf={(s) => rowState(s.step.state === "done" ? "succeeded" : s.step.state)}>

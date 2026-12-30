@@ -17,18 +17,6 @@
   "fr": "Vérifiez que l'autre côté fonctionne et que le pare-feu l'autorise",
   "it": "Controlla che l'altro capo sia acceso e che il firewall lo consenta"
  },
- "Check the date of the machine and the certificate it names, then run it again": {
-  "de": "Prüfe das Datum der Maschine und das genannte Zertifikat und starte dann erneut",
-  "es": "Comprueba la fecha de la máquina y el certificado que nombra, y vuelve a ejecutarlo",
-  "fr": "Vérifiez la date de la machine et le certificat nommé, puis relancez",
-  "it": "Controlla la data della macchina e il certificato indicato, poi esegui di nuovo"
- },
- "Check the machine's name server, then run the job again": {
-  "de": "Prüfe den Nameserver der Maschine und starte den Auftrag dann erneut",
-  "es": "Comprueba el servidor de nombres de la máquina y vuelve a ejecutar el trabajo",
-  "fr": "Vérifiez le serveur de noms de la machine, puis relancez la tâche",
-  "it": "Controlla il server dei nomi della macchina, poi esegui di nuovo il lavoro"
- },
  "Disk of {host} today: {used} of {size} GB used": {
   "de": "Platte von {host} heute: {used} von {size} GB belegt",
   "es": "Disco de {host} hoy: {used} de {size} GB usados",
@@ -40,12 +28,6 @@
   "es": "Mira las comprobaciones y el registro en el trabajo",
   "fr": "Regardez les vérifications et le journal dans la tâche",
   "it": "Guarda i controlli e il registro nel lavoro"
- },
- "Look at the size of the application's volumes and of /tmp, then run it again": {
-  "de": "Prüfe die Größe der Volumes der Anwendung und von /tmp und starte dann erneut",
-  "es": "Comprueba el tamaño de los volúmenes de la aplicación y de /tmp, y vuelve a ejecutarlo",
-  "fr": "Vérifiez la taille des volumes de l'application et de /tmp, puis relancez",
-  "it": "Controlla la dimensione dei volumi dell'applicazione e di /tmp, poi esegui di nuovo"
  },
  "Memory of {host} today: {used} of {size} MB used": {
   "de": "Arbeitsspeicher von {host} heute: {used} von {size} MB belegt",
@@ -82,18 +64,6 @@
   "es": "OpsTend ve hoy un problema en {host}",
   "fr": "OpsTend voit aujourd'hui un problème sur {host}",
   "it": "OpsTend vede oggi un problema su {host}"
- },
- "Raise fs.inotify.max_user_watches on the machine, then run the job again": {
-  "de": "Erhöhe fs.inotify.max_user_watches auf der Maschine und starte den Auftrag dann erneut",
-  "es": "Aumenta fs.inotify.max_user_watches en la máquina y vuelve a ejecutar el trabajo",
-  "fr": "Augmentez fs.inotify.max_user_watches sur la machine, puis relancez la tâche",
-  "it": "Aumenta fs.inotify.max_user_watches sulla macchina, poi esegui di nuovo il lavoro"
- },
- "Stop what holds the port, or give the application another one": {
-  "de": "Beende, was den Port belegt, oder gib der Anwendung einen anderen",
-  "es": "Detén lo que ocupa el puerto o dale otro a la aplicación",
-  "fr": "Arrêtez ce qui occupe le port, ou donnez-en un autre à l'application",
-  "it": "Ferma ciò che occupa la porta, oppure dai un'altra porta all'applicazione"
  },
  "The application did not pass its checks; why is not known": {
   "de": "Die Anwendung hat ihre Prüfungen nicht bestanden; warum, ist nicht bekannt",
@@ -142,12 +112,6 @@
   "es": "Este trabajo no guardó ningún registro de la aplicación, así que no se miró ninguno.",
   "fr": "Cette tâche n'a conservé aucun journal de l'application, aucun n'a donc été examiné.",
   "it": "Questo lavoro non ha conservato alcun registro dell'applicazione, quindi non ne è stato esaminato nessuno."
- },
- "Unseal the secret store, then run the job again": {
-  "de": "Entsiegle den Geheimnisspeicher und starte den Auftrag dann erneut",
-  "es": "Abre el sello del almacén de secretos y vuelve a ejecutar el trabajo",
-  "fr": "Descellez le coffre des secrets, puis relancez la tâche",
-  "it": "Sblocca l'archivio dei segreti, poi esegui di nuovo il lavoro"
  },
  "a process": {
   "de": "einen Prozess",

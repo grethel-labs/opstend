@@ -17,6 +17,7 @@ import { ConfigTab } from "../config/ConfigTab";
 import { useConfig } from "../config/useConfig";
 import { Button, Dialog, Fact, Facts, Link, List, Section, State, Tabs, Text, type ActionResult, type Tone, Waits } from "../elements";
 import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
+import { Diagnosis } from "../components/Diagnosis";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
 import { NetworkEditor } from "./NetworkEditor";
@@ -84,6 +85,8 @@ export function WorkloadDetail({ id }: { id: string }) {
     ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
   const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
   const sandbox = w.environment === "sandbox";
+  const sick = w.state === "failed" || w.host_down || w.tests.some((x) => x.ok === false);
+  const diagnose = `/api/diagnose/objects/${encodeURIComponent(w.id)}`;
   const leftOn = (g: Guest) => g.kind === "container" && g.host_id !== w.host_id;
   // Planned, never started: Stop, Restart and the checks mean nothing for it.
   const draft = w.state === "draft" && !w.started_at;
@@ -201,6 +204,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           </More>
         </fieldset>
       )}
+      {sick && <Diagnosis id={`${base}/why`} title={t("What is wrong?")} path={`${diagnose}?live=0`} live={w.host_down ? undefined : diagnose} lines={`${diagnose}?lines=1`} host={w.host_id ? `/object/${encodeURIComponent(w.host_id)}` : undefined} />}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
       {!sandbox && canAct && (w.state === "running" || (w.state === "failed" && !data.deploy_blocked)) && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
