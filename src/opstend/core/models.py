@@ -618,6 +618,9 @@ class Service(Localized):
     # The last crashed container of it the node's agent started again: "container",
     # "exit_code" and "at" (seconds since 1970).
     recovered: dict[str, Any] = Field(default_factory=dict)
+    # What other computers got from its published ports (`selfmanage.outside_view`):
+    # "address:port" -> "state" and "by" (node ids).
+    outside: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 # --- Security ---------------------------------------------------------------

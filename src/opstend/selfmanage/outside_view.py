@@ -1,0 +1,225 @@
+"""Whether a published port answers from outside the computer it is on (#1239).
+
+Every check of an application runs inside its own network, and a computer that asks its
+own address takes another way through its firewall than anybody else. So each node asks
+for the published TCP ports of applications on *other* computers whose address is on one
+of its own wires, as a person there would. What it found it writes down; the node that
+checks the application reads it. UDP cannot be asked this way and is never said to be.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from opstend import i18n
+from opstend.core.models import Health, Service
+from opstend.deploy.spec import Exposure
+from opstend.i18n import tr
+from opstend.workloads.models import Environment, Workload, WorkloadState
+
+KIND = "outside_view"  # id: "<application>:<node>"
+FAILURES = 3  # rounds without an answer before a port is called closed
+WAIT_S = 2.0
+_ETHERNET = "1"  # ARPHRD_ETHER: not a tunnel
+
+Port = tuple[str, int]
+Wanted = dict[str, tuple[Port, list[tuple[str, int, bool]]]]  # app: (its computer, ports)
+
+
+def directly_connected(
+    address: str, routes: Path = Path("/proc/net/route"), devices: Path = Path("/sys/class/net")
+) -> bool:
+    """Whether an address is in a network this computer has a wire in (no gateway, no
+    tunnel): where it has not, a silence says nothing about what people there get."""
+    try:
+        wanted = int(ipaddress.IPv4Address(address))
+        lines = routes.read_text().splitlines()[1:]
+    except (ValueError, OSError):
+        return False
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 8 or fields[2] != "00000000" or fields[7] == "00000000":
+            continue
+        # The kernel writes these as numbers of its own byte order.
+        net = int.from_bytes(bytes.fromhex(fields[1]), "little")
+        mask = int.from_bytes(bytes.fromhex(fields[7]), "little")
+        if wanted & mask != net:
+            continue
+        try:
+            return (devices / fields[0] / "type").read_text().strip() == _ETHERNET
+        except OSError:
+            return False
+    return False
+
+
+def may_ask(
+    guards: Iterable[tuple[str, int, Sequence[str]]], address: str, port: int, asker: str
+) -> bool:
+    """Whether the asking address may open a port by what OpsTend set up: where a port is
+    kept to some addresses, a silence toward the others is meant."""
+    try:
+        who = ipaddress.ip_address(asker)
+    except ValueError:
+        return False
+    for held, number, sources in guards:
+        if (held, number) != (address, port):
+            continue
+        if not any(who in ipaddress.ip_network(s, strict=False) for s in sources):
+            return False
+    return True
+
+
+async def connects(address: str, port: int) -> bool:
+    try:
+        async with asyncio.timeout(WAIT_S):
+            _, writer = await asyncio.open_connection(address, port)
+    except OSError:  # a timeout is one too
+        return False
+    writer.close()
+    return True
+
+
+class Observer:
+    """One node's look at the others, with what it needs to remember between rounds."""
+
+    def __init__(self, probe: Callable[[str, int], Awaitable[bool]] = connects) -> None:
+        self.probe = probe
+        self.misses: dict[tuple[str, str], int] = {}
+
+    async def look(
+        self, wanted: Wanted, known: frozenset[tuple[str, str]] = frozenset()
+    ) -> dict[str, dict[str, str]]:
+        """Per application: "address:port" -> "open", "closed" or "restricted". `known`:
+        what was written as closed before, so that a restart here does not take it back."""
+        hosts = sorted({host for host, _ in wanted.values()})
+        up = dict(zip(hosts, await self._all(hosts), strict=True))
+        asked = sorted(
+            {(a, p) for host, ports in wanted.values() if up[host] for a, p, may in ports if may}
+        )
+        answered = dict(zip(asked, await self._all(asked), strict=True))
+        found: dict[str, dict[str, str]] = {}
+        for app, (host, ports) in wanted.items():
+            said = found[app] = {}
+            for address, port, may in ports:
+                name = f"{address}:{port}"
+                if not up[host]:  # the computer itself is not reached: another matter
+                    self.misses.pop((app, name), None)
+                elif not may:
+                    said[name] = "restricted"
+                elif answered[address, port]:
+                    self.misses.pop((app, name), None)
+                    said[name] = "open"
+                else:
+                    before = FAILURES - 1 if (app, name) in known else 0
+                    count = self.misses.get((app, name), before) + 1
+                    self.misses[app, name] = count
+                    if count >= FAILURES:
+                        said[name] = "closed"
+        return found
+
+    async def _all(self, ports: Sequence[Port]) -> list[bool]:
+        return list(await asyncio.gather(*(self.probe(a, p) for a, p in ports)))
+
+
+def wanted(
+    applications: Iterable[Workload],
+    addresses: dict[str, str],
+    asker: str,
+    guards: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
+    web_port: int,
+    connected: Callable[[str], bool] | None = None,
+) -> Wanted:
+    """What this node can ask: running production applications in containers on other
+    computers it has a wire to. `addresses`: of those computers, by host id."""
+    connected = connected or directly_connected
+    found: Wanted = {}
+    for w in applications:
+        address = addresses.get(w.host_id or "")
+        # No runtime named: containers of Podman on the computer's own address.
+        if not address or w.state != WorkloadState.RUNNING or w.runtime:
+            continue
+        if w.environment != Environment.PRODUCTION:
+            continue
+        bind = w.bind(address)
+        if bind == "0.0.0.0":  # noqa: S104 - listening everywhere: asked at the address
+            bind = address
+        ports = [
+            (bind, number, may_ask(guards.get(w.host_id or "", []), bind, number, asker))
+            for number in published(w)
+        ]
+        if ports and connected(bind):
+            found[w.id] = ((address, web_port), ports)
+    return found
+
+
+def published(w: Workload, protocol: str = "tcp") -> list[int]:
+    """The ports of the computer under which the application is offered to others."""
+    return [
+        w.host_port(p.container, p.protocol)
+        for s in w.services
+        for p in s.ports
+        if p.exposure in (Exposure.LAN, Exposure.PUBLIC) and p.protocol == protocol
+    ]
+
+
+def tell(entry: Service, names: dict[str, str], host: str, silent: bool) -> None:
+    """Add to an application's service entry what was seen of it from outside. A warning
+    at most: nothing is restarted for it. `silent`: the whole computer is (`all_silent`),
+    which is said once for the computer, not here."""
+    said = [
+        tr(
+            "{name} does not answer at {address} (checked from {node}). Check the firewall "
+            "of {host} and the network in between.",
+            name=entry.name,
+            address=address,
+            node=", ".join(names.get(n, n) for n in port["by"]),
+            host=host,
+        )
+        for address, port in sorted(entry.outside.items())
+        if port["state"] == "closed"
+    ]
+    if not said or silent:
+        return
+    if entry.health == Health.OK:
+        entry.health = Health.WARNING
+    entry.detail = i18n.joined([entry.detail, *said] if entry.detail else said, " ")
+    entry.remember_texts("detail")
+
+
+def of_host(
+    records: Sequence[dict[str, Any]], applications: Iterable[str], present: set[str]
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """`judge` for each of these applications that somebody saw anything of."""
+    seen = {}
+    for app in applications:
+        if ports := judge((r for r in records if r.get("workload_id") == app), present):
+            seen[app] = ports
+    return seen
+
+
+def judge(records: Iterable[dict[str, Any]], present: set[str]) -> dict[str, dict[str, Any]]:
+    """What the nodes that are there saw of one application's ports: one answer is
+    enough to be open; closed only where somebody who may ask got none."""
+    seen: dict[str, dict[str, list[str]]] = {}
+    for record in records:
+        node = str(record.get("node_id") or "")
+        if node not in present:
+            continue
+        for name, state in (record.get("ports") or {}).items():
+            seen.setdefault(name, {}).setdefault(str(state), []).append(node)
+    found = {}
+    for name, states in seen.items():
+        state = next(s for s in ("open", "closed", "restricted") if s in states)
+        found[name] = {"state": state, "by": sorted(states[state])}
+    return found
+
+
+def all_silent(applications: dict[str, dict[str, dict[str, Any]]]) -> bool:
+    """Whether no port of any application of a computer answers: then it is the computer
+    or the network, and one thing to say, not one for each application."""
+    states = [{port["state"] for port in ports.values()} for ports in applications.values()]
+    return len(states) > 1 and all(found == {"closed"} for found in states)

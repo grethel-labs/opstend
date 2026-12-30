@@ -1004,6 +1004,25 @@ says why and when the next try comes; systemd calls the service active meanwhile
 restart by you or by an update starts it at once, and a new version counts from zero.
 Errors at import and a process ended by a signal are still retried every five seconds.
 
+## Whether an application is reached from outside its computer
+
+A computer asks its own ports past its own firewall, so that says nothing. With every
+health round (30 seconds) another managed computer with a wire in the same network
+therefore opens a connection to each published port of a running application. After three
+rounds without an answer the application shows a warning that names the address and the
+computer that asked; when no published port of a computer answers, that is one message for
+the computer. Nothing is restarted or changed for it: look at the firewall of that
+computer and the network in between.
+
+What is **not** checked, and the diagnosis of an application says so:
+
+- a fleet with one computer, or a computer no other one shares a network with;
+- ports only certain addresses or networks may open, when the asking computer is not one
+  of them;
+- UDP ports;
+- applications in their own machine or container of Proxmox or libvirt, and sandboxes;
+- the way in from the internet: the asking computer is in the same network.
+
 ## Troubleshooting
 
 | Symptom | Look at |

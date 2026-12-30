@@ -349,6 +349,7 @@ def application(
                 href=href,
                 current=True,
             )
+    _from_outside(found, not_checked, app, name, services, href)
     _units(found, name, units, logs or {}, href)
     if units is None:
         not_checked.append(
@@ -430,6 +431,51 @@ def application(
         if well
         else tr("No cause found: nothing that was looked at explains it."),
     )
+
+
+def _from_outside(
+    found: _Found,
+    not_checked: list[str],
+    app: dict[str, Any],
+    name: str,
+    services: Sequence[dict[str, Any]],
+    href: str,
+) -> None:
+    """What other computers saw of its published ports (`selfmanage.outside_view`)."""
+    offered = {
+        str(p.get("protocol") or "tcp")
+        for x in app.get("services") or []
+        for p in x.get("ports") or []
+        if p.get("exposure") in ("lan", "public")
+    }
+    if "udp" in offered:
+        not_checked.append(tr("Ports with UDP are not checked from outside."))
+    seen = {a: port for s in services for a, port in (s.get("outside") or {}).items()}
+    if "tcp" in offered and not seen and app.get("state") == "running":
+        not_checked.append(
+            tr("Whether {name} answers from outside its computer was not checked.", name=name)
+        )
+    for address, port in sorted(seen.items()):
+        if port["state"] == "restricted":
+            not_checked.append(
+                tr(
+                    "{address} was not checked: only certain addresses may open it.",
+                    address=address,
+                )
+            )
+        elif port["state"] == "closed":
+            fact = found.fact(
+                tr("{address} does not answer from another computer", address=address),
+                href=href,
+                current=True,
+            )
+            found.cause(
+                "unreachable_outside",
+                LIKELY,
+                tr("{name} cannot be reached at {address}", name=name, address=address),
+                tr("Check the firewall of its computer and the network in between"),
+                fact,
+            )
 
 
 def _started_at(started: str) -> datetime | None:
