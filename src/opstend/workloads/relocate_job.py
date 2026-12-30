@@ -440,7 +440,27 @@ class Relocate:
         if backends.traits_of(runtime).own_machine:
             there = w.model_copy(update={"runtime": runtime})
             more += await guest_reach.notes(self.rt, there, str(w.host_id))
-        if runtime == "proxmox-vm" and _port_in_use(w, self.rt.store):
+        in_use = _port_in_use(w, self.rt.store)
+        dhcp = runtime == "proxmox-vm" and in_use
+        if not said["days"]:
+            gone = tr(
+                "Move {name} from {old} to {new}. {down} The old copy is deleted as soon as "
+                "{name} runs in the new place. After that there is no way back to it.",
+                **{k: v for k, v in said.items() if k != "days"},
+            )
+            ports = in_use or not backends.traits_of(runtime).own_machine
+            stays = tr("Its ports on the host stay as they are.") if ports else ""
+            router = (
+                tr(
+                    "The virtual machine gets its address by DHCP: reserve it in your router, "
+                    "otherwise {name} can no longer be reached after the address changes.",
+                    name=w.name,
+                )
+                if dhcp
+                else ""
+            )
+            return joined([gone, stays, router, *more], " ")
+        if dhcp:
             moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back. Its ports on the host stay as "
@@ -454,7 +474,7 @@ class Relocate:
                 **said,
             )
             return joined([moved, *more], " ")
-        if backends.traits_of(runtime).own_machine and not _port_in_use(w, self.rt.store):
+        if backends.traits_of(runtime).own_machine and not in_use:
             moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back.",

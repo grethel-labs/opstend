@@ -1,0 +1,26 @@
+{
+ "Its ports on the host stay as they are.": {
+  "de": "Die Ports auf dem Host bleiben, wie sie sind.",
+  "es": "Sus puertos en el host se quedan como están.",
+  "fr": "Ses ports sur l'hôte restent inchangés.",
+  "it": "Le sue porte sull'host restano come sono."
+ },
+ "Move {name} from {old} to {new}. {down} The old copy is deleted as soon as {name} runs in the new place. After that there is no way back to it.": {
+  "de": "{name} von {old} nach {new} verlagern. {down} Die alte Kopie wird gelöscht, sobald {name} am neuen Ort läuft. Danach gibt es keinen Weg mehr zu ihr zurück.",
+  "es": "Mover {name} de {old} a {new}. {down} La copia antigua se elimina en cuanto {name} funciona en el nuevo lugar. Después ya no se puede volver a ella.",
+  "fr": "Déplacer {name} de {old} vers {new}. {down} L'ancienne copie est supprimée dès que {name} fonctionne au nouvel emplacement. Ensuite, il n'est plus possible d'y revenir.",
+  "it": "Spostare {name} da {old} a {new}. {down} La vecchia copia viene eliminata non appena {name} funziona nel nuovo posto. Dopo non è più possibile tornarvi."
+ },
+ "The old copy is deleted as soon as the application runs in the new place. After that there is no way back to it.": {
+  "de": "Die alte Kopie wird gelöscht, sobald die Anwendung am neuen Ort läuft. Danach gibt es keinen Weg mehr zu ihr zurück.",
+  "es": "La copia antigua se elimina en cuanto la aplicación funciona en el nuevo lugar. Después ya no se puede volver a ella.",
+  "fr": "L'ancienne copie est supprimée dès que l'application fonctionne au nouvel emplacement. Ensuite, il n'est plus possible d'y revenir.",
+  "it": "La vecchia copia viene eliminata non appena l'applicazione funziona nel nuovo posto. Dopo non è più possibile tornarvi."
+ },
+ "The virtual machine gets its address by DHCP: reserve it in your router, otherwise {name} can no longer be reached after the address changes.": {
+  "de": "Die virtuelle Maschine bekommt ihre Adresse per DHCP: Vergib sie in deinem Router fest, sonst ist {name} nach einem Wechsel der Adresse nicht mehr erreichbar.",
+  "es": "La máquina virtual recibe su dirección por DHCP: resérvala en tu router; si no, {name} dejará de estar accesible cuando cambie la dirección.",
+  "fr": "La machine virtuelle reçoit son adresse par DHCP : réservez-la dans votre routeur, sinon {name} ne sera plus joignable après un changement d'adresse.",
+  "it": "La macchina virtuale riceve il suo indirizzo via DHCP: riservalo nel tuo router, altrimenti {name} non sarà più raggiungibile dopo un cambio di indirizzo."
+ }
+}
