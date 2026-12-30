@@ -16,6 +16,7 @@ SRC = Path(__file__).parents[1] / "src" / "opstend"
 ALLOWED_PODMAN = {
     # The backend itself, and the plans it delegates to.
     "workloads/backends/podman.py",
+    "workloads/backends/podman_restart.py",  # its part that runs in the host's agent
     "workloads/plan.py",
     # Root-side preparation and checks on the host (Podman's alone for now).
     "workloads/hostprep.py",

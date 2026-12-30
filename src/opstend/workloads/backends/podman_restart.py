@@ -126,7 +126,7 @@ class Restarts:
         return int(fields[3]) if fields[3].isdigit() else 0
 
     async def _start(self, ident: str) -> str:
-        done = await self.run(["podman", "start", ident])
+        done = await self.run(start_command(ident))
         return "" if done.code == 0 else done.stderr.strip() or str(done.code)
 
     async def applications(self) -> None:
@@ -181,6 +181,11 @@ class Restarts:
                 continue
             pause = again if self.now() - began > STABLE else min(pause * 2, STABLE)
             await self.sleep(pause)
+
+
+def start_command(name: str) -> list[str]:
+    """What starting the container of this name or ID again runs."""
+    return ["podman", "start", name]
 
 
 def _end(process: asyncio.subprocess.Process) -> None:

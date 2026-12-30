@@ -32,7 +32,7 @@ from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
 from opstend.core.inflight import counted
-from opstend.workloads.backends.podman_restart import Restarts
+from opstend.workloads.backends.podman_restart import Restarts, start_command
 
 
 class _Copying(Exception):
@@ -719,7 +719,7 @@ class Agent:
         async def writes(name: str) -> bool:
             if not self.imports:
                 return False
-            return await self._starts_on_a_copy(["podman", "start", name], None, runner)
+            return await self._starts_on_a_copy(start_command(name), None, runner)
 
         return Restarts(run, writes)
 

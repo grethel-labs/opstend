@@ -81,6 +81,7 @@ STATES_FORMAT = (
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
     "\t{{.State.StartedAt}}"
     "\t{{.State.ExitCode}}\t{{.State.OOMKilled}}"
+    "\topstend-recovered"
 )
 
 
