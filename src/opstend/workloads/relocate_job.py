@@ -284,17 +284,33 @@ async def ports_can_be_kept(rt: Runtime, w: Workload) -> None:
             )
 
 
-async def _point_entry(rt: Runtime, w: Workload) -> None:
+async def _point_entry(rt: Runtime, w: Workload) -> str:
     """The entry leads to where the application is stored now. What fails here is tried
-    again in the background; until then the old way still answers."""
+    again in the background; until then the old way still answers. An entry that moved
+    itself has no old way: what does not answer in its new place is returned, to be said."""
     from opstend.entry import service as entry_service
 
-    if not _published(w, rt.store):
-        return
     try:
-        await entry_service.sync(rt.entry_ctx(), strict=False)
+        if any(e.id == w.id for e in entry_service.entries(rt.store, dict(rt.adapters()))):
+            silent = await entry_service.moved(rt.entry_ctx(), w.id)
+            if silent:
+                return tr(
+                    "It moved, but these names do not answer yet: {names}. OpsTend keeps trying. "
+                    "Reason: {reason}",
+                    names=", ".join(silent),
+                    reason=next(iter(silent.values())),
+                )
+        elif _published(w, rt.store):
+            await entry_service.sync(rt.entry_ctx(), strict=False)
     except Exception as exc:
         log.warning("the entry does not lead to %s yet: %s", w.id, exc)
+        if w.adapter == entry_service.ADAPTER:
+            return tr(
+                "It moved, but what it serves could not be brought up to date yet. OpsTend "
+                "keeps trying. Reason: {reason}",
+                reason=said(exc, 300),
+            )
+    return ""
 
 
 async def _keep_ports(rt: Runtime, w: Workload) -> None:
@@ -542,7 +558,8 @@ class Relocate:
             {"op": "put", "kind": relocate.KIND, "id": w.id, "data": result.model_dump(mode="json")}
         )
         await over(rt.write, w.id)
-        await _point_entry(rt, target.workload)
+        if silent := await _point_entry(rt, target.workload):
+            notes.append(silent)
         noted = {NOTE: joined(notes, " ")} if notes else {}
         return {"workload": w.id, "runtime": runtime, "state": result.state, **noted}
 
@@ -698,13 +715,15 @@ class Back:
         finally:
             with contextlib.suppress(Exception):  # what ended it goes on
                 await over(rt.write, w.id)
-        await _point_entry(rt, before)
+        silent = await _point_entry(rt, before)
         if record.state == relocate.State.LEFT:
             before.message = record.message
             before.remember_texts("message")
             await note(before)
-            return {"workload": w.id, "runtime": runtime_of(before), NOTE: record.message}
-        return {"workload": w.id, "runtime": runtime_of(before)}
+            note_text = joined([record.message, *filter(None, [silent])], " ")
+            return {"workload": w.id, "runtime": runtime_of(before), NOTE: note_text}
+        noted = {NOTE: silent} if silent else {}
+        return {"workload": w.id, "runtime": runtime_of(before), **noted}
 
     async def _keep(self, record: relocate.Relocation) -> None:
         await self.rt.write(

@@ -2206,6 +2206,10 @@ async def _sync(
         if legacy:
             hosts |= _publication_hosts(ctx.store)
         for host_id in sorted(hosts if only is None else hosts & only):
+            if host_id not in want.rules and ctx.store.get("host", host_id) is None:
+                # Removed from the fleet: nobody can be told there, and nothing waits for it.
+                await _note_guards(ctx, host_id, [])
+                continue
             wanted_rules = want.rules.get(host_id, HostRules())
             rules = _holding(wanted_rules, given.get(host_id, []))
             if legacy and not rules.guards:
@@ -2241,6 +2245,9 @@ async def _sync(
             forwarded = dict(held(ctx.store))
             tables &= only
         for host_id in sorted(tables):
+            if host_id not in want.forwards and ctx.store.get("host", host_id) is None:
+                forwarded.pop(host_id, None)
+                continue
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
             except Exception as exc:
@@ -3433,7 +3440,9 @@ async def _note_silent_target(ctx: Ctx, publication_id: str, result: dict[str, A
 
 async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[str, Any]:
     if action == "entry.apply":
-        return await sync(ctx)
+        # One host that cannot be told keeps neither the entries nor the other hosts from
+        # what is stored; `verify` names it, and it is told as soon as it answers.
+        return await sync(ctx, strict=False)
     if action == "entry.guards":
         result = await _apply_guards(ctx, p)
         await look_at_guards(ctx, force=True)
@@ -3752,6 +3761,66 @@ async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:
         record = {**applied(ctx.store), "confirmed": 0, "failed": str(exc)[:300]}
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(record)})
         return {}
+
+
+async def moved(ctx: Ctx, entry_id: str, wait: float = 60.0) -> dict[str, str]:
+    """After the entry itself moved: the hosts and the entry get what belongs to its new
+    place. Returns the names that answered before and do not now, each with the reason:
+    asked at the entry, down to the application, and at the port of its server."""
+    before = [
+        p.hostname
+        for p in publications(ctx.store)
+        if p.state == PublicationState.LIVE and p.protocol == "http" and p.status.serving
+    ]
+    await sync(ctx, strict=False)
+    until = asyncio.get_running_loop().time() + wait
+    out = {}
+    for name in sorted(before):
+        left = max(0.0, until - asyncio.get_running_loop().time())
+        ok, why = await _serving(ctx, name, True, left)
+        while ok and (why := await _silent_at_server(ctx, entry_id, name)):
+            if ok := asyncio.get_running_loop().time() < until:
+                await asyncio.sleep(3)
+        if not ok:
+            out[name] = why
+    if out:
+        await observe(ctx, force=True)  # each publication says it at once
+    return out
+
+
+async def _silent_at_server(ctx: Ctx, entry_id: str, name: str) -> str:
+    """Why nothing answers for this name at the port people come to: that of the server,
+    also where the entry runs in a machine behind it. "" when something does, or when it
+    cannot be asked there (a public address, a node of an earlier version)."""
+    doc = ctx.store.get("workload", entry_id)
+    entry = Workload.model_validate(doc) if doc else None
+    host = _hosts(ctx.store).get((entry.reached_on() if entry else None) or "")
+    if not ctx.live or entry is None or host is None:
+        return ""
+    address = entry.address.split("/")[0] if entry.address else host.address
+    if not trust.reachable(address or ""):
+        return ""
+    asked = trust.Look(
+        address=address,
+        port=caddy.HTTPS_PORT,
+        trust=trust.TargetTrust(check="public", name=name),
+    )
+    try:
+        res = await ctx.runner(host.id).run(
+            [OPSTEND, trust.COMMAND],
+            input_data=asked.model_dump_json().encode(),
+            check=False,
+            timeout=trust.LIMIT + 15,
+        )
+        seen = trust.Seen.model_validate_json(res.stdout) if res.code == 0 else trust.Seen()
+    except Exception as exc:
+        log.info("%s could not ask for %s: %s", host.id, name, exc)
+        return ""
+    # A certificate, right or wrong, comes from the entry. A connection that is closed
+    # without a word comes from a forwarder with nothing behind it.
+    if seen.why != "unreachable" and "EOF" not in seen.detail:
+        return ""
+    return tr("Nothing answers at {address}.", address=f"{address}:{caddy.HTTPS_PORT}")
 
 
 # --- watching -------------------------------------------------------------------------
