@@ -30,9 +30,17 @@ function useFocusOnGuests(there: boolean) {
     let clear = 0;
     const focus = () => {
       if (linkedElement(location.hash) !== "host/guests") return;
-      document.querySelector<HTMLElement>('[data-el="host/guests"]')?.focus({ preventScroll: true });
-      // After whoever else reads the address: it marks the table.
-      clear = window.setTimeout(() => history.replaceState(history.state, "", location.hash.split("?")[0]));
+      const from = document.activeElement;
+      const arrive = () => {
+        const table = document.querySelector<HTMLElement>('[data-el="host/guests"]');
+        table?.focus({ preventScroll: true });
+        // Not drawn yet, something above it still waits: again, unless the person went elsewhere.
+        if (table && document.activeElement !== table && document.activeElement === from) clear = window.setTimeout(arrive, 50);
+        // After whoever else reads the address: it marks the table.
+        else clear = window.setTimeout(() => history.replaceState(history.state, "", location.hash.split("?")[0]));
+      };
+      window.clearTimeout(clear);
+      arrive();
     };
     focus();
     addEventListener("hashchange", focus);
