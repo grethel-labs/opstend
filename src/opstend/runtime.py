@@ -166,7 +166,15 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates, release
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
-from opstend.selfmanage import computers, outside_view, own_update, restarts, resume, start_check
+from opstend.selfmanage import (
+    computers,
+    outside_view,
+    own_update,
+    restarts,
+    resume,
+    start_check,
+    way_out,
+)
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -203,6 +211,7 @@ from opstend.workloads import (
     entry_ports,
     fence,
     first_setup,
+    forwarding,
     gone_data,
     guest_door,
     guest_images,
@@ -249,7 +258,7 @@ from opstend.workloads.catalog import (
     AdapterStatus,
     load_builtin,
 )
-from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.models import Egress, Workload, WorkloadState
 from opstend.workloads.plan import LXC_DATA_FEATURE
 from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import demo as review_demo
@@ -719,6 +728,7 @@ class Runtime:
         self.application_operations = operations.ApplicationOperations(self)
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         self._observer = outside_view.Observer()  # published ports of other computers
+        self._way_out = way_out.Watch()  # whether anything gets out of this computer
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         # The term each job it started had before: who ran side by side under an earlier
@@ -2096,6 +2106,7 @@ class Runtime:
         if self.raft.role == Role.LEADER:
             await self._tell_recovered()
         await self._look_outside(mine, touched)
+        await self._look_at_the_way_out()
 
     def _on_host(self, host_id: str) -> list[str]:
         return [d["id"] for d in self.store.list("workload") if d.get("host_id") == host_id]
@@ -2129,6 +2140,91 @@ class Runtime:
                         node=", ".join(sorted(self._node_labels().get(n, n) for n in askers)),
                         host=name,
                     ),
+                    Severity.MEDIUM,
+                    "needs_operator",
+                )
+            )
+        return found
+
+    async def _look_at_the_way_out(self) -> None:
+        """Whether anything gets out of the applications of this node's own computer
+        (`selfmanage.way_out`); written down when it changes."""
+        me = self.config.node.id
+        host = str((self.store.get("node", me) or {}).get("host_id") or "")
+        if not host:
+            return
+        watch = self._way_out
+        leaving = [
+            w
+            for d in self.store.list("workload")
+            if d.get("host_id") == host
+            and (w := Workload.model_validate(d)).state == WorkloadState.RUNNING
+            and w.network.egress != Egress.NONE
+            and backends.traits_of(w.runtime).shares_host_ports
+        ]
+        why = []
+        if leaving:
+            if watch.held("ip_forward", not way_out.ip_forward()):
+                why.append("ip_forward")
+            if watch.held("bridge", bool(await asyncio.to_thread(forwarding.off))):
+                why.append("bridge")
+            if watch.held("route", not way_out.default_route()):
+                why.append("route")
+            if watch.read_due():
+                watch.read_at = watch.clock()
+                machine = self.machines.get(host)
+                logs = []
+                for w in leaving:
+                    if machine is None or w.network.egress != Egress.ALLOWLIST:
+                        continue
+                    said = await machine.runner.run(
+                        ["podman", "logs", "--since", "30m", f"{w.id}-egress"],
+                        check=False,
+                        timeout=30,
+                    )
+                    logs.append(f"{said.stdout}\n{said.stderr}")
+                watch.proxies_silent = way_out.nothing_reached(logs, time.time())
+            if watch.proxies_silent:
+                why.append("proxy")
+        before = self.store.get(way_out.KIND, host)
+        record = {"host_id": host, "node_id": me, "why": why}
+        if why and before != record:
+            await self.write({"op": "put", "kind": way_out.KIND, "id": host, "data": record})
+        elif not why and before:
+            await self.write({"op": "delete", "kind": way_out.KIND, "id": host})
+
+    def _no_way_out(self) -> list[Incident]:
+        """One incident for a computer of whose applications nothing gets out."""
+        present = {n["id"] for n in self.store.list("node") if n.get("state") == NodeState.HEALTHY}
+        found = []
+        for record in self.store.list(way_out.KIND):
+            if record.get("node_id") not in present:
+                continue
+            host = str(record["host_id"])
+            name = name_of(self.store, host)
+            said = {
+                "ip_forward": tr(
+                    "{host} passes nothing on for its containers (net.ipv4.ip_forward is 0).",
+                    host=name,
+                ),
+                "bridge": tr(
+                    "A network of applications on {host} does not forward (the forwarding of "
+                    "its bridge is off).",
+                    host=name,
+                ),
+                "route": tr("{host} has no default route.", host=name),
+                "proxy": tr(
+                    "The outbound proxies on {host} have reached nothing for over ten minutes. "
+                    "Check its connection and name resolution.",
+                    host=name,
+                ),
+            }
+            found.append(
+                Incident(
+                    f"way_out:{host}",
+                    f"host/{host}",
+                    tr("Nothing gets out of the applications on {host}", host=name),
+                    i18n.joined([said[w] for w in record["why"] if w in said], " "),
                     Severity.MEDIUM,
                     "needs_operator",
                 )
@@ -4260,6 +4356,7 @@ class Runtime:
             and svc.health not in (Health.OK, Health.MAINTENANCE)
         ]
         found += self._silent_hosts()
+        found += self._no_way_out()
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(
                 Incident(

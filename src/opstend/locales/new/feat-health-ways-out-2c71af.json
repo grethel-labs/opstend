@@ -1,0 +1,44 @@
+{
+ "A network of applications on {host} does not forward (the forwarding of its bridge is off).": {
+  "de": "Ein Netz von Apps auf {host} leitet nicht weiter (die Weiterleitung seiner Brücke ist aus).",
+  "es": "Una red de aplicaciones en {host} no reenvía (el reenvío de su puente está desactivado).",
+  "fr": "Un réseau d'applications sur {host} ne transmet pas (le transfert de son pont est désactivé).",
+  "it": "Una rete di applicazioni su {host} non inoltra (l'inoltro del suo bridge è disattivato)."
+ },
+ "Look after the connection of its computer": {
+  "de": "Die Verbindung seines Rechners ansehen",
+  "es": "Revisa la conexión de su equipo",
+  "fr": "Vérifiez la connexion de sa machine",
+  "it": "Controlla la connessione del suo computer"
+ },
+ "Nothing gets out of the applications on {host}": {
+  "de": "Aus den Apps auf {host} kommt nichts hinaus",
+  "es": "Nada sale de las aplicaciones en {host}",
+  "fr": "Rien ne sort des applications sur {host}",
+  "it": "Nulla esce dalle applicazioni su {host}"
+ },
+ "Nothing gets out of {name}: its computer lets nothing through": {
+  "de": "Aus {name} kommt nichts hinaus: sein Rechner lässt nichts durch",
+  "es": "Nada sale de {name}: su equipo no deja pasar nada",
+  "fr": "Rien ne sort de {name} : sa machine ne laisse rien passer",
+  "it": "Nulla esce da {name}: il suo computer non lascia passare nulla"
+ },
+ "The outbound proxies on {host} have reached nothing for over ten minutes. Check its connection and name resolution.": {
+  "de": "Die ausgehenden Proxys auf {host} erreichen seit über zehn Minuten nichts. Prüfe seine Verbindung und die Namensauflösung.",
+  "es": "Los proxies de salida en {host} no alcanzan nada desde hace más de diez minutos. Revisa su conexión y la resolución de nombres.",
+  "fr": "Les proxys sortants sur {host} n'atteignent rien depuis plus de dix minutes. Vérifiez sa connexion et la résolution de noms.",
+  "it": "I proxy in uscita su {host} non raggiungono nulla da oltre dieci minuti. Controlla la connessione e la risoluzione dei nomi."
+ },
+ "{host} has no default route.": {
+  "de": "{host} hat keine Standardroute.",
+  "es": "{host} no tiene ruta predeterminada.",
+  "fr": "{host} n'a pas de route par défaut.",
+  "it": "{host} non ha una rotta predefinita."
+ },
+ "{host} passes nothing on for its containers (net.ipv4.ip_forward is 0).": {
+  "de": "{host} leitet für seine Container nichts weiter (net.ipv4.ip_forward ist 0).",
+  "es": "{host} no reenvía nada para sus contenedores (net.ipv4.ip_forward es 0).",
+  "fr": "{host} ne transmet rien pour ses conteneurs (net.ipv4.ip_forward vaut 0).",
+  "it": "{host} non inoltra nulla per i suoi container (net.ipv4.ip_forward è 0)."
+ }
+}

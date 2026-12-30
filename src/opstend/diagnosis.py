@@ -350,6 +350,7 @@ def application(
                 current=True,
             )
     _from_outside(found, not_checked, app, name, services, href)
+    _from_way_out(found, app, name, incidents, href)
     _units(found, name, units, logs or {}, href)
     if units is None:
         not_checked.append(
@@ -476,6 +477,29 @@ def _from_outside(
                 tr("Check the firewall of its computer and the network in between"),
                 fact,
             )
+
+
+def _from_way_out(
+    found: _Found,
+    app: dict[str, Any],
+    name: str,
+    incidents: Sequence[dict[str, Any]],
+    href: str,
+) -> None:
+    """Nothing gets out of its computer (`selfmanage.way_out`), and it sends something."""
+    if str((app.get("network") or {}).get("egress") or "none") == "none":
+        return
+    for incident in incidents:
+        if incident.get("id") != f"way_out:{app.get('host_id')}":
+            continue
+        fact = found.fact(str(incident.get("detail") or ""), href=href, current=True)
+        found.cause(
+            "no_way_out",
+            LIKELY,
+            tr("Nothing gets out of {name}: its computer lets nothing through", name=name),
+            tr("Look after the connection of its computer"),
+            fact,
+        )
 
 
 def _started_at(started: str) -> datetime | None:

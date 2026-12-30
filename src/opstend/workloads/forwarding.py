@@ -55,6 +55,22 @@ def _network(path: Path) -> tuple[dict[str, Any], str] | None:
     return (doc, text or "") if isinstance(doc, dict) else None
 
 
+def off(networks: Path = NETWORKS, conf: Path = CONF) -> list[str]:
+    """The networks of applications that lead outside and whose bridge does not forward."""
+    found = []
+    for path in sorted(networks.glob("*.json")):
+        if not (network := _network(path)):
+            continue
+        doc = network[0]
+        labels, bridge = doc.get("labels"), str(doc.get("network_interface") or "")
+        if not isinstance(labels, dict) or isolation.LABEL not in labels:
+            continue
+        if doc.get("internal") is False and isolation.INTERFACE.fullmatch(bridge):
+            if _read(conf / bridge / "forwarding") == "0":
+                found.append(path.stem)
+    return found
+
+
 class Forwarding:
     def __init__(
         self,

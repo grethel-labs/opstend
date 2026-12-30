@@ -1046,6 +1046,17 @@ geändert: prüfe die Firewall dieses Rechners und das Netz dazwischen.
   libvirt und Sandboxen;
 - der Weg aus dem Internet herein: der fragende Rechner ist im selben Netz.
 
+## Ob aus den Anwendungen etwas hinauskommt
+
+Jeder Rechner sieht auch nach, ob das, was seine Anwendungen senden, ihn verlassen kann:
+leitet sein Kern Pakete weiter (`ip_forward` und die Weiterleitung der Brücken der
+Anwendungen), gibt es eine Standardroute, und erreichen seine ausgehenden Proxys noch
+etwas. Dafür wird nichts nach außen gesendet. Gemeldet wird nur, was zehn Minuten so
+bleibt, ein Neustart des Routers oder ein kurzer Ausfall meldet also nichts, und zwar als
+eine Meldung für den Rechner. Die Proxys zählen nur für Anwendungen mit Erlaubnisliste und
+nur bei Fehlschlägen zu mehreren Zielen ohne einen Erfolg dazwischen. Rechner ohne eigenen
+OpsTend-Knoten werden nicht angesehen.
+
 ## Fehlersuche
 
 | Anzeichen | Sieh nach |

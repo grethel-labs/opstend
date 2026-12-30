@@ -1035,6 +1035,16 @@ What is **not** checked, and the diagnosis of an application says so:
 - applications in their own machine or container of Proxmox or libvirt, and sandboxes;
 - the way in from the internet: the asking computer is in the same network.
 
+## Whether anything gets out of the applications
+
+Each computer also looks whether what its applications send can leave it: does its kernel
+pass packets on (`ip_forward`, and the forwarding of the applications' bridges), is there a
+default route, and do its outbound proxies still reach anything. Nothing is sent to the
+outside to find out. Only what stays so for ten minutes is said, so a router that restarts
+or a short outage says nothing, as one message for the computer. The proxies count only for
+applications with an allowlist, and only with failures to several destinations and nothing
+reached in between. Computers without an OpsTend node of their own are not looked at.
+
 ## Troubleshooting
 
 | Symptom | Look at |
