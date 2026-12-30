@@ -2647,38 +2647,49 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         open: `route`, `params`, `title` and its elements (`index`). Of these the language model
         gets names, states and closed values, never a secret, and of typed text only its length
         unless an administrator allowed more (`POST /api/zorec/share-typed`).
+
+        With `Accept: application/x-ndjson` the answer comes as lines of JSON: what Zorec is
+        doing (`{"type": "step", "n", "state", "text"}`), `{"type": "keepalive"}` while it is
+        silent, then `{"type": "answer", ...}` or `{"type": "error", "detail"}`. Closing the
+        connection stops the question; a tool call that began ends.
         """
         if s.ai:
             # AI programs ask at /api/zorec/agent, with its permission, limits and records.
             raise HTTPException(403, tr("This is for people. AI programs use ask_zorec."))
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         page, known = await zorec_api.seen_page(rt, body.page)
-        # Results of commands come back in the question: keys never go to the model.
+
+        async def answered(gone: Callable[[], Awaitable[bool]]) -> dict[str, Any]:
+            # Results of commands come back in the question: keys never go to the model.
+            answer = await rt.zorec().ask(
+                redact(body.question, known),
+                page=page,
+                mode=mode,
+                lang=s.lang,
+                history=[
+                    {**turn, "content": redact(turn.get("content", ""), known)}
+                    for turn in body.history
+                ],
+                toolbox=Toolbox(app, s, rt.audit.record),
+                results=[redact(r, known) for r in body.results],
+                gone=gone,
+                deeper=body.deeper,
+            )
+            from opstend import model_service
+
+            try:  # how fast the model wrote, for the Inference page; never the answer's problem
+                await model_service.remember_speed(rt)
+            except Exception as exc:
+                log.warning("could not keep how fast the model wrote: %s", exc)
+            return dump(answer)
+
+        if "application/x-ndjson" in request.headers.get("accept", ""):
+            return zorec_api.streamed(answered, lambda ident: zorec_api.shown_name(rt.store, ident))
         async with zorec_api.leaving(request) as gone:
             try:
-                answer = await rt.zorec().ask(
-                    redact(body.question, known),
-                    page=page,
-                    mode=mode,
-                    lang=s.lang,
-                    history=[
-                        {**turn, "content": redact(turn.get("content", ""), known)}
-                        for turn in body.history
-                    ],
-                    toolbox=Toolbox(app, s, rt.audit.record),
-                    results=[redact(r, known) for r in body.results],
-                    gone=gone,
-                    deeper=body.deeper,
-                )
+                return await answered(gone)
             except answering.Left:
                 return Response(status_code=204)  # nobody reads it
-        from opstend import model_service
-
-        try:  # how fast the model wrote, for the Inference page; never the answer's problem
-            await model_service.remember_speed(rt)
-        except Exception as exc:
-            log.warning("could not keep how fast the model wrote: %s", exc)
-        return dump(answer)
 
     @app.post("/api/zorec/prepare")
     async def zorec_prepare(body: PrepareOffer, s: Session = Depends(operator)) -> Any:

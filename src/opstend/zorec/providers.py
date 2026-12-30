@@ -192,6 +192,22 @@ class ProviderError(RuntimeError):
     pass
 
 
+class TooLong(ProviderError):
+    """What was sent does not fit into the model's context window."""
+
+
+_TOO_LONG = re.compile(
+    r"(?i)exceeds? the available context size|context_length_exceeded|maximum context length|"
+    r"prompt is too long|exceeds? (the )?context (window|length)"
+)
+
+
+def _refusal(status: int, body: str) -> ProviderError:
+    if status in (400, 413) and _TOO_LONG.search(body):
+        return TooLong("the context window is too small")
+    return ProviderError(f"the model returned {status}")
+
+
 # Where a model runs, as the AI gateway says: in your network, through a subscription,
 # or at a cloud API. The last two send what Zorec asks out of your network.
 MODEL_CLASSES = ("local", "subscription", "cloud")
@@ -473,7 +489,7 @@ class OpenAICompatible:
         if tools and _refuses_tools(resp.status_code, resp.text[:2000]):
             raise ToolsUnsupported("this model server cannot call tools")
         if resp.status_code != 200:
-            raise ProviderError(f"the model returned {resp.status_code}")
+            raise _refusal(resp.status_code, resp.text[:2000])
         data = resp.json()
         choice = (data.get("choices") or [{}])[0]
         usage = data.get("usage") or {}
@@ -589,7 +605,7 @@ class Ollama:
         if tools and _refuses_tools(resp.status_code, resp.text[:2000]):
             raise ToolsUnsupported("this model cannot call tools")
         if resp.status_code != 200:
-            raise ProviderError(f"the model returned {resp.status_code}")
+            raise _refusal(resp.status_code, resp.text[:2000])
         data = resp.json()
         message = data.get("message") or {}
         calls = []

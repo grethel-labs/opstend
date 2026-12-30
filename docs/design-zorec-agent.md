@@ -111,7 +111,7 @@ question ─► understand (language, intent, objects named) ─► plan (thinki
 ```
 
 - **Commands run inside the loop**, as the settings allow ("Commands → in chat"). Commands that need confirmation pause the conversation with a confirmation card. The browser no longer sends "Results of the commands".
-- **Streaming** (Server-Sent Events on `POST /api/zorec/stream`): plan, each step with its tool and a short result, then the answer. The person sees progress within 3 s, and can stop a running answer at any step.
+- **Streaming** (lines of JSON on `POST /api/zorec` with `Accept: application/x-ndjson`, see design-insight.md 3.3): each step, then the answer. The person sees progress within 3 s, and can stop a running answer at any step by closing the request.
 - **Conversations are stored on the server** (store kind `zorec_conversation`, per person, 30 days, never secrets). They hold the turns *and* the evidence ids. A follow-up question can refer to "that job" without looking everything up again.
 - **Budgets:** steps (24), wall time (180 s for questions, 600 s for an explicit "untersuche gründlich"), tokens. When a budget runs out, the answer says what is still open. It does not say "I am waiting".
 - **Language:** detected from the question (with the session language as fallback). German always uses "du". An output check catches the wrong script or language and regenerates once.

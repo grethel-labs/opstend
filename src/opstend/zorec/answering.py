@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
@@ -16,6 +17,8 @@ from opstend.zorec.providers import ProviderError, Reply, Turn
 
 WORDS: dict[str, Any] = json.loads((Path(__file__).parent / "words.json").read_text())
 
+log = logging.getLogger(__name__)
+CANCEL_WAIT = 10  # seconds a cancelled model request is waited for
 MORE = 3  # how often a reply cut off at the length limit is continued
 GO_ON = (
     "Your answer was cut off at the length limit. Continue exactly where it stopped, "
@@ -105,7 +108,10 @@ async def during[T](
     finally:
         if not running.done():
             running.cancel()
-            await asyncio.wait({running})
+            _, held = await asyncio.wait({running}, timeout=CANCEL_WAIT)
+            if held:  # its server does not let go; the request ends with its own time limit
+                running.add_done_callback(lambda t: t.cancelled() or t.exception())
+                log.warning("a model request did not end %s s after it was cancelled", CANCEL_WAIT)
         elif not running.cancelled():
             running.exception()  # read, though nobody is told: they have left
 

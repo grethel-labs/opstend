@@ -1,0 +1,38 @@
+{
+ "Asking the model": {
+  "de": "Das Modell wird gefragt",
+  "es": "Preguntando al modelo",
+  "fr": "Le modèle est interrogé",
+  "it": "Interrogo il modello"
+ },
+ "Asking the model (round {round})": {
+  "de": "Das Modell wird gefragt (Runde {round})",
+  "es": "Preguntando al modelo (ronda {round})",
+  "fr": "Le modèle est interrogé (tour {round})",
+  "it": "Interrogo il modello (giro {round})"
+ },
+ "Looking up: {title}": {
+  "de": "Nachsehen: {title}",
+  "es": "Consultando: {title}",
+  "fr": "Consultation : {title}",
+  "it": "Consultazione: {title}"
+ },
+ "Looking up: {title} ({subject})": {
+  "de": "Nachsehen: {title} ({subject})",
+  "es": "Consultando: {title} ({subject})",
+  "fr": "Consultation : {title} ({subject})",
+  "it": "Consultazione: {title} ({subject})"
+ },
+ "The question failed.": {
+  "de": "Die Frage ist fehlgeschlagen.",
+  "es": "La pregunta ha fallado.",
+  "fr": "La question a échoué.",
+  "it": "La domanda non è riuscita."
+ },
+ "This did not fit into the model's context window. Ask something narrower, or give the model a larger context window.": {
+  "de": "Das passte nicht in das Kontextfenster des Modells. Frag enger, oder gib dem Modell ein größeres Kontextfenster.",
+  "es": "Esto no cupo en la ventana de contexto del modelo. Haz una pregunta más concreta o da al modelo una ventana de contexto mayor.",
+  "fr": "Cela ne tenait pas dans la fenêtre de contexte du modèle. Posez une question plus précise ou donnez au modèle une fenêtre de contexte plus grande.",
+  "it": "Questo non stava nella finestra di contesto del modello. Fai una domanda più mirata o dai al modello una finestra di contesto più grande."
+ }
+}

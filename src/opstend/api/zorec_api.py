@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Callable
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.responses import StreamingResponse
 from starlette.types import Message
 
 from opstend import i18n, settings_change
@@ -22,7 +24,7 @@ from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
 from opstend.settings_index import GROUPS, same_server
-from opstend.zorec import agents
+from opstend.zorec import agents, answering, steps
 from opstend.zorec.answering import Left, Watched
 from opstend.zorec.assistant import ConsoleAnswer, console_help
 from opstend.zorec.commands import Decision, classify, decide, redact
@@ -219,6 +221,66 @@ async def leaving(request: Request) -> AsyncIterator[Watched]:
         yield Watched(closed)
     finally:
         closed.cancel()
+
+
+log = logging.getLogger("opstend.api")
+
+KEEPALIVE = 10  # seconds of silence after which a stream says that it lives
+_working: set[asyncio.Task[None]] = set()  # kept until done: a started tool call ends
+
+
+def shown_name(store: Any, ident: str) -> str:
+    """What a person calls the object of this id, or nothing for an id that is none."""
+    if store.get("host", ident):
+        return str(name_of(store, ident))
+    for kind, key in (("workload", "name"), ("service", "name"), ("job", "title")):
+        if doc := store.get(kind, ident):
+            return str(doc.get(key) or "")
+    return ""
+
+
+def streamed(
+    answer: Callable[[Callable[[], Awaitable[bool]]], Awaitable[dict[str, Any]]],
+    named: Callable[[str], str],
+) -> StreamingResponse:
+    """The same question as lines of JSON: what is being done, then the answer. Closing
+    the connection stops it: nobody is asked any more, what began ends."""
+
+    async def lines() -> AsyncIterator[str]:
+        said: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        left: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+
+        async def work() -> None:
+            steps.current.set(steps.Steps(said.put_nowait, named))
+            try:
+                said.put_nowait({**await answer(answering.Watched(left)), "type": "answer"})
+            except Left:
+                pass
+            except Exception:
+                log.exception("a question to Zorec failed")
+                said.put_nowait({"type": "error", "detail": tr("The question failed.")})
+            finally:
+                said.put_nowait(None)
+
+        task = asyncio.create_task(work())
+        _working.add(task)
+        task.add_done_callback(_working.discard)
+        try:
+            while True:
+                try:
+                    line = await asyncio.wait_for(said.get(), KEEPALIVE)
+                except TimeoutError:
+                    line = {"type": "keepalive"}
+                if line is None:
+                    return
+                yield json.dumps(line, ensure_ascii=False) + "\n"
+        finally:
+            if not left.done():
+                left.set_result({"type": "http.disconnect"})
+
+    return StreamingResponse(
+        lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
+    )
 
 
 def routes(
