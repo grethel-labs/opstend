@@ -103,6 +103,11 @@ Speicherort auf. Ein aufbewahrender Host mit einer älteren Version von OpsTend 
 auf diese Weise; bis er aktualisiert ist, entfernt OpsTend dort nichts Altes von selbst und
 sagt das.
 
+Wenn du die Platte, ihr Kabel oder den Arbeitsspeicher geprüft oder repariert hast, drücke
+auf der Seite der Anwendung **Ich habe die Platte geprüft: neues Repository beginnen** und
+gib den Auftrag frei: Ein neues Repository wird begonnen, das beschädigte bleibt, und die
+Anwendung wird sofort gesichert.
+
 **Nichts Altes wird entfernt, solange ein Repository die Prüfung nicht besteht.** Bevor
 OpsTend von selbst alte Backups entfernt, auf dem aufbewahrenden Host oder an einem
 Speicherort, prüft restic das Repository: seinen Aufbau und dass die Daten vorhanden sind,

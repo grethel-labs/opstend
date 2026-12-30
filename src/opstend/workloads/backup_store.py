@@ -46,11 +46,15 @@ from opstend.workloads import offsite, transfer
 
 OPERATIONS = (
     "begin", "commit", "open", "close", "delete", "survey", "purge", "space", "drop_aside", "has",
+    "disk_checked",
 )  # fmt: skip
 LOCK = ".lock"
 CHECKED = ".checked"  # of earlier versions, which checked once a week
 # When a damaged repository was last set aside here: deleting it does not mend the disk.
 LAST_ASIDE = ".set-aside"
+# When a person said they checked the disk: what was set aside until then counts no more.
+DISK_CHECKED = ".disk-checked"
+_USED = " used"  # behind it, once the damage found at the check is set aside
 ASIDE = f"{transfer.REPOSITORY}-damaged-"  # a damaged repository, kept as it is
 _ASIDE_NAME = re.compile(re.escape(ASIDE) + r"(\d{8}T\d{6}Z)")
 _STAMP = "%Y%m%dT%H%M%SZ"
@@ -175,17 +179,36 @@ def _free(folder: Path) -> int | None:
     return info.f_bavail * info.f_frsize if info.f_blocks else None  # zeros: unknown
 
 
+def _stamped(stamp: str) -> float:
+    try:
+        return float(calendar.timegm(time.strptime(stamp, _STAMP)))
+    except ValueError:
+        return 0.0
+
+
+def _noted(path: Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
 def _last_aside(folder: Path) -> float:
-    """When a repository was last set aside here, 0 if never: from the note, which stays
-    when a person deletes it, and from what lies here (cut off before the note)."""
+    """When a repository was last set aside here, 0 if never or a person checked the disk
+    since: from the note, which stays when a person deletes it, and from what lies here
+    (cut off before the note)."""
     stamps = [m[1] for p in _asides(folder) if (m := _ASIDE_NAME.fullmatch(p.name))]
-    with contextlib.suppress(OSError):
-        stamps.append((folder / LAST_ASIDE).read_text().strip())
-    times = [0.0]
-    for stamp in stamps:
-        with contextlib.suppress(ValueError):
-            times.append(float(calendar.timegm(time.strptime(stamp, _STAMP))))
-    return max(times)
+    stamps.append(_noted(folder / LAST_ASIDE))
+    last = max(map(_stamped, stamps))
+    checked = _noted(folder / DISK_CHECKED).split(" ")[0]
+    return last if last > _stamped(checked) else 0.0
+
+
+def disk_checked(workload: str) -> dict[str, Any]:
+    """A person checked the disk: the next damaged repository is set aside again."""
+    with locked(workload) as folder:
+        (folder / DISK_CHECKED).write_text(time.strftime(_STAMP, time.gmtime(time.time())))
+    return {"ok": True}
 
 
 def _set_aside(restic: Local, folder: Path, data: Path) -> Path:
@@ -206,6 +229,10 @@ def _set_aside(restic: Local, folder: Path, data: Path) -> Path:
     old = folder / (ASIDE + stamp)
     os.rename(restic.folder, old)
     (folder / LAST_ASIDE).write_text(stamp)
+    checked = _noted(folder / DISK_CHECKED)
+    if checked and not checked.endswith(_USED):
+        # What a person's check was about: it says nothing about the disk since.
+        (folder / DISK_CHECKED).write_text(stamp + _USED)
     restic("init")
     return old
 
@@ -657,6 +684,8 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         return purge(_workload(request), volumes)
     if operation == "space":
         return space(_workload(request))
+    if operation == "disk_checked":
+        return disk_checked(_workload(request))
     if operation == "drop_aside":
         return drop_aside(_workload(request), str(request.get("name", "")))
     if operation == "survey":

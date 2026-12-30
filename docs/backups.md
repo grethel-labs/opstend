@@ -96,6 +96,10 @@ machine or in a storage location. A keeping host that still runs an older versio
 checks nothing this way; until it is updated, OpsTend removes nothing old there by itself
 and says so.
 
+If you checked or repaired the disk, its cable or its memory, press **I checked the disk:
+start a new repository** on the application's page and approve the job: a fresh repository
+is started, the damaged one is kept and the application is backed up at once.
+
 **Nothing old goes while a repository does not pass the check.** Before OpsTend removes
 old backups by itself, on the keeping host or in a storage location, restic checks the
 repository: its structure and that the data is there, without reading the data back. In a

@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from opstend import actions, notify
-from opstend.workloads import backups, set_aside, thinning
+from opstend.adapters.runner import Result
+from opstend.workloads import backup_ops, backups, set_aside, thinning
 from test_backups import BID, a_location, storage_lab
 
 NAME = ".repository-damaged-20261229T010000Z"
@@ -262,3 +263,148 @@ async def test_the_copy_saved_before_a_restore_may_set_the_repository_aside(monk
     assert store.get("backup", result["safety_backup"])["state"] == "complete"
     assert store.get("workload", "notes")["state"] == "running"
     assert [s.name for s in set_aside.told(store)] == [NAME] and len(audited) >= 1
+
+
+async def test_a_refused_fresh_start_is_kept_in_mind_until_a_person_checked(monkeypatch):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+    asked: list[str] = []
+    refusing = True
+
+    async def kept(_runner, op, _key, **_fields):
+        asked.append(op)
+        if op == "disk_checked":
+            return {"ok": True}
+        if op == "commit" and refusing:
+            raise backups.DiskSuspect("damaged again")
+        return {"snapshot": "ab12" * 16}
+
+    monkeypatch.setattr(backups, "store_call", kept)
+    with pytest.raises(RuntimeError):
+        await ops.backup("notes")
+    assert set_aside.suspected(store, "notes", "node-b")
+    [shown] = set_aside.suspects(store)
+    assert "Notes" in shown.title and "disk" in shown.detail
+
+    refusing = False
+    done = await ops.disk_checked("notes", "node-b")
+
+    assert asked.index("disk_checked") < len(asked) - 1 - asked[::-1].index("commit")
+    assert done["backup"] and set_aside.suspects(store) == []
+
+
+async def test_the_disk_is_not_declared_checked_where_nothing_was_refused_or_too_old():
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    with pytest.raises(RuntimeError, match="nothing"):
+        await ops.disk_checked("notes", "node-b")
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    features(store, "node-b", set_aside.FEATURE)
+    with pytest.raises(RuntimeError, match="older version"):
+        await ops.disk_checked("notes", "node-b")
+    assert set_aside.suspected(store, "notes", "node-b")
+
+
+def test_this_version_can_be_told_that_the_disk_was_checked():
+    from opstend import runtime
+
+    assert set_aside.ALLOWS in runtime.FEATURES
+    assert "workload.disk_checked" in actions.ADMIN_ONLY
+    assert "workload.disk_checked" in actions.OWN_ENDPOINT
+
+
+async def test_a_backup_stored_for_an_application_that_stays_down_ends_the_doubt(monkeypatch):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    keeping(monkeypatch, lambda op, _f: {"snapshot": "ab12" * 16} if op == "commit" else {})
+
+    async def stays_down(*_a):
+        return ["notes-db"]
+
+    monkeypatch.setattr(backups, "_not_up", stays_down)
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+
+    with pytest.raises(backups.NotUp):
+        await ops.backup("notes")
+
+    assert not set_aside.suspected(store, "notes", "node-b")
+
+
+async def test_the_doubt_counts_only_while_that_machine_is_where_the_backups_go():
+    """#1199: kept elsewhere meanwhile, the sentence would stay for good and the button
+    would back up somewhere else."""
+    store, record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    [shown] = backup_ops.doubted(store, ops.workload("notes"))
+    assert shown.node == "node-b"
+
+    node = {**store.get("node", "node-b"), "id": "node-c", "name": "node-c"}
+    node["host_id"] = "linux:c"
+    store.put("node", "node-c", node)
+    store.put("host", "linux:c", {**store.get("host", "linux:b"), "id": "linux:c"})
+    newer = record.model_copy(update={"id": "cccccccccccc", "node_id": "node-c"})
+    newer.created_at = record.created_at + timedelta(days=1)
+    store.put("backup", newer.id, newer)
+
+    assert backup_ops.doubted(store, ops.workload("notes")) == []
+    with pytest.raises(RuntimeError, match="nothing"):
+        await ops.disk_checked("notes", "node-b")
+
+
+async def test_the_doubt_goes_with_an_application_removed_with_its_data():
+    """A new application of the same name must not inherit it."""
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    await set_aside.suspect(ops.write, store, "other", "node-b")
+
+    await set_aside.forget(ops.write, store, "notes", "node-b", "one-of-them")
+    assert set_aside.suspected(store, "notes", "node-b"), "deleting a copy mends no disk"
+
+    await set_aside.forget(ops.write, store, "notes")
+    assert not set_aside.suspected(store, "notes", "node-b")
+    assert set_aside.suspected(store, "other", "node-b")
+
+
+async def refused(stderr: str) -> str:
+    class Keeper:
+        async def run(self, argv, **_kw):
+            return Result(argv, 1, "", stderr)
+
+    with pytest.raises(backups.DiskSuspect) as told:
+        await backups.store_call(Keeper(), "commit", "key")
+    return str(told.value)
+
+
+async def test_the_refusal_names_the_way_out_and_does_not_say_itself_twice():
+    said = await refused(
+        "damaged-again: the repository of these backups is damaged again; the disk of this "
+        "machine is probably failing"
+    )
+    assert "say so with the application's backups" in said
+    assert "What was found" not in said
+
+
+async def test_the_refusal_keeps_what_restic_found():
+    said = await refused("damaged-again: pack 3f2a: does not exist")
+    assert said.endswith("What was found: pack 3f2a: does not exist")
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_after_the_disk_was_checked_nobody_is_told_to_check_it(monkeypatch, checked):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+
+    def answer(op, _fields):
+        if op == "commit":
+            return {"snapshot": "ab12" * 16, "set_aside": found(BID)}
+        return {"ok": True}
+
+    keeping(monkeypatch, answer)
+    if checked:
+        await set_aside.suspect(ops.write, store, "notes", "node-b")
+        await ops.disk_checked("notes", "node-b")
+    else:
+        await ops.backup("notes")
+
+    [said] = ops.aside_said
+    assert "kept aside" in said
+    assert ("Check the disk" in said) != checked

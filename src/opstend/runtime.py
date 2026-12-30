@@ -298,6 +298,7 @@ FEATURES = [
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
     set_aside.FEATURE,
+    set_aside.ALLOWS,
     outside_damage.FEATURE,
     kept.FEATURE,  # keeps the passwords of kept data when an installation is refused
     subscribed.HIDDEN_NAMES_FEATURE,

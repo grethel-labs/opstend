@@ -24,7 +24,7 @@ type Backup = {
   /** `partial`: taken of data a cut-off job left half written. `before_cut`: the one to restore after such a job. */
   partial?: boolean; before_cut?: boolean;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; aside?: Aside[]; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; aside?: Aside[]; suspects?: Aside[]; backups: Backup[] };
 /** A damaged repository a keeping host set aside; only a person removes it. */
 type Aside = { node: string; name: string; title: string; detail: string };
 
@@ -137,6 +137,16 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           ? t("The other host cannot take a backup right now, so backups stay on the same machine. They do not survive its loss.")
           : t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
         <HeldBack id={`${base}/held`} held={data.held} />
+        {(data.suspects ?? []).map((a) => (
+          <div key={a.node} className="stack">
+            <Note id={`${base}/suspect/${a.node}`} alert>{`${a.title}. ${a.detail}`}</Note>
+            {canAct && (
+              <div className="row">
+                <Button id={`${base}/suspect/${a.node}/checked`} name={t("I checked the disk: start a new repository")} small effect="change" onPress={() => onAction("disk_checked", { node: a.node })} />
+              </div>
+            )}
+          </div>
+        ))}
         {(data.aside ?? []).map((a) => (
           <div key={`${a.node}/${a.name}`} className="stack">
             <Note id={`${base}/aside/${a.node}/${a.name}`}>{`${a.title}. ${a.detail}`}</Note>

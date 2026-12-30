@@ -16,6 +16,11 @@ from opstend.i18n import tr, trn
 # A node that says this checks its repository after every backup, sets a damaged one
 # aside and removes nothing from one that does not pass.
 FEATURE = "backup-store.checked"
+# A node that says this can be told that a person checked its disk.
+ALLOWS = "backup-store.disk-checked"
+# "<application>|<node>" of backups whose keeping host refused to start a fresh repository
+# because the last damage was so recent.
+SUSPECT = "backups.disk-suspect"
 META = "backups.set-aside"  # "<application>|<node>" -> [{"name", "bytes", "backups"}]
 
 
@@ -66,7 +71,13 @@ async def forget(
     node: str = "",
     name: str = "",
 ) -> None:
-    """Drop one entry, or with neither node nor name all of an application."""
+    """Drop one entry, or with neither node nor name all of an application, with what
+    is doubted about the disks that kept it."""
+    if not node and not name:
+        for key in json.loads(db.meta(SUSPECT) or "[]"):
+            app, at = key.split("|", 1)
+            if app == application:
+                await suspect(write, db, app, at, still=False)
     before = entries(db)
     after = {}
     for key, listed in before.items():
@@ -129,4 +140,47 @@ def told(db: Store) -> list[Told]:
                 **named,
             )
             out.append(Told(application, node, str(found["name"]), title, detail))
+    return out
+
+
+def suspected(db: Store, application: str, node: str) -> bool:
+    return f"{application}|{node}" in json.loads(db.meta(SUSPECT) or "[]")
+
+
+async def suspect(
+    write: Callable[[dict[str, Any]], Awaitable[Any]],
+    db: Store,
+    application: str,
+    node: str,
+    *,
+    still: bool = True,
+) -> None:
+    """Keep in mind that the disk of a keeping host is doubted, or with `still` False that
+    it no longer is."""
+    before = set(json.loads(db.meta(SUSPECT) or "[]"))
+    key = f"{application}|{node}"
+    after = before | {key} if still else before - {key}
+    if after != before:
+        await write({"op": "meta", "key": SUSPECT, "value": json.dumps(sorted(after))})
+
+
+def suspects(db: Store) -> list[Told]:
+    """Where a person can say the disk was checked, in words."""
+    apps = {d["id"]: str(d.get("name") or d["id"]) for d in db.list("workload")}
+    nodes = {d["id"]: str(d.get("name") or d["id"]) for d in db.list("node")}
+    out = []
+    for key in json.loads(db.meta(SUSPECT) or "[]"):
+        application, node = key.split("|", 1)
+        if application not in apps or node not in nodes:
+            continue
+        named = {"name": apps[application], "machine": nodes[node]}
+        title = tr("{name} is not backed up on {machine} until its disk is checked", **named)
+        detail = tr(
+            "The repository of its backups was damaged twice within 30 days, so the disk "
+            "of {machine} is probably failing and OpsTend does not start another one by "
+            "itself. If you checked or repaired the disk, its cable or its memory, say so: "
+            "a fresh repository is then started and the damaged one is kept.",
+            **named,
+        )
+        out.append(Told(application, node, "", title, detail))
     return out

@@ -258,6 +258,17 @@ class _Held(RuntimeError):
     """Nothing old is removed: the repository does not pass its check."""
 
 
+def doubted(store: Store, w: Workload) -> list[set_aside.Told]:
+    """Where a person can say the disk of `w`'s backups was checked: only on the machine
+    they still go to. Elsewhere the sentence would stay for good."""
+    node = storage_node(store, w)
+    return [
+        s
+        for s in set_aside.suspects(store)
+        if node is not None and (s.application, s.node) == (w.id, node.id)
+    ]
+
+
 class BackupOps:
     def __init__(
         self,
@@ -398,8 +409,10 @@ class BackupOps:
         kind: str = BackupKind.MANUAL,
         leave_stopped: bool = False,
         then: WorkloadState | None = None,
+        disk_looked_at: bool = False,
     ) -> Backup:
-        """`then`: the state it has after a backup that worked, instead of the one before."""
+        """`then`: the state it has after a backup that worked, instead of the one before.
+        With `disk_looked_at` a person just checked the disk of the keeping machine."""
         w = self.workload(workload_id)
         # Half written data is copied whatever the application says of itself: the restore
         # that is asked for saves it first, and must not be shut out by that.
@@ -477,6 +490,8 @@ class BackupOps:
             if record.state != "complete":  # else only the look at the start broke off
                 record.state, record.error = "failed", _reason(exc)
             await self.save(record)
+            if isinstance(exc, backups.DiskSuspect):
+                await set_aside.suspect(self.write, self.store, w.id, storage.node_id)
             raise
         finally:
             await self._state(w.id, after, w.message)
@@ -484,7 +499,9 @@ class BackupOps:
         if not_up is not None:
             await self._say_down(w, not_up)
         if record.state == "complete":
-            await self.tidy(w, storage, key, found)
+            # The repository took it, whether or not the application came up again.
+            await set_aside.suspect(self.write, self.store, w.id, storage.node_id, still=False)
+            await self.tidy(w, storage, key, found, disk_looked_at)
             await self.prune(w)
         if not_up is not None:
             raise not_up
@@ -597,7 +614,14 @@ class BackupOps:
                 places.append(locations.shown_name(self.store, loc))
         return places
 
-    async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
+    async def tidy(
+        self,
+        w: Workload,
+        storage: Side,
+        key: str,
+        found: list[dict[str, Any]],
+        disk_looked_at: bool = False,
+    ) -> None:
         """Deal with backups a keeping host holds without a record there. One whose record
         lives on another machine is a leftover (a copy brought back from outside once took
         over the record) and is removed. One without any record is shown as found and kept
@@ -607,13 +631,14 @@ class BackupOps:
         for item in found:
             if aside := item.get("set_aside"):
                 await self._set_aside(w.id, storage.node_id, [dict(aside)])
-                self.aside_said.append(
-                    tr(
-                        "The repository of the backups of {name} on {machine} was damaged: it is kept aside as it is, and a fresh one holds this backup whole. The application's page says which older backups are only in the damaged one. Check the disk of that machine.",
-                        name=w.name,
-                        machine=name_of(self.store, storage.host_id),
-                    )
+                said = tr(
+                    "The repository of the backups of {name} on {machine} was damaged: it is kept aside as it is, and a fresh one holds this backup whole. The application's page says which older backups are only in the damaged one.",
+                    name=w.name,
+                    machine=name_of(self.store, storage.host_id),
                 )
+                if not disk_looked_at:
+                    said = joined([said, tr("Check the disk of that machine.")], " ")
+                self.aside_said.append(said)
                 continue
             backup_id = str(item.get("backup", ""))
             elsewhere = self.store.get(KIND, backup_id)
@@ -688,6 +713,31 @@ class BackupOps:
             await thinning.note(self.write, self.store, "", workload_id, why)
         elif said.get("kind") == "outdated":
             await thinning.note(self.write, self.store, "", workload_id, None)
+
+    async def disk_checked(self, workload_id: str, node_id: str) -> dict[str, Any]:
+        """A person checked the disk of a keeping host that refused a fresh repository:
+        it may start one again, and the application is backed up into it at once."""
+        if all(s.node != node_id for s in doubted(self.store, self.workload(workload_id))):
+            raise RuntimeError(tr("There is nothing to say here: no fresh repository was refused."))
+        doc = self.store.get("node", node_id) or {}
+        if set_aside.ALLOWS not in (doc.get("features") or []):
+            raise RuntimeError(
+                tr(
+                    "{node} runs an older version of OpsTend. Update it first.",
+                    node=doc.get("name") or node_id,
+                )
+            )
+        node = Node.model_validate(doc)
+        if node.state != NodeState.HEALTHY or not node.host_id:
+            raise RuntimeError(
+                tr("{node}, which keeps this backup, is not reachable.", node=doc.get("name"))
+            )
+        key = await self.key(workload_id, create=True)
+        runner = self.side(node.host_id)[0].runner
+        await backups.store_call(runner, "disk_checked", key, workload=workload_id)
+        await set_aside.suspect(self.write, self.store, workload_id, node_id, still=False)
+        record = await self.backup(workload_id, disk_looked_at=True)
+        return {"backup": record.id}
 
     async def delete_set_aside(self, workload_id: str, node_id: str, name: str) -> dict[str, Any]:
         """A person removes a damaged repository that was kept aside, and with it the
