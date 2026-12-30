@@ -10,6 +10,7 @@ SHA256=846574c8a97cd2d8dc1f231062d73107cc85cbbbda56335e264a46e3a6c8ab2f  # its C
 work="$(mktemp -d)"
 trap '[ ! -f "$work/pid" ] || sudo kill "$(sudo cat "$work/pid")" 2>/dev/null; sudo rm -rf "$work"' EXIT
 
+scripts/ci/retry.sh 180 3 sudo apt-get update -q
 scripts/ci/retry.sh 180 3 sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage rsync
 scripts/ci/retry.sh 300 3 curl -fsSL -o "$work/disk.qcow2" "$URL"
 echo "$SHA256  $work/disk.qcow2" | sha256sum --check -
