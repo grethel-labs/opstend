@@ -124,8 +124,9 @@ def job(rt: Runtime, settings: Settings, user: str) -> Job:
     title = tr("Run the Directory in its own VM")
     if settings.restore:
         directory_realm.restorable(
-            rt, settings.restore, settings.newer_data, settings.fqdn, settings.address
-        )
+            rt, settings.restore, settings.newer_data, settings.fqdn, settings.address,
+            settings.server,
+        )  # fmt: skip
         second = directory_realm.restore_step(settings.fqdn, settings.restore, settings.newer_data)
         title = tr("Restore the Directory in a new VM")
     return Job(
@@ -253,7 +254,9 @@ class MakeVm:
         if s.server not in {item["node"] for item in servers(self.rt)}:
             return tr("{node} is not a Proxmox VE server OpsTend manages.", node=s.server)
         if s.restore:  # asked again when the job runs: before anything is created
-            directory_realm.restorable(self.rt, s.restore, s.newer_data, s.fqdn, s.address)
+            directory_realm.restorable(
+                self.rt, s.restore, s.newer_data, s.fqdn, s.address, s.server
+            )
         return None
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:

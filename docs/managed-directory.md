@@ -94,14 +94,15 @@ there, or *never*. A Directory OpsTend does not run is **not** backed up by OpsT
    one of your nodes; the Directory's VM is never given access to a storage location.
 3. **Run the Directory in its own VM**, choose the copy under **Start from**. It must have
    the same host name and the same address (FreeIPA holds it in its DNS zones); it starts
-   with the image the copy was made with. A different name or address is refused before
-   anything is created.
+   with the image the copy was made with. A different name or address, or a server with
+   another processor architecture, is refused before anything is created.
 
 The newest data backup made after the whole copy is taken in by default (`ipa-restore
 --data`), so that people deleted or locked since then do not come back; the preview names
 both times. It is refused when another FreeIPA version made it.
 
-To put back a data backup into a running Directory by hand, put a backup's `ipa-data/` files back into the data volume as
+To put back a data backup into a running Directory by hand, put a backup's `ipa-data/`
+files back into the data volume as
 `/var/lib/ipa/backup/<name>/`, owned like `/var/lib/ipa`, and run `podman exec -i
 directory-ipa ipa-restore --data --online /var/lib/ipa/backup/<name>`. It reads the
 Directory Manager password and then `yes` from standard input; with `--unattended` it

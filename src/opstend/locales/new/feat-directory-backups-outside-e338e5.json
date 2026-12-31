@@ -137,6 +137,12 @@
   "fr": "Cette copie ne dit pas quelle version de FreeIPA l'a faite.",
   "it": "Questa copia non dice quale versione di FreeIPA l'ha creata."
  },
+ "This copy of the Directory was made on an {old} processor and the server has an {new} one. Choose an {old} server.": {
+  "de": "Diese Kopie des Directory wurde auf einem {old}-Prozessor gemacht, der Server hat {new}. Wähle einen {old}-Server.",
+  "es": "Esta copia del Directory se hizo en un procesador {old} y el servidor tiene uno {new}. Elige un servidor {old}.",
+  "fr": "Cette copie du Directory a été faite sur un processeur {old} et le serveur en a un {new}. Choisissez un serveur {old}.",
+  "it": "Questa copia del Directory è stata fatta su un processore {old} e il server ne ha uno {new}. Scegli un server {old}."
+ },
  "the Directory": {
   "de": "das Directory",
   "es": "el Directory",

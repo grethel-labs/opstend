@@ -241,6 +241,12 @@ async def _on_vm(rt: Runtime, node: str) -> dict[str, Any]:
     return out
 
 
+def processor(rt: Runtime, host_id: str) -> str:
+    """The architecture a host reported, "" when it has not."""
+    tags = (rt.store.get("host", host_id) or {}).get("tags") or []
+    return next((t.split("=", 1)[1] for t in tags if t.startswith("arch=")), "")
+
+
 def _record(
     rt: Runtime, doc: dict[str, Any], storage: Node, workload: str, bid: str,
     volume: VolumeCopy, snapshot: str, settings: dict[str, Any],
@@ -253,6 +259,7 @@ def _record(
         "network": doc.get("network", ""),
         "nameservers": doc.get("nameservers") or [],
         "ca_sha256": _ca(rt),
+        "arch": processor(rt, str(doc.get("host") or "")),
         **settings,
     }
     return Backup(

@@ -303,9 +303,11 @@ def chosen(rt: Runtime, full_id: str, with_data: bool) -> tuple[Backup, Backup |
     return full, data
 
 
-def restorable(rt: Runtime, full_id: str, with_data: bool, fqdn: str, address: str) -> None:
+def restorable(
+    rt: Runtime, full_id: str, with_data: bool, fqdn: str, address: str, server: str
+) -> None:
     """Everything that would make the restore fail, asked before anything is created.
-    `address`: the VM's, with its prefix."""
+    `address`: the VM's, with its prefix. `server`: the node that gets the VM."""
     full, _ = chosen(rt, full_id, with_data)
     then = about(full)
     if fqdn != then.get("fqdn"):
@@ -323,6 +325,17 @@ def restorable(rt: Runtime, full_id: str, with_data: bool, fqdn: str, address: s
                 "it in its DNS zones and OpsTend cannot change it yet. Give the VM the "
                 "address {address}, and set up its network so that it can have it.",
                 address=str(then.get("address")),
+            )
+        )
+    node = rt.store.get("node", server) or {}
+    now = directory_backup.processor(rt, str(node.get("host_id") or ""))
+    if then.get("arch") and now and then["arch"] != now:
+        raise JobError(
+            tr(
+                "This copy of the Directory was made on an {old} processor and the server has "
+                "an {new} one. Choose an {old} server.",
+                old=str(then["arch"]),
+                new=now,
             )
         )
 

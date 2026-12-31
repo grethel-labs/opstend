@@ -320,6 +320,10 @@ async def run_full(rt, monkeypatch, fleet):
 
 async def test_the_whole_state_is_copied_while_the_directory_stands_still(rt, monkeypatch):
     fleet = Whole()
+    await rt.write(
+        {"op": "put", "kind": "host", "id": VM["host"],
+         "data": {"id": VM["host"], "tags": ["arch=arm64"]}}
+    )  # fmt: skip
     done = await run_full(rt, monkeypatch, fleet)
     assert done.state == JobState.SUCCEEDED, done.steps[0].error
     order = [x for x in fleet.log if x.split()[0] in ("ids", "pass", "stop", "resume")]
@@ -327,6 +331,7 @@ async def test_the_whole_state_is_copied_while_the_directory_stands_still(rt, mo
     [full] = directory_backup.full_records(rt)
     about = full.workload["settings"]
     assert about["image"] == directory_serve.IMAGE and about["fqdn"] == VM["fqdn"]
+    assert about["arch"] == "arm64"
     assert full.bytes == 60 and full.node_id == "node-keep"
     second = [p for p in fleet.pulled if p[1] == directory_serve.VOLUME][1]
     assert second[3]["idmap"] == ["0:100000:65536"] and second[3]["keep_as"] == full.id
@@ -476,6 +481,18 @@ def settings(**more):
 async def test_what_cannot_be_restored_is_refused_before_anything_is_created(lost, changed, said):
     with pytest.raises(JobError, match=said):
         directory_vm.job(lost, settings(**changed), "boss")
+
+
+async def test_a_server_with_another_processor_is_refused_before_anything_is_created(lost):
+    record = lost.store.get(backups.KIND, "f" * 12)
+    record["workload"]["settings"]["arch"] = "arm64"
+    host = lost.store.get("host", "linux:pve")
+    await lost.write(
+        {"op": "put", "kind": "host", "id": "linux:pve", "data": {**host, "tags": ["arch=amd64"]}}
+    )
+    await lost.write({"op": "put", "kind": backups.KIND, "id": "f" * 12, "data": record})
+    with pytest.raises(JobError, match="arm64"):
+        directory_vm.job(lost, settings(), "boss")
 
 
 async def test_newer_data_of_another_version_is_refused_not_tried(lost):
