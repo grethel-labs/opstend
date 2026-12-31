@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from opstend import directory, directory_backup, directory_serve
+from opstend import directory, directory_backup, directory_realm, directory_serve, directory_vm
 from opstend.adapters.runner import Result
-from opstend.core.jobs import Job, JobState
+from opstend.core.jobs import Job, JobError, JobState
 from opstend.workloads import backups, offsite, transfer
-from opstend.workloads.backups import Backup, BackupKind
+from opstend.workloads.backups import Backup, BackupKind, VolumeCopy
 from test_directory_backup import NAME, VM, Fleet, rt, wire  # noqa: F401  (the fixture)
 from test_offsite_verify import repo, state  # noqa: F401
 
@@ -424,3 +424,161 @@ def test_thinning_the_nightly_copies_leaves_the_whole_ones(repo):
     left = [s["workload"] for s in repo.snapshots()]
     assert left.count(directory_backup.FULL) == 3
     assert left.count(directory_backup.WORKLOAD) < 3
+
+
+# --- bringing it back -----------------------------------------------------------------
+
+PEM = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+SEEN = {"server": "node-pve", "bridge": "vmbr0", "gateway": "10.0.0.1",
+        "address": "10.0.0.20/24", "fqdn": VM["fqdn"]}  # fmt: skip
+
+
+async def a_copy(rt, ident, workload, age, image=None):
+    record = a_record(ident, workload)
+    record.created_at = datetime.now(UTC) - timedelta(days=age)
+    record.format = "tree"
+    name = directory_backup.FULL_VOLUME if workload == directory_backup.FULL else (
+        directory_serve.BACKUP_VOLUME
+    )  # fmt: skip
+    record.volumes = [VolumeCopy(volume=name, name="data")]
+    record.workload["settings"] = {
+        "image": image or directory_serve.IMAGE,
+        "fqdn": VM["fqdn"],
+        "address": VM["address"],
+        "ca_sha256": directory_realm.ca_sha256(PEM),
+    }
+    await rt.write(
+        {"op": "put", "kind": backups.KIND, "id": ident, "data": record.model_dump(mode="json")}
+    )
+
+
+@pytest.fixture
+async def lost(rt):
+    """After the loss: copies are held by a node, no Directory runs."""
+    await a_copy(rt, "f" * 12, directory_backup.FULL, age=5)
+    await a_copy(rt, "d" * 12, directory_backup.WORKLOAD, age=1)
+    await directory_realm.passwords(rt)
+    return rt
+
+
+def settings(**more):
+    return directory_vm.Settings(**{**SEEN, "restore": "f" * 12, **more})
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"fqdn": "ipa02.ipa.home.arpa"}, "under its own name"),
+        ({"address": "10.0.0.21/24"}, "old address"),
+        ({"restore": "d" * 12}, "no complete copy"),
+    ],
+)
+async def test_what_cannot_be_restored_is_refused_before_anything_is_created(lost, changed, said):
+    with pytest.raises(JobError, match=said):
+        directory_vm.job(lost, settings(**changed), "boss")
+
+
+async def test_newer_data_of_another_version_is_refused_not_tried(lost):
+    await a_copy(lost, "e" * 12, directory_backup.WORKLOAD, age=0, image=OLD_IMAGE)
+    with pytest.raises(JobError, match="another version"):
+        directory_vm.job(lost, settings(), "boss")
+    assert directory_vm.job(lost, settings(newer_data=False), "boss")
+
+
+async def test_the_preview_names_both_times_and_newest_data_is_the_default(lost):
+    job = directory_vm.job(lost, settings(), "boss")
+    assert [s.action for s in job.steps] == ["directory.vm", "directory.restore"]
+    full, data = directory_realm.chosen(lost, "f" * 12, True)
+    text = directory_realm.restore_said(lost, "f" * 12, True)
+    assert f"{full.created_at:%Y-%m-%d %H:%M}" in text
+    assert f"{data.created_at:%Y-%m-%d %H:%M}" in text
+    without = directory_realm.restore_said(lost, "f" * 12, False)
+    assert "deleted or locked since then are back" in without
+
+
+class Restoring:
+    def __init__(self, ca=PEM):
+        self.asked, self.pulled, self.ca = [], [], ca
+
+    def runner_for(self, node):
+        outer = self
+
+        class Agent:
+            async def run(self, argv, **kw):
+                asked = json.loads(kw["input_data"])
+                outer.asked.append((node, argv, asked))
+                out = {"idmap": ["0:100000:65536"], "ca_pem": outer.ca}
+                return Result(argv, 0, json.dumps(out), "")
+
+        return Agent()
+
+    async def pull_volume(self, target, volume, source, export, into):
+        self.pulled.append((target, volume, source, into))
+        return {"manifest": {}, "bytes": 1}
+
+
+async def restore(rt, monkeypatch, fleet):
+    selected = []
+
+    async def select(_rt, doc, pem):
+        selected.append(doc["fqdn"])
+
+    class Ops:
+        async def key(self, _workload):
+            return "the-repository-password"
+
+        def storage(self, _record):
+            return None
+
+    monkeypatch.setattr(directory_realm, "select", select)
+    monkeypatch.setattr(rt.backend, "backup_ops", Ops, raising=False)
+    wire(rt, monkeypatch, fleet)
+    step = directory_realm.restore_step(VM["fqdn"], "f" * 12, True)
+    action = directory_realm.Restore(rt)
+    return await action.run(step.params, None), selected
+
+
+async def test_the_files_are_passed_on_and_the_vm_is_given_no_access(lost, monkeypatch):
+    await lost.write(
+        {"op": "put", "kind": directory.KIND, "id": "vm",
+         "data": {**VM, "network": "10.0.0.20/24", "nameservers": ["10.0.0.1"]}}
+    )  # fmt: skip
+    fleet = Restoring()
+    out, selected = await restore(lost, monkeypatch, fleet)
+    assert out["data"] == "d" * 12 and selected == [VM["fqdn"]]
+    assert [a["action"] for _, _, a in fleet.asked] == [
+        "prepare-restore", "start-restored", "restore-data"
+    ]  # fmt: skip
+    assert all(node == VM["node"] for node, _, _ in fleet.asked)
+    whole, data = fleet.pulled
+    assert whole[1].startswith("backup:directory-realm-full/") and whole[2] == "node-keep"
+    assert whole[3] == {"into": directory_serve.VOLUME, "idmap": ["0:100000:65536"]}
+    assert data[3] == {"into": directory_serve.BACKUP_VOLUME, "idmap": []}
+    sent = json.dumps([a for _, _, a in fleet.asked])
+    assert "the-repository-password" not in sent
+    assert "secrets" not in sent and "password" not in json.dumps(
+        [a for _, _, a in fleet.asked[:2]]
+    )
+    assert not [a for _, argv, a in fleet.asked if argv[1] != "directory-serve"]
+
+
+async def test_another_certificate_authority_is_never_selected(lost, monkeypatch):
+    await lost.write(
+        {"op": "put", "kind": directory.KIND, "id": "vm",
+         "data": {**VM, "network": "10.0.0.20/24", "nameservers": ["10.0.0.1"]}}
+    )  # fmt: skip
+    other = "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n"
+    with pytest.raises(JobError, match="another certificate authority"):
+        await restore(lost, monkeypatch, Restoring(ca=other))
+
+
+@pytest.mark.parametrize(("restore_of", "kept"), [("f" * 12, True), ("", False)])
+async def test_undoing_a_restore_keeps_the_passwords_that_open_the_copy(
+    lost, monkeypatch, restore_of, kept
+):
+    async def server(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(directory_vm, "_on_server", server)
+    await directory_vm.MakeVm(lost)._undo(settings(restore=restore_of), {"vmid": 9302})
+    assert directory_realm.has_secret(lost, directory_realm.MANAGER_SECRET) is kept
