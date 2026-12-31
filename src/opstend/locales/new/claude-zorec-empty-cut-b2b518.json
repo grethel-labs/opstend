@@ -2,7 +2,7 @@
  "The model used its whole answer length and wrote no answer. Ask a narrower question.": {
   "de": "Das Modell hat seine ganze Antwortlänge verbraucht und keine Antwort geschrieben. Stell eine engere Frage.",
   "es": "El modelo agotó toda la longitud de su respuesta y no escribió ninguna. Haz una pregunta más concreta.",
-  "fr": "Le modèle a épuisé toute la longueur de sa réponse sans rien répondre. Pose une question plus précise.",
+  "fr": "Le modèle a épuisé toute la longueur de sa réponse sans rien répondre. Posez une question plus précise.",
   "it": "Il modello ha usato tutta la lunghezza della risposta senza scrivere alcuna risposta. Fai una domanda più mirata."
  }
 }

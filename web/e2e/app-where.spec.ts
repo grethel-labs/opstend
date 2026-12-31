@@ -29,3 +29,22 @@ test("a container left on another host is drawn there, not in the application's 
   await page.evaluate(() => window.page!.ready());
   expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
 });
+
+test("the sentence about the old copy follows the number of days typed", async ({ page }) => {
+  await page.route("**/api/workloads/kuma/relocate**", (route) => route.fulfill({ json: {
+    runtime: "podman", hold_days: 14, old_copy: null,
+    runtimes: [{ runtime: "proxmox-lxc", label: "", current: false, reason: "",
+      preview: { stateless: false, stays_reachable: [], old_copy: { kept_days: 14, text: "Kept for 14 days, says the server." } } }],
+  } }));
+  await settled(page, "/apps/kuma");
+  await page.getByTestId("app-actions").getByText("More").click();
+  await page.getByRole("button", { name: "Where it runs" }).click();
+  const dialog = page.getByTestId("relocate-dialog");
+  await dialog.getByText("A Proxmox container of its own").first().click();
+  await expect(dialog).toContainText("says the server");
+  await dialog.getByLabel("Keep the old copy for (days)").fill("0");
+  await expect(dialog).toContainText("You cannot go back to it.");
+  await expect(dialog).not.toContainText("says the server");
+  await dialog.getByLabel("Keep the old copy for (days)").fill("3");
+  await expect(dialog).toContainText("for the days you enter");
+});

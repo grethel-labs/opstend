@@ -24,6 +24,7 @@ from opstend.ai_tools import bridge, server
 from opstend.ai_tools.catalog import BY_NAME, FOR_ZOREC, Tool
 from opstend.api.auth import RANK, Role, Session
 from opstend.i18n import tr
+from opstend.zorec import which
 from opstend.zorec.commands import Kind, classify, decide
 from opstend.zorec.page import MARKS, Page, Refused
 
@@ -37,6 +38,13 @@ class Collected:
     offers: list[dict[str, Any]] = field(default_factory=list)  # title, tool, arguments
     ui: list[dict[str, Any]] = field(default_factory=list)  # see assistant.UiAction
     commands: list[dict[str, str]] = field(default_factory=list)
+    # Which application or VM a change is for (`which`).
+    question: str = ""
+    # The question and what was said before it, newest first: (by the person, text).
+    said: list[tuple[bool, str]] = field(default_factory=list)
+    alone: set[str] = field(default_factory=set)  # ids a search left alone
+    choices: list[dict[str, str]] = field(default_factory=list)  # label, question
+    unsaid: bool = False  # a change got no button: the person has to say which one
 
 
 class Toolbox:
@@ -184,6 +192,7 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
                 return await toolbox.prepare(tool, arguments, label or tool.title)
             if len(found.offers) >= 5:
                 raise bridge.ToolError("five buttons are enough for one answer")
+            unnamed = "" if agent else await _unnamed(toolbox, found, tool, arguments)
             # An administrator's: OpsTend words the button, the model reads no values.
             admins = toolbox.session.zorec_admin and (
                 tool.role == Role.ADMIN or tool.name == "prepare_setting"
@@ -200,6 +209,10 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
             if admins:
                 label = _own_title(tool, arguments)
                 preview = "\n".join([tr("Proposed by Zorec"), preview or _arguments(arguments)])
+            if unnamed:
+                label = f"{unnamed}: {label or tool.title}"[:80]
+                asked = tr("You did not name one. Do you mean {name}?", name=unnamed)
+                preview = "\n".join([asked, *([preview] if preview else [])])
             entry = {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
             if preview:
                 entry["preview"] = preview
@@ -243,6 +256,57 @@ def offer_lead(toolbox: Toolbox, *, agent: bool = False) -> str:
         "Offers the person a button. Only if they press it is a job prepared, "
         "which they then approve. "
     )
+
+
+async def targets(toolbox: Toolbox, tool: str) -> list[dict[str, Any]]:
+    """The applications or VMs a changing tool can mean, with their catalog words."""
+    session = toolbox._now()
+    listed = await bridge.call(toolbox.app, session, BY_NAME[which.TARGETS[tool]], {"limit": 500})
+    entries = [dict(e) for e in listed["entries"]]
+    if which.TARGETS[tool] == "list_applications":
+        catalog = await bridge.call(toolbox.app, session, BY_NAME["list_catalog"], {"limit": 500})
+        known = {c["id"]: c for c in catalog["entries"]}
+        for entry in entries:
+            said = known.get(entry.get("adapter"), {})
+            entry["title"], entry["category"] = said.get("name"), said.get("category")
+    return entries
+
+
+async def _unnamed(
+    toolbox: Toolbox, found: Collected, tool: Tool, arguments: dict[str, Any]
+) -> str:
+    """The name of what the model chose when the person did not say it, "" when they did.
+    One that takes something away is not offered then: the person chooses first."""
+    if tool.name not in which.TARGETS:
+        return ""
+    entries = await targets(toolbox, tool.name)
+    chosen = next((e for e in entries if arguments.get("id") in (e.get("id"), e.get("name"))), None)
+    if not entries:
+        return ""  # its check says what is wrong
+    takes = which.takes_away(tool.name, arguments)
+    if chosen is not None and (
+        chosen["id"] in found.alone or which.named(found.said, chosen["id"], entries, takes)
+    ):
+        return ""
+    # A button for something that is not there could only fail: the person chooses.
+    taken = chosen is None or takes
+    pick = which.choices if taken else which.others
+    mine = chosen["id"] if chosen is not None else ""
+    for entry in pick("\n".join(text for _, text in found.said), mine, entries):
+        name = str(entry.get("name") or entry["id"])
+        choice = {"label": name, "question": f"{found.question} ({name})"}
+        if choice not in found.choices:
+            found.choices.append(choice)
+    if taken:
+        found.unsaid = True
+        names = ", ".join(c["label"] for c in found.choices)
+        why = (
+            f"there is no {str(arguments.get('id'))[:80]!r}"
+            if chosen is None
+            else "the person did not name which one"
+        )
+        raise bridge.ToolError(f"No button was made: {why}. Ask which of these they mean: {names}.")
+    return str(chosen.get("name") or chosen["id"]) if chosen else ""
 
 
 def _own_title(tool: Tool, arguments: dict[str, Any]) -> str:

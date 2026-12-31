@@ -33,6 +33,8 @@ type Answer = {
   used?: string[];
   ui: Ui[];
   commands?: Cmd[];
+  /** Who else a change could mean, each with the question that says so. */
+  choices?: { label: string; question: string }[];
   state?: "" | "missing-data" | "limit" | "offline";
   /** A diagnosis answered without the model, which can be asked to look closer. */
   deeper?: boolean;
@@ -730,6 +732,13 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                   <Button id={`zorec/${m.id}/prepare/${as}`} name={t("Prepare for approval")} effect="change" look="primary" icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
                 </div>
               ))}
+              {!busy && !!m.answer?.choices?.length && (
+                <div className="chips" data-testid="zorec-choices">
+                  {named(m.answer.choices, (c) => c.label).map(([as, c]) => (
+                    <Button key={as} id={`zorec/${m.id}/choice/${as}`} name={c.label} effect="look" small onPress={() => ask(c.question)} />
+                  ))}
+                </div>
+              )}
               {named(m.cmds ?? [], (c) => `${targetLabel(c.target)}/${c.command}`).map(([as, c], i) => (
                 <CommandCard key={as} id={`zorec/${m.id}/command/${as}`} c={c}
                   onRun={() => runCmd(m.id, i, true).then(() => followUp(m.id))}

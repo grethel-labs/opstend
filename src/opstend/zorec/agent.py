@@ -15,7 +15,7 @@ from mcp import types as mcp_types
 from opstend.ai_tools import bridge, server
 from opstend.api.auth import Role
 from opstend.i18n import tr
-from opstend.zorec import answering, areas, calls, providers, steps
+from opstend.zorec import answering, areas, calls, providers, steps, which
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     Provider,
@@ -35,6 +35,7 @@ from opstend.zorec.toolbox import (
     command_tool,
     offer_lead,
     offers,
+    targets,
 )
 
 
@@ -98,6 +99,8 @@ class Answer:
     used: list[str] = field(default_factory=list)  # what Zorec looked up, for people
     # A diagnosis answered without the model, which can be asked to look closer.
     deeper: bool = False
+    # Who else a change could mean, each with the question that says so (`which`).
+    choices: list[dict[str, str]] = field(default_factory=list)
 
 
 PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
@@ -209,7 +212,8 @@ async def with_tools(
 ) -> Answer:
     """The model looks things up itself, with Zorec's tools over MCP. `known`: what was
     looked up before it was asked."""
-    found = Collected()
+    before = [(t.get("role") == "user", str(t.get("content", ""))) for t in reversed(history)]
+    found = Collected(question=question, said=[(True, question), *before])
     local: list[server.Local] = []
     rules = [AGENT_RULE] if agent else []
     if mode == Mode.EDIT:
@@ -294,6 +298,11 @@ async def with_tools(
                 text = "".join(
                     c.text for c in result.content if isinstance(c, mcp_types.TextContent)
                 )
+                if call.name in which.TARGETS.values() and call.arguments.get("search"):
+                    tool = next(t for t, name in which.TARGETS.items() if name == call.name)
+                    entries = await targets(toolbox, tool)
+                    if alone := which.found_alone(call.arguments, text, entries):
+                        found.alone.add(alone)
                 if len(text) > per_result:
                     text = text[:per_result] + calls.CUT
                 title = titles.get(call.name)
@@ -400,6 +409,8 @@ async def with_tools(
     if shortened:
         note = tr("What I looked up did not fit the model's window, so I shortened it.")
         text = f"{text}\n\n{note}"
+    if found.unsaid:
+        text = f"{text}\n\n{tr('Which one do you mean? Nothing was prepared.')}"
     if looking.not_run:
         missed = dict.fromkeys(titles.get(n) or n for n in looking.not_run)
         note = tr(
@@ -429,6 +440,7 @@ async def with_tools(
         seconds=round(seconds, 1),
         state="limit" if blocked or looking.not_run else "",
         used=used,
+        choices=found.choices,
     )
 
 

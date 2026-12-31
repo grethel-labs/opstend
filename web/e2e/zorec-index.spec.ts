@@ -255,3 +255,17 @@ test("he brings a service of My subscriptions forward, also one without an entry
   await expect(tab.getByRole("searchbox", { name: "Search services" })).toHaveValue("tmdb");
   await expect(element(tab, "subscriptions/tiles/tmdb")).toBeVisible();
 });
+
+test("who else a change could mean is one press each, and asks with that name", async ({ page: tab }) => {
+  const asked: string[] = [];
+  await tab.route("**/api/zorec", (route) => {
+    asked.push((route.request().postDataJSON() as { question: string }).question);
+    return route.fulfill({ json: { text: "Which one do you mean?", source: "model", model: "m", provider: "p", seconds: 1, links: [], actions: [], ui: [], commands: [],
+      choices: asked.length === 1 ? [{ label: "Media library", question: "Stop it (Media library)" }] : [] } });
+  });
+  await settled(tab, "/network");
+  await ask(tab);
+  await window_(tab).getByTestId("zorec-choices").getByRole("button", { name: "Media library" }).click();
+  await expect.poll(() => asked[1]).toBe("Stop it (Media library)");
+  expect(await tab.evaluate(() => page.twice())).toEqual([]);
+});
