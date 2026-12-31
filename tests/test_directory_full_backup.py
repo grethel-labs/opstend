@@ -1,15 +1,20 @@
 """The Directory's backups leave the fleet (#1327): backup records without an application,
 and the full state of the Directory's data volume."""
+# ruff: noqa: F811 (the fixture `rt` is imported)
 
+import asyncio
 import json
 import subprocess
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opstend import directory_backup, directory_serve
+from opstend import directory, directory_backup, directory_serve
+from opstend.adapters.runner import Result
+from opstend.core.jobs import Job, JobState
 from opstend.workloads import backups
 from opstend.workloads.backups import Backup, BackupKind
-from test_directory_backup import NAME, rt  # noqa: F401  (the fixture)
+from test_directory_backup import NAME, VM, Fleet, rt, wire  # noqa: F401  (the fixture)
 
 
 def a_record(ident, workload, state="complete"):
@@ -26,7 +31,7 @@ def a_record(ident, workload, state="complete"):
     )
 
 
-async def test_backup_records_without_an_application_are_left_alone(rt):  # noqa: F811
+async def test_backup_records_without_an_application_are_left_alone(rt):
     """What a controller of an earlier version does with the records: nothing."""
     from opstend.disaster import copies
 
@@ -243,3 +248,132 @@ def test_the_newer_data_goes_in_with_ipa_restore(fresh):
 def test_only_a_pinned_freeipa_image_is_started(image):
     with pytest.raises(ValueError, match="image"):
         directory_serve.Request(action="start-restored", **SETTINGS, image=image).checked()
+
+
+# --- the job: the whole state -------------------------------------------------------
+
+WHOLE = {"etc/ipa/ca.crt": [33188, 10], "etc/dirsrv/x/dse.ldif": [33188, 20],
+         "var/lib/pki/a/key": [33188, 30]}  # fmt: skip
+
+
+class Whole(Fleet):
+    """The fleet as the job sees it, with a VM that can stand still."""
+
+    def __init__(self, *, ids=True, held=True, files=WHOLE, fail_pass=0, fail_stop=False):
+        super().__init__()
+        self.ids, self.held, self.files = ids, held, files
+        self.fail_pass, self.fail_stop, self.log = fail_pass, fail_stop, []
+
+    def runner_for(self, node):
+        inner, fleet = super().runner_for(node), self
+
+        class Agent:
+            async def run(self, argv, **kw):
+                asked = json.loads(kw["input_data"])
+                if argv[1] != "directory-serve":
+                    fleet.log.append(f"{asked['op']} {asked.get('workload')}")
+                    return await inner.run(argv, **kw)
+                action = asked["action"]
+                if action == "backup":
+                    return await inner.run(argv, **kw)
+                fleet.log.append(action)
+                if action == "ids" and not fleet.ids:
+                    return Result(argv, 2, "", "invalid request: action")
+                if action == "stop" and fleet.fail_stop:
+                    return Result(argv, 1, "", "the wake timer could not be set")
+                out = {"idmap": ["0:100000:65536"], "image": directory_serve.IMAGE}
+                if action == "resume":
+                    out = {"held": fleet.held}
+                return Result(argv, 0, json.dumps(out), "")
+
+        return Agent()
+
+    async def pull_volume(self, target, volume, source, export, into):
+        if volume != directory_serve.VOLUME:
+            return await super().pull_volume(target, volume, source, export, into)
+        number = 2 if "previous" in export else 1
+        self.log.append(f"pass {number}")
+        self.pulled.append((target, volume, source, export, into))
+        if number == self.fail_pass:
+            raise RuntimeError("no room left on the device")
+        return {"manifest": {"files": self.files}, "bytes": 60}
+
+
+async def run_full(rt, monkeypatch, fleet):
+    wire(rt, monkeypatch, fleet)
+    job = await rt.engine.preview(
+        Job(title="t", category="system", target=directory_backup.TARGET,
+            steps=[directory_backup.step(VM, full=True)], requested_by="opstend")
+    )  # fmt: skip
+    await rt.engine.approve(job.id, "opstend", job.fingerprint)
+    await rt.dispatch()
+    async with asyncio.timeout(5):
+        while rt.engine.get(job.id).state not in (
+            JobState.SUCCEEDED, JobState.FAILED, JobState.ROLLED_BACK
+        ):  # fmt: skip
+            await asyncio.sleep(0.01)
+    return rt.engine.get(job.id)
+
+
+async def test_the_whole_state_is_copied_while_the_directory_stands_still(rt, monkeypatch):
+    fleet = Whole()
+    done = await run_full(rt, monkeypatch, fleet)
+    assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    order = [x for x in fleet.log if x.split()[0] in ("ids", "pass", "stop", "resume")]
+    assert order == ["ids", "pass 1", "stop", "pass 2", "resume"]
+    [full] = directory_backup.full_records(rt)
+    about = full.workload["settings"]
+    assert about["image"] == directory_serve.IMAGE and about["fqdn"] == VM["fqdn"]
+    assert full.bytes == 60 and full.node_id == "node-keep"
+    second = [p for p in fleet.pulled if p[1] == directory_serve.VOLUME][1]
+    assert second[3]["idmap"] == ["0:100000:65536"] and second[3]["keep_as"] == full.id
+    keys = [a["password"] for _, a in fleet.store]
+    assert not any(k in json.dumps(rt.store.list("job") + rt.store.list("backup")) for k in keys)
+
+
+@pytest.mark.parametrize(
+    ("fleet", "stopped", "said"),
+    [
+        (Whole(ids=False), False, "Update OpsTend"),
+        (Whole(fail_pass=1), False, "no room"),
+        (Whole(fail_stop=True), True, "wake timer"),
+        (Whole(fail_pass=2), True, "no room"),
+        (Whole(held=False), True, "had started again"),
+        (Whole(files={"etc/ipa/ca.crt": [33188, 1]}), True, "does not hold the Directory"),
+    ],
+    ids=["old VM", "no room", "no timer", "cut off", "woken", "not a realm"],
+)
+async def test_a_copy_that_is_not_whole_is_never_recorded(
+    rt,
+    monkeypatch,
+    fleet,
+    stopped,
+    said,
+):
+    done = await run_full(rt, monkeypatch, fleet)
+    assert done.state != JobState.SUCCEEDED and said in done.steps[0].error
+    assert directory_backup.full_records(rt) == []
+    assert ("resume" in fleet.log) is stopped, "whatever was stopped is started again"
+    if "ids" in fleet.log and fleet.ids:
+        assert f"delete {directory_backup.FULL}" in fleet.log
+    assert len(directory_backup.records(rt)) == 1, "the data backup of the night stays"
+
+
+async def test_two_whole_copies_are_kept(rt, monkeypatch):
+    for _ in range(3):
+        await run_full(rt, monkeypatch, Whole())
+    assert len(directory_backup.full_records(rt)) == 2
+
+
+async def test_the_whole_state_is_due_weekly_and_after_a_change(rt, monkeypatch):
+    now = datetime.now(UTC)
+    assert directory_backup.full_due(rt, now)
+    await run_full(rt, monkeypatch, Whole())
+    assert not directory_backup.full_due(rt, now + timedelta(days=1))
+    assert directory_backup.full_due(rt, now + timedelta(days=8))
+    settings = rt.store.get(directory.KIND, directory.SETTINGS)
+    await rt.write(
+        {"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+         "data": {**settings, "connection": {"ca_sha256": "b" * 64}}}
+    )  # fmt: skip
+    assert directory_backup.full_due(rt, now + timedelta(days=1)), "another authority"
