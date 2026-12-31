@@ -1070,14 +1070,21 @@ die Adresse und den fragenden Rechner nennt; antwortet kein veröffentlichter Po
 Rechners, ist das eine Meldung für den Rechner. Dafür wird nichts neu gestartet oder
 geändert: prüfe die Firewall dieses Rechners und das Netz dazwischen.
 
+Eine Anwendung in einem eigenen Container oder einer eigenen virtuellen Maschine wird dort
+gefragt, wo ihre Ports angeboten werden: am Server, der sie durchreicht, sonst an der
+eigenen Adresse der Maschine, wo auch der Server fragen darf, auf dem sie läuft. Er erreicht
+die Maschine ohne dein Netz dazwischen, und die Diagnose sagt das, wenn sonst niemand
+gefragt hat. Ein Server, der Ports an einen Container durchreicht, kann antworten, obwohl
+dahinter nichts antwortet.
+
 **Nicht** geprüft wird, und die Diagnose einer Anwendung sagt das:
 
 - eine Flotte mit einem Rechner oder ein Rechner, mit dem kein anderer ein Netz teilt;
 - Ports, die nur bestimmte Adressen oder Netze öffnen dürfen, wenn der fragende Rechner
   nicht dazugehört;
 - UDP-Ports;
-- Anwendungen in einer eigenen Maschine oder einem eigenen Container von Proxmox oder
-  libvirt und Sandboxen;
+- eine virtuelle Maschine mit eigener Adresse, vor der eine Firewall der Virtualisierung
+  stehen kann, und Sandboxen;
 - der Weg aus dem Internet herein: der fragende Rechner ist im selben Netz.
 
 ## Ob aus den Anwendungen etwas hinauskommt

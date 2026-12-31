@@ -1,0 +1,14 @@
+{
+ "{address} was asked only by the server its machine runs on; whether your network reaches it was not checked.": {
+  "de": "{address} hat nur der Server gefragt, auf dem die Maschine läuft; ob dein Netz die Adresse erreicht, wurde nicht geprüft.",
+  "es": "A {address} solo le preguntó el servidor en el que corre su máquina; no se comprobó si tu red la alcanza.",
+  "fr": "Seul le serveur sur lequel tourne la machine a interrogé {address} ; on n'a pas vérifié si votre réseau y accède.",
+  "it": "{address} è stato interrogato solo dal server su cui gira la sua macchina; non si è controllato se la tua rete lo raggiunge."
+ },
+ "{address} was not checked: a firewall of the virtualisation may stand before the machine, and OpsTend cannot tell who may open it.": {
+  "de": "{address} wurde nicht geprüft: Vor der Maschine kann eine Firewall der Virtualisierung stehen, und OpsTend kann nicht sagen, wer die Adresse öffnen darf.",
+  "es": "{address} no se comprobó: delante de la máquina puede haber un cortafuegos de la virtualización, y OpsTend no puede saber quién puede abrirla.",
+  "fr": "{address} n'a pas été vérifié : un pare-feu de la virtualisation peut se trouver devant la machine, et OpsTend ne peut pas dire qui peut l'ouvrir.",
+  "it": "{address} non è stato controllato: davanti alla macchina può esserci un firewall della virtualizzazione, e OpsTend non può dire chi può aprirlo."
+ }
+}

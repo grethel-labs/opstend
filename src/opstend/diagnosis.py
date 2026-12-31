@@ -435,6 +435,13 @@ def application(
     )
 
 
+def _only_its_server(app: dict[str, Any], port: dict[str, Any]) -> bool:
+    """Whether a machine with an address of its own was asked by nobody but the server it
+    runs on, which gets to it without the network in between."""
+    guest = app.get("guest") or {}
+    return not guest.get("forwarded") and port.get("by") == [guest.get("server")]
+
+
 def _from_outside(
     found: _Found,
     not_checked: list[str],
@@ -462,6 +469,22 @@ def _from_outside(
             not_checked.append(
                 tr(
                     "{address} was not checked: only certain addresses may open it.",
+                    address=address,
+                )
+            )
+        elif port["state"] == "unsure":
+            not_checked.append(
+                tr(
+                    "{address} was not checked: a firewall of the virtualisation may stand "
+                    "before the machine, and OpsTend cannot tell who may open it.",
+                    address=address,
+                )
+            )
+        elif port["state"] == "open" and _only_its_server(app, port):
+            not_checked.append(
+                tr(
+                    "{address} was asked only by the server its machine runs on; whether your "
+                    "network reaches it was not checked.",
                     address=address,
                 )
             )

@@ -3,7 +3,9 @@
 Every check of an application runs inside its own network, and a computer that asks its
 own address takes another way through its firewall than anybody else. So each node asks
 for the published TCP ports of applications on *other* computers whose address is on one
-of its own wires, as a person there would. What it found it writes down; the node that
+of its own wires, as a person there would. Where an application runs in a container or
+machine of its own, that is where its ports are offered: the server that passes them on, or
+the machine's own address (`_offered`). What it found it writes down; the node that
 checks the application reads it. UDP cannot be asked this way and is never said to be.
 """
 
@@ -21,6 +23,7 @@ from opstend import i18n
 from opstend.core.models import Health, Service
 from opstend.deploy.spec import Exposure
 from opstend.i18n import tr
+from opstend.workloads.backends import RUNTIMES, publishes_on_host, traits_of
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
 KIND = "outside_view"  # id: "<application>:<node>"
@@ -32,7 +35,9 @@ AGAIN_S = 300.0
 _ETHERNET = "1"  # ARPHRD_ETHER: not a tunnel
 
 Port = tuple[str, int]
-Wanted = dict[str, tuple[Port, list[tuple[str, int, bool]]]]  # app: (its computer, ports)
+# app: (its computer, ports). Whether a port may be asked: None where nobody can tell.
+Wanted = dict[str, tuple[Port, list[tuple[str, int, bool | None]]]]
+Guards = Mapping[str, Sequence[tuple[str, int, Sequence[str]]]]
 
 
 def directly_connected(
@@ -107,7 +112,7 @@ class Observer:
         known: frozenset[tuple[str, str]] = frozenset(),
         heard: frozenset[tuple[str, str]] = frozenset(),
     ) -> dict[str, dict[str, str]]:
-        """Per application: "address:port" -> "open", "closed" or "restricted". `known`:
+        """Per application: "address:port" -> "open", "closed", "restricted" or "unsure". `known`:
         what was written as closed before, so that a restart here does not take it back.
         `heard`: what another computer gets an answer from (`heard_before`): not asked."""
         now = self.clock()
@@ -138,7 +143,7 @@ class Observer:
             for address, port, may in ports:
                 key = (app, name) = (app, f"{address}:{port}")
                 if not may:
-                    said[name] = "restricted"
+                    said[name] = "unsure" if may is None else "restricted"
                 elif key in heard:
                     self.misses.pop(key, None)
                     self.again.pop(key, None)
@@ -165,35 +170,76 @@ class Observer:
         return list(await asyncio.gather(*(self.probe(a, p) for a, p in ports)))
 
 
+def _offered(w: Workload, addresses: dict[str, str]) -> tuple[str, list[int], bool] | None:
+    """Where the published ports of `w` are offered to others: the computer, the ports, and
+    whether that is a machine of the application's own at its own address. None where there
+    is nowhere to ask."""
+    known = not w.runtime or w.runtime in RUNTIMES
+    if not known:
+        return None
+    traits, host = traits_of(w.runtime), w.host_id or ""
+    # On its server, also where the server only passes them on to containers of its own.
+    if traits.shares_host_ports or (not traits.own_machine and not publishes_on_host(w)):
+        return host, published(w), False
+    if not traits.own_machine or not w.guest:
+        return None
+    if forwarded := w.guest.get("forwarded"):
+        passed = set(forwarded.get("ports") or [])
+        ports = [
+            w.host_port(p.container, p.protocol)
+            for s in w.services
+            for p in s.ports
+            if p.container in passed
+            and p.exposure in (Exposure.LAN, Exposure.PUBLIC)
+            and p.protocol == "tcp"
+        ]
+        return str(forwarded.get("host") or ""), ports, False
+    # Behind its server nobody else gets to the machine itself.
+    if traits.behind_server or w.bind(addresses.get(host, "")) != w.guest.get("address"):
+        return None  # or the address the fleet knows is not the machine's any more
+    return host, published(w), True
+
+
 def wanted(
     applications: Iterable[Workload],
     addresses: dict[str, str],
     asker: str,
-    guards: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
+    guards: Guards,
     web_port: int,
-    shares_host_ports: Callable[[str], bool],
     connected: Callable[[str], bool] | None = None,
+    unsure: Callable[[Workload], bool] = lambda _w: False,
 ) -> Wanted:
-    """What this node can ask: running production applications in containers on other
-    computers it has a wire to. `addresses`: of those computers, by host id."""
+    """What this node can ask: running production applications offered by other computers
+    it has a wire to. `addresses`: of those computers, by host id. `unsure`: whether a
+    firewall OpsTend cannot read stands before an application's own machine."""
     connected = connected or directly_connected
     found: Wanted = {}
     for w in applications:
-        address = addresses.get(w.host_id or "")
-        # Only what listens on the computer itself; a guest has an address of its own.
-        if not address or w.state != WorkloadState.RUNNING or not shares_host_ports(w.runtime):
+        if w.state != WorkloadState.RUNNING or w.environment != Environment.PRODUCTION:
             continue
-        if w.environment != Environment.PRODUCTION:
+        where = _offered(w, addresses)
+        if where is None or not (address := addresses.get(where[0])):
             continue
+        computer, numbers, own = where
         bind = w.bind(address)
         if bind == "0.0.0.0":  # noqa: S104 - listening everywhere: asked at the address
             bind = address
+        # What keeps the port where it is offered, and in the machine behind that.
+        kept = [(g, bind) for g in guards.get(computer, [])]
+        if not own and w.guest and (inner := str(w.guest.get("address") or "")):
+            kept += [(g, inner) for g in guards.get(w.host_id or "", [])]
+        hidden = own and unsure(w)
         ports = [
-            (bind, number, may_ask(guards.get(w.host_id or "", []), bind, number, asker))
-            for number in published(w)
+            (
+                bind,
+                number,
+                None if hidden else all(may_ask([g], at, number, asker) for g, at in kept),
+            )
+            for number in numbers
         ]
+        # A machine of its own is asked whether it is there at the very address.
         if ports and connected(bind):
-            found[w.id] = ((address, web_port), ports)
+            found[w.id] = ((bind if own else address, web_port), ports)
     return found
 
 
@@ -264,11 +310,12 @@ def judge(records: Iterable[dict[str, Any]], present: set[str]) -> dict[str, dic
         node = str(record.get("node_id") or "")
         if node not in present:
             continue
-        for name, state in (record.get("ports") or {}).items():
+        said = dict.fromkeys(record.get("unsure") or [], "unsure") | (record.get("ports") or {})
+        for name, state in said.items():
             seen.setdefault(name, {}).setdefault(str(state), []).append(node)
     found = {}
     for name, states in seen.items():
-        state = next(s for s in ("open", "closed", "restricted") if s in states)
+        state = next(s for s in ("open", "closed", "restricted", "unsure") if s in states)
         found[name] = {"state": state, "by": sorted(states[state])}
     return found
 

@@ -133,3 +133,26 @@ def test_udp_is_never_said_to_be_checked():
     w.services[0].ports[0].protocol = "udp"
     found = diagnosed(w, {})
     assert "Ports with UDP are not checked from outside." in found["not_checked"]
+
+
+def test_the_diagnosis_says_why_a_machine_was_not_judged():
+    found = diagnosed(
+        published("shop", 8080), {"10.0.0.2:8080": {"state": "unsure", "by": ["node-1"]}}
+    )
+    assert (
+        "10.0.0.2:8080 was not checked: a firewall of the virtualisation may stand before the "
+        "machine, and OpsTend cannot tell who may open it." in found["not_checked"]
+    )
+    assert not found["causes"]
+
+
+@pytest.mark.parametrize(("by", "said"), [(["pve"], True), (["pve", "other"], False)])
+def test_the_diagnosis_says_when_only_the_machines_own_server_asked(by, said):
+    w = published("shop", 8080)
+    w.runtime, w.guest = "proxmox-vm", {"server": "pve", "address": "10.0.0.2"}
+    found = diagnosed(w, {"10.0.0.2:8080": {"state": "open", "by": by}})
+    line = (
+        "10.0.0.2:8080 was asked only by the server its machine runs on; whether your network "
+        "reaches it was not checked."
+    )
+    assert (line in found["not_checked"]) is said

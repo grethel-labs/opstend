@@ -2239,6 +2239,16 @@ class Runtime:
             )
         return found
 
+    def _firewalled(self) -> Callable[[Workload], bool]:
+        """Whether a firewall of the virtualisation may stand before an application's own
+        machine: it does, or the machine's network cards are not known."""
+        cards: dict[str, bool] = {}
+        for guest in self.fleet().guests():
+            for nic in guest.nics:
+                if nic.mac:
+                    cards[nic.mac.lower()] = nic.firewall
+        return lambda w: cards.get(str((w.guest or {}).get("mac") or "").lower(), True)
+
     async def _look_outside(self, mine: set[str], touched: set[str]) -> None:
         """Ask for the published ports of applications on other computers on this node's
         wires (`selfmanage.outside_view`), and write down what changed."""
@@ -2266,7 +2276,7 @@ class Runtime:
             self.my_address(),
             guards,
             int(self.config.listen.web.rpartition(":")[2]),
-            lambda runtime: backends.traits_of(runtime).shares_host_ports,
+            unsure=self._firewalled(),
         )
         records, present = self._outside_records()
         before = {
@@ -2282,7 +2292,10 @@ class Runtime:
         looked = await self._observer.look(wanted, closed, heard)
         seen = {app: ports for app, ports in looked.items() if ports}
         for app, ports in seen.items():
-            record = {"workload_id": app, "node_id": me, "ports": ports}
+            said = {name: state for name, state in ports.items() if state != "unsure"}
+            record = {"workload_id": app, "node_id": me, "ports": said}
+            if unsure := sorted(ports.keys() - said.keys()):
+                record["unsure"] = unsure  # apart: an earlier version knows no such state
             if before.get(app) != record:
                 key = f"{app}:{me}"
                 await self.write(
