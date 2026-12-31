@@ -54,6 +54,10 @@ SYSCTL = Path("/etc/sysctl.d/90-opstend-directory.conf")
 INSTALLED = Path(f"/etc/opstend/{NAME}.installed")
 # The backups' volume: OpsTend keeps them as those of the application `directory-realm`.
 BACKUP_VOLUME = "opstend-directory-realm-backup"
+# A transient timer of systemd that starts the Directory again, should nobody else do it
+# after `stop`: it outlives the agent and the controller.
+WAKE = "opstend-directory-wake"
+WAKE_AFTER = "30min"
 BACKUP_NAME = re.compile(r"^ipa-data-\d{4}(?:-\d{2}){5}$")
 BACKED_UP = re.compile(r"Backed up to /var/lib/ipa/backup/(\S+)")
 TCP = "53, 80, 88, 389, 443, 464, 636"
@@ -69,7 +73,7 @@ Run = Callable[..., subprocess.CompletedProcess[str]]
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["install", "status", "backup"]
+    action: Literal["install", "status", "backup", "stop", "resume"]
     fqdn: str = Field(default="", max_length=253)
     address: str = ""
     forwarders: list[str] = Field(default_factory=list, max_length=3)
@@ -382,12 +386,52 @@ def backup(run: Run) -> dict[str, Any]:
     return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME}
 
 
+def stop(run: Run) -> dict[str, Any]:
+    """Stop the Directory, so that its data volume can be copied whole. What the
+    container's user ids are, and which image it runs, is asked before: a stopped
+    container is removed."""
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    inspect = ["podman", "inspect", "--format"]
+    mappings = run([*inspect, "{{json .HostConfig.IDMappings}}", NAME], check=True)
+    image = run([*inspect, "{{.ImageName}}", NAME], check=True).stdout.strip()
+    idmap = [str(x) for x in (json.loads(mappings.stdout or "null") or {}).get("UidMap") or []]
+    run(["systemctl", "stop", f"{WAKE}.timer"])  # one left by an earlier run
+    run(["systemctl", "reset-failed", f"{WAKE}.service", f"{WAKE}.timer"])
+    armed = run(
+        ["systemd-run", f"--unit={WAKE}", f"--on-active={WAKE_AFTER}",
+         "/usr/bin/systemctl", "start", UNIT]
+    )  # fmt: skip
+    if armed.returncode != 0:
+        raise RuntimeError("the Directory was not stopped: its wake timer could not be set")
+    run(["systemctl", "stop", UNIT], check=True)
+    if _state(run) not in ("inactive", "failed"):
+        raise RuntimeError("the Directory did not stop")
+    return {"idmap": idmap, "image": image}
+
+
+def resume(run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
+    """Start it again. `held`: it stood still until now; False when the timer or a
+    restart of the VM had started it, and then what was copied is not one state."""
+    held = _state(run) in ("inactive", "failed")
+    started = run(["systemctl", "start", UNIT])
+    if started.returncode != 0:
+        raise RuntimeError("the Directory did not start; it is tried again by itself")
+    run(["systemctl", "stop", f"{WAKE}.timer"])
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    return {"held": held}
+
+
 def handle(
     req: Request, run: Run = _run, sleep: Callable[[float], None] = time.sleep
 ) -> dict[str, Any]:
     req = req.checked()
     if req.action == "install":
         return install(req, run, sleep)
+    if req.action == "stop":
+        return stop(run)
+    if req.action == "resume":
+        return resume(run, sleep)
     return backup(run) if req.action == "backup" else status(run)
 
 
