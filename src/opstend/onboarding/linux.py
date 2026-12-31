@@ -49,6 +49,8 @@ class LinuxRequest:
     name: str = ""
     # What the new node says about itself beyond the defaults ("voter=no", "role=…").
     labels: tuple[str, ...] = ()
+    # Where its web app listens, "" for every address on 8443 (the installer's default).
+    web: str = ""
     job: str = ""  # its connection code counts only while this job is under way
 
 
@@ -82,6 +84,8 @@ class Cluster(Protocol):
     def vpn(self) -> manager.SiteVpn: ...
     def vpn_defaults(self) -> Awaitable[dict[str, Any]]: ...
     def local_addresses(self) -> list[str]: ...
+
+    def web_addresses(self) -> list[str]: ...
 
 
 CHECK = r"""
@@ -323,6 +327,7 @@ async def add_linux_host(
                     name,
                     "--address",
                     req.address,
+                    *(["--web", req.web] if req.web else []),
                     *labels,
                     join=token,
                 )
@@ -565,8 +570,9 @@ async def _own_vpn(
     async def check() -> str:
         # Right after a tunnel comes up the first packets may be lost.
         blocked: list[str] = []
+        web = set(cluster.web_addresses())
         for target in nodes:
-            for port in (CLUSTER_PORT, WEB_PORT):
+            for port in (CLUSTER_PORT, WEB_PORT) if target in web else (CLUSTER_PORT,):
                 for _attempt in range(5):
                     result = await ssh.run(
                         f"{REACH} {shlex.quote(target)} {port}", check=False, timeout=20

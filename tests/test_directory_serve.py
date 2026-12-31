@@ -8,7 +8,7 @@ import subprocess
 import pytest
 from pydantic import ValidationError
 
-from opstend import agent, directory_serve
+from opstend import agent, directory_serve, directory_vm
 from opstend.directory_serve import Request
 
 ADMIN = "A" * 30
@@ -171,3 +171,117 @@ def test_a_newer_pinned_image_never_moves_an_installed_directory_by_itself(vm):
 def test_a_new_directory_gets_the_mirrored_image_that_stays(vm):
     """quay.io removes a digest once its tag is rebuilt; the Directory project's copy stays."""
     assert directory_serve.IMAGE.startswith("ghcr.io/grethel-labs/directory-freeipa@sha256:")
+
+
+# --- the ports FreeIPA needs (#1336) and what the installer says (#1335) ----------------
+
+
+class Taken(Host):
+    """A VM where something already listens."""
+
+    def __init__(self, *listeners):
+        super().__init__()
+        self.listeners = listeners
+
+    def __call__(self, argv, **kw):
+        if argv[:1] == ["ss"]:
+            self.calls.append(argv)
+            out = "".join(
+                f'LISTEN 0 128 {local} 0.0.0.0:* users:(("{name}",pid=7,fd=3))\n'
+                for local, name in self.listeners
+            )
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        return super().__call__(argv, **kw)
+
+
+@pytest.mark.parametrize("local", ["0.0.0.0:8443", "127.0.0.1:8443", "[::]:443", "*:8080"])
+def test_a_taken_port_of_freeipa_stops_before_anything_is_installed(vm, local):
+    host = Taken((local, "opstend"))
+    port = local.rsplit(":", 1)[1]
+    with pytest.raises(RuntimeError, match=rf"port {port} .*opstend"):
+        directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+    assert not any(c[:2] == ["systemctl", "start"] for c in host.calls)
+    assert not any(c[:3] == ["podman", "secret", "create"] for c in host.calls)
+
+
+def test_what_does_not_get_in_the_way_of_freeipa_is_left_alone(vm):
+    host = Taken(
+        (directory_vm.NODE_WEB, "opstend"),
+        ("0.0.0.0:47471", "opstend"),
+        ("127.0.0.53%lo:53", "systemd-resolve"),
+        ("0.0.0.0:22", "sshd"),
+    )
+    assert directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+
+
+def test_the_nodes_own_ports_are_none_of_freeipas():
+    from opstend.onboarding.linux import CLUSTER_PORT
+
+    web = int(directory_vm.NODE_WEB.rsplit(":", 1)[1])
+    assert directory_vm.NODE_WEB.startswith("127.0.0.1:"), "nobody outside needs it"
+    assert not {web, CLUSTER_PORT} & directory_serve.FREEIPA_PORTS
+    assert 8443 in directory_serve.FREEIPA_PORTS
+    assert set(map(int, directory_serve.TCP.split(", "))) <= directory_serve.FREEIPA_PORTS
+
+
+LOG = (
+    "2026-12-31T19:25:28Z DEBUG importing plugin module update_password\n"
+    "2026-12-31T19:25:28Z DEBUG check_port_bindable: failed to bind to port 8443/TCP: "
+    "[Errno 98] Address already in use\n"
+    f"2026-12-31T19:25:28Z DEBUG args=['pki', '--password={ADMIN}'] failed\n"
+    f"2026-12-31T19:25:28Z ERROR could not use '{ADMIN[:17]}\n"
+    f'2026-12-31T19:25:28Z ERROR bind as cn=Directory Manager with "{MANAGER}" refused\n'
+    "2026-12-31T19:25:28Z ERROR The ipa-server-install command failed. See /var/log/x\n"
+)
+
+
+def test_a_failed_installation_says_what_the_installer_said_without_a_password(vm, tmp_path):
+    data = tmp_path / "volume"
+    (data / "var/log").mkdir(parents=True)
+    (data / "var/log/ipaserver-install.log").write_text("x" * 400_000 + "\n" + LOG)
+
+    class Failing(Host):
+        def __call__(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "inspect"]:
+                return subprocess.CompletedProcess(argv, 0, f"{data}\n", "")
+            if argv[:2] == ["systemctl", "is-active"]:
+                return subprocess.CompletedProcess(argv, 3, "failed\n", "")
+            return super().__call__(argv, **kw)
+
+    with pytest.raises(RuntimeError) as failed:
+        directory_serve.handle(
+            Request.model_validate(INSTALL), Failing(healthy=False), lambda s: None
+        )
+    said = str(failed.value)
+    assert "failed to bind to port 8443/TCP" in said
+    assert "AAAAAA" not in said and "MMMMMM" not in said
+    assert len(said) <= 600
+    assert "importing plugin" not in said
+
+
+def test_a_failed_restore_never_quotes_the_installer_log_of_the_original(vm, tmp_path):
+    """The log in the restored volume is that of the first installation: its reason is
+    another one, and a restore knows no password that could be hidden in it."""
+    data = tmp_path / "volume"
+    (data / "var/log").mkdir(parents=True)
+    (data / "var/log/ipaserver-install.log").write_text(
+        "2026-01-02T03:04:05Z ERROR old reason Probe-9f3c1a7e\n"
+    )
+
+    class Failing(Host):
+        def __call__(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "inspect"]:
+                return subprocess.CompletedProcess(argv, 0, f"{data}\n", "")
+            if argv[:2] == ["systemctl", "is-active"]:
+                return subprocess.CompletedProcess(argv, 3, "failed\n", "")
+            return super().__call__(argv, **kw)
+
+    settings = {k: v for k, v in INSTALL.items() if "password" not in k and k != "action"}
+    request = Request(
+        action="start-restored", **settings, image=directory_serve.IMAGE, image_id="a" * 64
+    )
+    with pytest.raises(RuntimeError) as failed:
+        directory_serve.handle(request, Failing(healthy=False, volume=True), lambda s: None)
+    said = str(failed.value)
+    assert "did not become healthy" in said
+    assert "old reason" not in said and "Probe-9f3c1a7e" not in said

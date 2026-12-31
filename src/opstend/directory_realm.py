@@ -147,7 +147,7 @@ async def command(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> 
         raise JobError(
             tr(
                 "FreeIPA could not be installed in the Directory's VM: {reason}",
-                reason=" ".join((res.stderr or res.stdout).split())[-300:] or "–",
+                reason=" ".join((res.stderr or res.stdout).split())[-600:] or "–",
             )
         )
     try:

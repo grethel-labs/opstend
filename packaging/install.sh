@@ -28,6 +28,7 @@ VERSION="latest"
 JOIN="${OPSTEND_JOIN:-}"          # preferred over --join: not visible in the process list
 NAME=""
 ADDRESS=""
+WEB=""                              # where the web app listens; 0.0.0.0:8443 if not given
 SITE=""
 LABELS=""
 DEMO="no"
@@ -49,6 +50,7 @@ while [ $# -gt 0 ]; do
     --join) JOIN="$2"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;               # node name (default: the host name)
     --address) ADDRESS="$2"; shift 2 ;;         # address other nodes use to reach this one
+    --web) WEB="$2"; shift 2 ;;                 # ADDRESS:PORT of the web app (new installations)
     --site) SITE="$2"; shift 2 ;;
     --label) LABELS="$LABELS $2"; shift 2 ;;    # key=value, may be repeated
     --demo) DEMO="yes"; shift ;;
@@ -452,11 +454,14 @@ node:
   site: ${SITE:-default}
   labels: {$LABEL_YAML}
 listen:
-  web: 0.0.0.0:8443
+  web: ${WEB:-0.0.0.0:8443}
 data_dir: $DATA
 YAML
   chown root:opstend "$CONF/opstend.yaml"; chmod 0640 "$CONF/opstend.yaml"
 fi
+# A node installed earlier keeps the port its configuration names.
+WEB_PORT="$(sed -n 's/^[[:space:]]*web:[[:space:]]*["'\'']\{0,1\}[^"'\''#]*:\([0-9]\{1,5\}\).*/\1/p' "$CONF/opstend.yaml" | head -n 1)"
+WEB_PORT="${WEB_PORT:-8443}"
 if [ ! -f "$CONF/tls.key" ]; then
   # Names the host's addresses too, so that programs (not only browsers) accept it.
   "$REL/bin/python" -m opstend.webtls "$CONF" "${ADDR:-}"
@@ -473,8 +478,13 @@ fi
 # firewalld (on by default on openSUSE, Fedora and RHEL relatives) would refuse the web app
 # and the cluster port (mutual TLS): the node would join and never be heard of.
 if need firewall-cmd && firewall-cmd -q --state 2>/dev/null; then
-  firewall-cmd -q --permanent --add-port=8443/tcp --add-port=47471/tcp && firewall-cmd -q --reload
-  say "firewalld: opened ports 8443 (web app) and 47471 (cluster)"
+  if [ "$WEB_PORT" = 8443 ]; then
+    firewall-cmd -q --permanent --add-port=8443/tcp --add-port=47471/tcp && firewall-cmd -q --reload
+    say "firewalld: opened ports 8443 (web app) and 47471 (cluster)"
+  else  # a web app on another port is this machine's own
+    firewall-cmd -q --permanent --add-port=47471/tcp && firewall-cmd -q --reload
+    say "firewalld: opened port 47471 (cluster)"
+  fi
 fi
 
 # Service definitions ship inside the package, so offline installs need no download.
@@ -654,7 +664,7 @@ fi
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   # Bounded: a port that drops packets or a service that hangs must not hold this up.
-  if SESSION="$(curl -fsk --connect-timeout 3 --max-time 5 https://127.0.0.1:8443/api/session)"; then ok=yes; break; fi
+  if SESSION="$(curl -fsk --connect-timeout 3 --max-time 5 https://127.0.0.1:$WEB_PORT/api/session)"; then ok=yes; break; fi
   sleep 2
 done
 if [ "$ok" != "yes" ]; then
@@ -663,10 +673,13 @@ if [ "$ok" != "yes" ]; then
     ln -sfn "$PREV" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
     [ "$INIT" = "systemd" ] && systemctl restart opstend.service || rc-service opstend restart
   fi
-  die "OpsTend did not answer on port 8443; see the service log (not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code)"
+  die "OpsTend did not answer on port $WEB_PORT; see the service log (not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code)"
 fi
 
-URL="https://${ADDR:-$(hostname)}:8443"
+WEB_HOST="$(sed -n 's/^[[:space:]]*web:[[:space:]]*["'\'']\{0,1\}\([^"'\''#]*\):[0-9]\{1,5\}.*/\1/p' "$CONF/opstend.yaml" | head -n 1)"
+URL="https://${ADDR:-$(hostname)}:$WEB_PORT"
+ONLY_HERE=no  # a web app on the loopback address answers nobody else
+case "$WEB_HOST" in 127.*|localhost|"[::1]") ONLY_HERE=yes; URL="https://127.0.0.1:$WEB_PORT" ;; esac
 if [ -n "$JOIN" ]; then
   say "joining the cluster; the node appears under Cluster within a minute"
 elif [ -n "$APPLY" ]; then
@@ -690,6 +703,10 @@ elif [ "$CARRIED" = "member" ] && [ -z "$JOIN" ] && [ -n "${ADDR_OF_GUEST:-}" ];
   # A member of the OpsTend in this server's guest: that address is the one to open.
   say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"
 else
-  say "ready: $URL"
+  if [ "$ONLY_HERE" = yes ]; then
+    say "ready. The web app answers only on this machine: $URL"
+  else
+    say "ready: $URL"
+  fi
   [ "$FRESH" != unknown ] || say "not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code"
 fi

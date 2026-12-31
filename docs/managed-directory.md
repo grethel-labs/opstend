@@ -53,6 +53,11 @@ name is `ipa01.ipa.home.arpa`. Review the preview and approve the job. It has tw
    OpsTend pins the CA certificate the VM returns over the node's own channel, selects
    the Directory and makes its own account `opstend` there.
 
+FreeIPA needs port 8443 in that VM, so the OpsTend node there serves its web app only to the
+VM itself (`listen.web: 127.0.0.1:18443`). Other machines reach the node over the cluster port
+as usual, and it cannot be made a controller. Before anything is installed, the second step
+names a port of FreeIPA that is already taken, and by what.
+
 When the second step fails, the job takes the VM and both passwords away again, so a
 new try starts clean.
 

@@ -795,7 +795,7 @@ usage: opstend plan [-h] -f FILE [--url URL] [--fingerprint FINGERPRINT]
 options:
   -h, --help            show this help message and exit
   -f, --file FILE       the YAML file
-  --url URL             the web app (default https://127.0.0.1:8443)
+  --url URL             the web app (default: the one on this machine)
   --fingerprint FINGERPRINT
                         SHA-256 fingerprint of its certificate, if self-signed
   --token-file TOKEN_FILE
@@ -817,7 +817,7 @@ usage: opstend apply [-h] -f FILE [--url URL] [--fingerprint FINGERPRINT]
 options:
   -h, --help            show this help message and exit
   -f, --file FILE       the YAML file
-  --url URL             the web app (default https://127.0.0.1:8443)
+  --url URL             the web app (default: the one on this machine)
   --fingerprint FINGERPRINT
                         SHA-256 fingerprint of its certificate, if self-signed
   --token-file TOKEN_FILE

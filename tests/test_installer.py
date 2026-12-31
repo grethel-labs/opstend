@@ -89,7 +89,7 @@ def test_the_installer_gives_up_on_a_new_release_that_does_not_answer_in_time():
 
     text = INSTALLER.read_text()
     loop = text.split("ok=no\n", 1)[1].split("\ndone\n", 1)[0]
-    check = re.search(r"curl [^;]*https://127\.0\.0\.1:8443/api/session", loop).group(0)
+    check = re.search(r"curl [^;]*https://127\.0\.0\.1:\$WEB_PORT/api/session", loop).group(0)
     assert "--max-time" in check or re.search(r"(^| )-m ", check), check
 
 
@@ -287,7 +287,7 @@ def test_every_download_goes_through_fetch_and_nothing_is_checked_less():
     body = text[text.index("\n}\n", text.index("fetch() {")) :]
     curls = [x.strip() for x in body.splitlines() if re.search(r"\bcurl\b", x)]
     # only the local health check calls curl itself
-    assert len(curls) == 1 and "https://127.0.0.1:8443" in curls[0], curls
+    assert len(curls) == 1 and "https://127.0.0.1:$WEB_PORT/" in curls[0], curls
     for check in (
         '|| die "uv does not match its checksum"',
         'sha256sum -c - >/dev/null) || die "checksum mismatch for $WHEEL"',
@@ -331,3 +331,54 @@ def test_a_download_that_stands_still_is_given_up_and_tried_again():
     text = INSTALLER.read_text()
     line = re.search(r'answer="\$\(curl [^\n]*', text).group(0)
     assert "--speed-limit" in line and "--speed-time" in line
+
+
+def _web_port(tmp_path, config: str) -> str:
+    """What the installer's own line reads from a node's configuration."""
+    conf = tmp_path / "opstend.yaml"
+    conf.write_text(config)
+    line = next(x for x in INSTALLER.read_text().splitlines() if x.startswith('WEB_PORT="$('))
+    script = f'CONF="{tmp_path}"; {line}; printf "%s" "${{WEB_PORT:-8443}}"'
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)  # noqa: S607
+    return out.stdout
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("config", "port"),
+    [
+        ("listen:\n  web: 0.0.0.0:8443\n", "8443"),
+        ("listen:\n  web: 127.0.0.1:18443\n", "18443"),
+        ('listen:\n  web: "0.0.0.0:9000"  # ours\n  cluster: 0.0.0.0:47471\n', "9000"),
+        ("data_dir: /var/lib/opstend\n", "8443"),
+    ],
+)
+def test_the_installer_checks_the_port_the_node_listens_on(tmp_path, config, port):
+    assert _web_port(tmp_path, config) == port
+
+
+def test_the_installer_takes_where_the_web_app_listens_and_assumes_8443_nowhere_else():
+    text = INSTALLER.read_text()
+    assert '--web) WEB="$2"' in text and "web: ${WEB:-0.0.0.0:8443}" in text
+    assert "127.0.0.1:8443" not in text
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("web", "shown", "not_shown"),
+    [
+        ("0.0.0.0:8443", "ready: https://10.0.0.9:8443", "only on this machine"),
+        ("0.0.0.0:9443", "ready: https://10.0.0.9:9443", "only on this machine"),
+        ("127.0.0.1:18443", "only on this machine: https://127.0.0.1:18443", "10.0.0.9"),
+    ],
+)
+def test_the_last_line_names_an_address_that_answers(tmp_path, web, shown, not_shown):
+    text = INSTALLER.read_text()
+    block = text[text.index('\nWEB_HOST="$(') :]
+    (tmp_path / "opstend.yaml").write_text(f"listen:\n  web: {web}\ndata_dir: /x\n")
+    script = (
+        f"CONF={tmp_path}; DATA={tmp_path}; ADDR=10.0.0.9; WEB_PORT={web.rpartition(':')[2]}\n"
+        'JOIN=x; APPLY=""; CARRIED=""; SESSION=""; say() { printf "%s\\n" "$*"; }\n' + block
+    )
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout  # noqa: S607
+    assert shown in out and not_shown not in out, out
