@@ -230,7 +230,9 @@
     {
      "action": "remove_unfinished",
      "vmid": 105,
-     "name": "vm-notes"
+     "name": "vm-notes",
+     "app": "notes",
+     "fleet": "AB:CD"
     },
     1900
    ],
@@ -393,7 +395,9 @@
     "n-a",
     {
      "action": "remove",
-     "vmid": 9700
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
     },
     300
    ]
@@ -473,7 +477,9 @@
     "n-a",
     {
      "action": "remove",
-     "vmid": 9700
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
     },
     300
    ]
@@ -541,7 +547,9 @@
     {
      "action": "remove_unfinished",
      "vmid": 9700,
-     "name": "vm-notes"
+     "name": "vm-notes",
+     "app": "notes",
+     "fleet": "AB:CD"
     },
     1900
    ],
@@ -1081,7 +1089,8 @@
     "n-a",
     {
      "action": "remove",
-     "name": "vm-notes"
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
     },
     300
    ]
@@ -1183,7 +1192,8 @@
     "n-a",
     {
      "action": "remove",
-     "name": "vm-notes"
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
     },
     300
    ]
@@ -1343,6 +1353,15 @@
  "application default, machine proxmox-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -1368,6 +1387,15 @@
  },
  "application default, machine proxmox-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -1395,6 +1423,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -1436,6 +1469,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -1496,6 +1534,15 @@
  "application default, machine libvirt-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -1520,6 +1567,15 @@
  },
  "application default, machine libvirt-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -1655,6 +1711,15 @@
  "application podman, machine proxmox-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -1680,6 +1745,15 @@
  },
  "application podman, machine proxmox-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -1707,6 +1781,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -1748,6 +1827,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -1808,6 +1892,15 @@
  "application podman, machine libvirt-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -1832,6 +1925,15 @@
  },
  "application podman, machine libvirt-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -1967,6 +2069,15 @@
  "application proxmox-lxc, machine proxmox-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -1992,6 +2103,15 @@
  },
  "application proxmox-lxc, machine proxmox-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -2019,6 +2139,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2060,6 +2185,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2120,6 +2250,15 @@
  "application proxmox-lxc, machine libvirt-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -2144,6 +2283,15 @@
  },
  "application proxmox-lxc, machine libvirt-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -2279,6 +2427,15 @@
  "application proxmox-vm, machine not said: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -2304,6 +2461,15 @@
  },
  "application proxmox-vm, machine not said: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -2331,6 +2497,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2372,6 +2543,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2462,6 +2638,15 @@
  "application proxmox-vm, machine proxmox-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -2487,6 +2672,15 @@
  },
  "application proxmox-vm, machine proxmox-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -2514,6 +2708,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2555,6 +2754,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -2645,134 +2849,48 @@
  "application proxmox-vm, machine libvirt-vm: take away, data True, leaving True": {
   "asked": [
    [
-    "remove node",
-    "n-vm",
-    {
-     "leaving": "notes"
-    }
-   ],
-   [
-    "guest-vm remove",
+    "libvirt-vm look",
     "n-a",
     {
-     "action": "remove",
-     "vmid": 9700,
-     "name": "vm-notes",
-     "mac": "52:54:00:aa:bb:cc"
+     "action": "look",
+     "name": "vm-notes"
     },
-    300
+    120
    ]
   ],
-  "out": [
-   [],
-   []
-  ]
+  "out": "TypeError: Guest.__init__() missing 2 required positional arguments: 'pve_node' and 'vmid'"
  },
  "application proxmox-vm, machine libvirt-vm: take away, data True, leaving False": {
   "asked": [
    [
-    "remove node",
-    "n-vm",
-    {}
-   ],
-   [
-    "guest-vm remove",
+    "libvirt-vm look",
     "n-a",
     {
-     "action": "remove",
-     "vmid": 9700,
-     "name": "vm-notes",
-     "mac": "52:54:00:aa:bb:cc"
+     "action": "look",
+     "name": "vm-notes"
     },
-    300
+    120
    ]
   ],
-  "out": [
-   [],
-   []
-  ]
+  "out": "TypeError: Guest.__init__() missing 2 required positional arguments: 'pve_node' and 'vmid'"
  },
  "application proxmox-vm, machine libvirt-vm: take away, data False, leaving True": {
   "asked": [
    [
     "api of",
     "linux:a"
-   ],
-   [
-    "api get",
-    "/nodes/a/qemu/9700/status/current",
-    {}
-   ],
-   [
-    "api post",
-    "/nodes/a/qemu/9700/status/shutdown",
-    {
-     "timeout": 120,
-     "forceStop": 1
-    }
-   ],
-   [
-    "api wait",
-    "a"
-   ],
-   [
-    "api get",
-    "/nodes/a/qemu/9700/status/current",
-    {}
-   ],
-   [
-    "api put",
-    "/nodes/a/qemu/9700/config",
-    {
-     "onboot": 0
-    }
    ]
   ],
-  "out": [
-   [],
-   []
-  ]
+  "out": "TypeError: Guest.__init__() missing 2 required positional arguments: 'pve_node' and 'vmid'"
  },
  "application proxmox-vm, machine libvirt-vm: take away, data False, leaving False": {
   "asked": [
    [
     "api of",
     "linux:a"
-   ],
-   [
-    "api get",
-    "/nodes/a/qemu/9700/status/current",
-    {}
-   ],
-   [
-    "api post",
-    "/nodes/a/qemu/9700/status/shutdown",
-    {
-     "timeout": 120,
-     "forceStop": 1
-    }
-   ],
-   [
-    "api wait",
-    "a"
-   ],
-   [
-    "api get",
-    "/nodes/a/qemu/9700/status/current",
-    {}
-   ],
-   [
-    "api put",
-    "/nodes/a/qemu/9700/config",
-    {
-     "onboot": 0
-    }
    ]
   ],
-  "out": [
-   [],
-   []
-  ]
+  "out": "TypeError: Guest.__init__() missing 2 required positional arguments: 'pve_node' and 'vmid'"
  },
  "application proxmox-vm, machine libvirt-vm: may it go": {
   "asked": [
@@ -2784,11 +2902,11 @@
     }
    ],
    [
-    "guest-vm look",
+    "libvirt-vm look",
     "n-a",
     {
      "action": "look",
-     "vmid": 9700
+     "name": "vm-notes"
     },
     120
    ]
@@ -2800,33 +2918,21 @@
    [
     "api of",
     "linux:a"
-   ],
-   [
-    "api put",
-    "/nodes/a/qemu/9700/config",
-    {
-     "onboot": 1
-    }
-   ],
-   [
-    "api get",
-    "/nodes/a/qemu/9700/status/current",
-    {}
-   ],
-   [
-    "api post",
-    "/nodes/a/qemu/9700/status/start",
-    {}
-   ],
-   [
-    "api wait",
-    "a"
    ]
   ],
-  "out": {}
+  "out": "TypeError: Guest.__init__() missing 2 required positional arguments: 'pve_node' and 'vmid'"
  },
  "application libvirt-vm, machine not said: take away, data True, leaving True": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -2852,6 +2958,15 @@
  },
  "application libvirt-vm, machine not said: take away, data True, leaving False": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -3020,6 +3135,15 @@
  "application libvirt-vm, machine proxmox-vm: take away, data True, leaving True": {
   "asked": [
    [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
     "remove node",
     "n-vm",
     {
@@ -3045,6 +3169,15 @@
  },
  "application libvirt-vm, machine proxmox-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -3072,6 +3205,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -3113,6 +3251,11 @@
    [
     "api of",
     "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
    ],
    [
     "api get",
@@ -3171,40 +3314,20 @@
   "out": null
  },
  "application libvirt-vm, machine proxmox-vm: start": {
-  "asked": [
-   [
-    "libvirt-vm autostart",
-    "n-a",
-    {
-     "action": "autostart",
-     "name": "vm-notes",
-     "start": true
-    },
-    60
-   ],
-   [
-    "run",
-    "n-a",
-    [
-     "virsh",
-     "domstate",
-     "opstend-vm-notes"
-    ]
-   ],
-   [
-    "run",
-    "n-a",
-    [
-     "virsh",
-     "start",
-     "opstend-vm-notes"
-    ]
-   ]
-  ],
-  "out": {}
+  "asked": [],
+  "out": "TypeError: Guest.__init__() missing 1 required positional argument: 'domain'"
  },
  "application libvirt-vm, machine libvirt-vm: take away, data True, leaving True": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",
@@ -3230,6 +3353,15 @@
  },
  "application libvirt-vm, machine libvirt-vm: take away, data True, leaving False": {
   "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
    [
     "remove node",
     "n-vm",

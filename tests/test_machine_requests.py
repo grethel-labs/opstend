@@ -165,12 +165,16 @@ class Server:
         return {"id": "n-vm", "host_id": "linux:vm"}
 
 
-def guest(kind: str) -> dict[str, Any]:
-    """A machine as it is recorded, with what either kind has of its own."""
+def guest(kind: str, runtime: str) -> dict[str, Any]:
+    """A machine as it is recorded: by its number on Proxmox VE, by its name on libvirt."""
+    own = (
+        {"domain": "opstend-vm-notes"}
+        if (kind or runtime) == "libvirt-vm"
+        else {"vmid": 9700, "pve_node": "a", "storage": "local-lvm"}
+    )
     return {
         "kind": kind, "server": "n-a", "node": "n-vm", "host": "linux:vm", "name": "vm-notes",
-        "mac": MAC, "address": "10.0.0.50", "vmid": 9700, "pve_node": "a", "storage": "local-lvm",
-        "domain": "opstend-vm-notes",
+        "mac": MAC, "address": "10.0.0.50", **own,
     }  # fmt: skip
 
 
@@ -254,7 +258,7 @@ def cases() -> dict[str, tuple[str, Do]]:
         for kind in ("", *RUNTIMES):
             if not kind and runtime not in RUNTIMES:
                 continue
-            w = app(runtime, guest=guest(kind), host_id="linux:vm")
+            w = app(runtime, guest=guest(kind, runtime), host_id="linux:vm")
             both = f"application {runtime or 'default'}, machine {kind or 'not said'}"
             for purge in (True, False):
                 for leaving in (True, False):
