@@ -216,6 +216,11 @@ const done = { ok: true } as const;
 
 // --- executions started from the chat --------------------------------------------------
 
+/** Why a press was refused, under its button. Its room is kept, so nothing moves when it comes. */
+function Refusal({ lines }: { lines: string[] }) {
+  return <p className="refused" role="status" tabIndex={lines.length ? 0 : undefined}>{lines.join(" · ")}</p>;
+}
+
 function CommandCard({ id, c, onRun, onSkip }: { id: string; c: Cmd; onRun: () => void; onSkip: () => void }) {
   const t = useT();
   const kindLabel = { read_only: t("read-only"), change: t("changes something"), blocked: t("blocked") }[c.kind];
@@ -356,6 +361,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
   /** What he says he is doing for it, and how to stop every question that is still open. */
   const [steps, setSteps] = useState<Step[]>([]);
   const running = useRef(new Set<AbortController>());
+  /** Why a press was refused, by button. Apart from the log, whose changes scroll the view. */
+  const [refused, setRefused] = useState<Record<string, string>>({});
   /** Answers nobody has seen yet. */
   const fresh = useRef(new Set<string>());
   /** The focus was in his window as it closed, so it goes back to him. */
@@ -566,13 +573,15 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     }
   }
 
-  async function act(index: string, a: Answer["actions"][number]) {
+  async function act(index: string, a: Answer["actions"][number], button: string) {
+    const refuse = (e: unknown) => setRefused((r) => ({ ...r, [button]: String((e as Error).message) }));
+    setRefused((r) => Object.fromEntries(Object.entries(r).filter(([of]) => of !== button)));
     if (a.tool) {
       try {
         const job = await api.post<Job>("/api/zorec/prepare", { tool: a.tool, arguments: a.params });
         setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), job.id] } : m)));
       } catch (e) {
-        note(index, String((e as Error).message));
+        refuse(e);
       }
       return;
     }
@@ -583,7 +592,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       const job = await api.post<Job>("/api/zorec/prepare", { job: { title: a.title, target, reason: "Zorec", steps: [{ action: a.action, params: a.params }] } });
       setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), job.id] } : m)));
     } catch (e) {
-      note(index, String((e as Error).message));
+      refuse(e);
     }
   }
 
@@ -722,16 +731,23 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                     }} />
                   )}
                   {named(m.answer.actions.filter((a) => !a.preview), (a) => a.title).map(([as, a]) => (
-                    <Button key={as} id={`zorec/${m.id}/do/${as}`} name={a.title} effect="change" look="primary" small icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
+                    <Button key={as} id={`zorec/${m.id}/do/${as}`} name={a.title} effect="change" look="primary" small icon="arrow" onPress={async () => { await act(m.id, a, `zorec/${m.id}/do/${as}`); return done; }} />
                   ))}
                 </div>
+              )}
+              {named(m.answer?.actions.filter((a) => !a.preview) ?? [], (a) => a.title).length > 0 && (
+                <Refusal lines={named(m.answer?.actions.filter((a) => !a.preview) ?? [], (a) => a.title).flatMap(([as, a]) => {
+                  const why = refused[`zorec/${m.id}/do/${as}`];
+                  return why ? [`${a.title}: ${why}`] : [];
+                })} />
               )}
               {named(m.answer?.actions.filter((a) => a.preview) ?? [], (a) => a.title).map(([as, a]) => (
                 // A change Zorec checked already: what it would do, and one clear button.
                 <div key={as} className="offer" data-testid="zorec-offer">
                   <b>{a.title}</b>
                   <pre className="offer-preview">{a.preview}</pre>
-                  <Button id={`zorec/${m.id}/prepare/${as}`} name={t("Prepare for approval")} effect="change" look="primary" icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
+                  <Button id={`zorec/${m.id}/prepare/${as}`} name={t("Prepare for approval")} effect="change" look="primary" icon="arrow" onPress={async () => { await act(m.id, a, `zorec/${m.id}/prepare/${as}`); return done; }} />
+                  <Refusal lines={refused[`zorec/${m.id}/prepare/${as}`] ? [refused[`zorec/${m.id}/prepare/${as}`]] : []} />
                 </div>
               ))}
               {!busy && !!m.answer?.choices?.length && (

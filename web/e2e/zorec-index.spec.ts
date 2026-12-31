@@ -223,7 +223,6 @@ test("equal names in one answer get ids of their own, and each button sends its 
   const drawing = { ...step("diagram", ""), value: "@startuml\na->b\n@enduml", label: "Flow" };
   const command = { target: "host:a", command: "uptime", why: "", kind: "look", decision: "confirm" };
   const prepared: unknown[] = [];
-  await tab.emulateMedia({ reducedMotion: "reduce" }); // the view jumps to its end, no glide
   await tab.route("**/api/zorec", (route) => route.fulfill({ json: {
     text: "Twice.", source: "model", model: "m", provider: "p", seconds: 1,
     links: [link, link], actions: [power("one"), power("two"), offer("first"), offer("second")], ui: [drawing, drawing], commands: [command, command] } }));
@@ -234,15 +233,9 @@ test("equal names in one answer get ids of their own, and each button sends its 
   for (const id of ["do/Restart it", "prepare/Same offer", "link/#/jobs", "diagram/Flow", "command/a/uptime/run", "command/a/uptime/skip"])
     await expect.poll(ids).toEqual(expect.arrayContaining([id, id.replace(/(\/run|\/skip)?$/, "~2$1")]));
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
-  // Each refusal adds a line above the buttons and the view follows: a click aimed before
-  // that misses its button, so each press waits for the line of the one before it.
-  const lines = window_(tab).locator(".did li");
-  await expect(lines).toHaveCount(2); // the two drawings it was asked for
-  for (const [at, id] of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"].entries()) {
+  for (const id of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"])
     await window_(tab).locator(`[data-el$="/${id}"]`).click();
-    await expect(lines).toHaveCount(at + 3);
-  }
-  expect(prepared).toHaveLength(4);
+  await expect.poll(() => prepared.length).toBe(4);
   expect(prepared).toEqual([
     expect.objectContaining({ job: expect.objectContaining({ target: "one" }) }),
     expect.objectContaining({ job: expect.objectContaining({ target: "two" }) }),
@@ -287,3 +280,30 @@ test("OpsTend's line that nothing changed stands under the answer, on a phone to
   await expect(window_(tab).getByTestId("zorec-notice")).toHaveText(line);
   expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+for (const [size, viewport] of [["a desktop", null], ["a phone", { width: 320, height: 640 }]] as const) {
+  test(`a refused change is said under its button and no button moves, on ${size}`, async ({ page: tab }) => {
+    if (viewport) await tab.setViewportSize(viewport);
+    const power = (workload: string) => ({ title: `Restart ${workload}`, action: "workload.power", params: { workload, action: "restart" } });
+    const offer = (name: string) => ({ title: `Offer ${name}`, action: "x", tool: name, params: {}, preview: name });
+    await tab.route("**/api/zorec", (route) => route.fulfill({ json: {
+      text: "Here.", source: "model", model: "m", provider: "p", seconds: 1, links: [], ui: [], commands: [],
+      actions: [power("one"), power("two"), offer("first"), offer("second")] } }));
+    await tab.route("**/api/zorec/prepare", (route) => route.fulfill({ status: 409, json: { detail: "Another job is running for it already." } }));
+    await settled(tab, "/network");
+    await ask(tab);
+    const button = (name: string) => window_(tab).getByRole("button", { name, exact: true });
+    const names = ["Restart one", "Restart two", "Prepare for approval"];
+    await expect(button("Restart one")).toBeVisible();
+    await tab.waitForTimeout(600); // the view glides to the new answer first
+    const places = () => window_(tab).locator(".msg:not(.me) button").evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
+    for (const press of [button(names[0]), button(names[2]).first()]) {
+      await press.scrollIntoViewIfNeeded();
+      const before = await places();
+      await press.click();
+      await expect(window_(tab).getByRole("status").filter({ hasText: "Another job is running" }).last()).toBeVisible();
+      await tab.waitForTimeout(600); // a glide would have moved them by now
+      expect(await places()).toEqual(before);
+    }
+  });
+}
