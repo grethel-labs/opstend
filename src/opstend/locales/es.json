@@ -7453,7 +7453,6 @@
  "{tokens} tokens context": "{tokens} tokens de contexto",
  "{updates_security} security": "{updates_security} de seguridad",
  "{updates} available, including {security}. {firmware} Security updates install in the next maintenance window; everything else goes into one coordinated rollout.": "Disponibles: {updates}, entre ellas {security}. {firmware} Las actualizaciones de seguridad se instalan en la próxima ventana de mantenimiento; todo lo demás va en un único despliegue coordinado.",
- "{update}. If its downloads cannot be copied for that trial, it is updated without trying it on a copy; the backup made right before stays the way back": "{update}. Si sus descargas no se pueden copiar para esa prueba, se actualiza sin probarla en una copia; la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
  "{update}. It is stopped and stays stopped": "{update}. Está detenida y sigue detenida",
  "{update}. {checks}": "{update}. {checks}",
  "{upgrades} with new firmware": "{upgrades} con firmware nuevo",

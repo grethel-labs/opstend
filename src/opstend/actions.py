@@ -1587,8 +1587,9 @@ def _untried_text(p: dict[str, Any], text: str) -> str:
     if not (p.get("untried") and p.get(PERSON)):
         return text
     return tr(
-        "{update}. If its downloads cannot be copied for that trial, it is updated without "
-        "trying it on a copy; the backup made right before stays the way back",
+        "{update}. If there is no room for the trial copy (its downloads do not fit a second "
+        "time, or the server has too little memory), it is updated without trying it on a "
+        "copy; the backup made right before stays the way back",
         update=text,
     )
 

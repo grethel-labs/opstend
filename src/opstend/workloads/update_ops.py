@@ -733,7 +733,7 @@ class UpdateOps(BackupOps):
         current = self.workload(workload_id)
         return current if current.state == WorkloadState.STOPPED else self.running(workload_id)
 
-    async def _memory_short(self, current: Workload) -> str:
+    async def memory_short(self, current: Workload) -> str:
         """Why a copy does not fit beside the running application just now, "" where it
         does or that cannot be told: only Podman says what its containers hold. Both
         numbers are read now."""
@@ -761,7 +761,7 @@ class UpdateOps(BackupOps):
     async def _room_for_a_copy(self, current: Workload, untried: bool) -> str:
         """Asked before an update builds or loads anything. Where there is no room, it
         stops here, unless a person said yes to no trial: then why none is made."""
-        short = await self._memory_short(current)
+        short = await self.memory_short(current)
         if short and not untried:
             raise NoMemoryVerdict(short)
         return short

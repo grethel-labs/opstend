@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from opstend.cluster.consensus import Role
-from opstend.core.jobs import Job, JobState, Step
+from opstend.core.jobs import Job, JobState, Step, Untouched
 from opstend.core.jobs import StepState as JobStepState
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
@@ -77,6 +77,9 @@ class Reviews:
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.terms: dict[str, int] = {}  # the term each task was started in
         self.stopped: set[str] = set()  # stopped with the lead, not started again since
+        # Reviews dropped for lack of memory, and why: their jobs fail with it. Kept in
+        # memory: a new leader that adopts the job asks the server again.
+        self.no_room: dict[str, str] = {}
         # One review with a model at a time: reviews run on the leader only, so this lock
         # is the fleet's. The others wait before step 2, with nothing read yet.
         self.model_lock = asyncio.Lock()
@@ -121,6 +124,7 @@ class Reviews:
         task = self.tasks.get(rid)
         if task is None or task.done():
             self.stopped.discard(rid)
+            self.no_room.pop(rid, None)
             self.terms[rid] = self.rt.raft.term
             self.tasks[rid] = asyncio.create_task(self.run(rid))
 
@@ -166,6 +170,8 @@ class Reviews:
             # resumes the job, and with it the review).
             await asyncio.wait({task})
             if rid not in self.stopped and self.tasks.get(rid) in (task, None):
+                if why := self.no_room.pop(rid, ""):
+                    raise Untouched(why)
                 return
             # Stopped with the lead. A new leader adopts the job; the same one, back with
             # its majority, goes on with the review and with this job.
@@ -199,12 +205,18 @@ class Reviews:
                 raise _Cancelled
             await store.save(self.rt, review)
 
+        async def go() -> None:
+            # Up to the step that tries the copy ("function"), ask before any work.
+            if review.step <= 3 and (why := await ctx.tools.no_room()):
+                raise steps.NoRoom(why)
+            await steps.run_from(ctx, review.step, saved)
+
         try:
             if model is None:
-                await steps.run_from(ctx, review.step, saved)
+                await go()
             else:
                 async with self.model_lock:
-                    await steps.run_from(ctx, review.step, saved)
+                    await go()
         except asyncio.CancelledError:
             raise
         except (_Cancelled, store.NotEverywhere) as exc:
@@ -216,6 +228,8 @@ class Reviews:
             log.info("review %s could not take place now: %s", rid, exc)
             if rid in self.stopped or not self._leads(rid):
                 return  # its cleanup failed without the lead; the leader goes on with it
+            if isinstance(exc, steps.NoRoom):
+                self.no_room[rid] = said(exc)
             with contextlib.suppress(store.NotEverywhere):
                 await store.drop(self.rt, rid)
             self.rt.audit.record(

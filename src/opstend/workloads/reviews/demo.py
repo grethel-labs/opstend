@@ -19,6 +19,9 @@ class DemoTools:
     async def adapt(self, adapter: Any, key: str) -> None:
         raise RuntimeError("the demo adapts no adapter")
 
+    async def no_room(self) -> str:
+        return ""
+
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult:
         checks = [{"name": "web", "ok": True}]
         runs = [ProbeRun(s, True, "", (200,)) for s in specs]

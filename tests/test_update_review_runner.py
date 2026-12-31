@@ -927,3 +927,62 @@ async def test_the_runtime_looks_for_a_lost_lead_also_without_a_leader(rt, monke
     _depose(rt, monkeypatch)
     await asyncio.wait({reviews.tasks[rid]}, timeout=5)
     assert reviews.tasks[rid].done()
+
+
+async def test_without_memory_the_review_job_fails_before_the_model_and_is_held_back(
+    rt, monkeypatch
+):
+    from opstend.core.jobs import JobState, Step
+    from opstend.selfmanage.proposal import Proposal
+    from opstend.selfmanage.retry import Retries
+    from opstend.workloads.reviews.model import review_id
+    from opstend.workloads.update_ops import NoMemoryVerdict
+
+    short = "node-a has 100 MB of memory free."
+    asked = []
+
+    class Ops:
+        async def memory_short(self, _current):
+            return short
+
+        async def update(self, *_a, **_k):
+            raise NoMemoryVerdict(short)
+
+        update_adapter = update
+
+        async def interrupted(self, *_what):
+            raise AssertionError("short memory passes; it is not counted against the version")
+
+    class Silent:
+        def __getattr__(self, name):
+            asked.append(name)
+            raise RuntimeError("the model must not be asked")
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    reviews = review_runner.Reviews(rt, model_for=lambda: Silent())
+    monkeypatch.setattr(rt, "reviews", reviews)
+    monkeypatch.setattr(rt.backend, "reviews", reviews)
+    _upgrade_proposes(rt)
+    p = params(review=review_id("kuma", {"app": NEW}, ""))
+    key = f"app-update-review-start:{p['review']}"
+    steps = [Step(action="app.update.review", params=p)]
+    for _ in range(2):
+        job = await rt.engine.preview(
+            Job(title="t", category="upgrade", target="workload/kuma", reason="r", steps=steps,
+                idempotency_key=key, requested_by="system", urgent=True),
+            auto_approve=True,
+        )  # fmt: skip
+        await rt.dispatch()
+        for _ in range(200):
+            job = rt.engine.get(job.id)
+            if job.state not in (JobState.SCHEDULED, JobState.RUNNING, JobState.VERIFYING):
+                break
+            await asyncio.sleep(0.02)
+        assert job.state == JobState.FAILED and short in job.steps[0].error
+        assert store.get(rt.store, p["review"]) is None
+    assert not asked
+    proposal = Proposal(
+        category=job.category, target="workload/kuma", title="t", reason="r", steps=steps, key=key
+    )
+    held = Retries(rt.engine).held(proposal, 60, datetime.now(UTC))
+    assert held is not None and held[0] == "waiting"

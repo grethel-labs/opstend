@@ -95,4 +95,4 @@ async def test_with_a_machine_of_its_own_the_copy_takes_nothing_from_it(monkeypa
     _log, _store, ops = tight(monkeypatch, free=500)
     current = ops.running("notes")
     current.runtime = "libvirt-vm"
-    assert await ops._memory_short(current) == ""
+    assert await ops.memory_short(current) == ""

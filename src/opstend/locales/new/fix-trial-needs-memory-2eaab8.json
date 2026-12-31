@@ -10,5 +10,11 @@
   "es": "{host} tiene {free} MB de memoria libre y {name} ocupa {used} MB, así que no hay sitio para una copia de prueba. Libera memoria en {host}, o detén {name}, actualízala y vuelve a iniciarla.",
   "fr": "{host} a {free} Mo de mémoire libre et {name} en occupe {used} Mo : il n’y a pas de place pour une copie d’essai. Libérez de la mémoire sur {host}, ou arrêtez {name}, mettez-la à jour puis redémarrez-la.",
   "it": "{host} ha {free} MB di memoria libera e {name} ne occupa {used} MB, quindi non c’è posto per una copia di prova. Libera memoria su {host}, oppure ferma {name}, aggiornala e avviala di nuovo."
+ },
+ "{update}. If there is no room for the trial copy (its downloads do not fit a second time, or the server has too little memory), it is updated without trying it on a copy; the backup made right before stays the way back": {
+  "de": "{update}. Ist für die Probekopie kein Platz (ihre Downloads passen kein zweites Mal, oder der Server hat zu wenig Speicher), wird ohne Probe auf einer Kopie aktualisiert; die unmittelbar davor erstellte Sicherung bleibt der Weg zurück",
+  "es": "{update}. Si no hay sitio para la copia de prueba (sus descargas no caben una segunda vez o el servidor tiene muy poca memoria), se actualiza sin probarlo en una copia; la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
+  "fr": "{update}. S’il n’y a pas de place pour la copie d’essai (ses téléchargements ne tiennent pas une deuxième fois, ou le serveur a trop peu de mémoire), la mise à jour se fait sans essai sur une copie ; la sauvegarde faite juste avant reste la voie de retour",
+  "it": "{update}. Se non c’è posto per la copia di prova (i suoi download non ci stanno una seconda volta, o il server ha troppo poca memoria), l’aggiornamento avviene senza provarlo su una copia; il backup fatto subito prima resta la via di ritorno"
  }
 }
