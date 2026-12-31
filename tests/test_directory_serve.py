@@ -257,3 +257,31 @@ def test_a_failed_installation_says_what_the_installer_said_without_a_password(v
     assert "AAAAAA" not in said and "MMMMMM" not in said
     assert len(said) <= 600
     assert "importing plugin" not in said
+
+
+def test_a_failed_restore_never_quotes_the_installer_log_of_the_original(vm, tmp_path):
+    """The log in the restored volume is that of the first installation: its reason is
+    another one, and a restore knows no password that could be hidden in it."""
+    data = tmp_path / "volume"
+    (data / "var/log").mkdir(parents=True)
+    (data / "var/log/ipaserver-install.log").write_text(
+        "2026-01-02T03:04:05Z ERROR old reason Probe-9f3c1a7e\n"
+    )
+
+    class Failing(Host):
+        def __call__(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "inspect"]:
+                return subprocess.CompletedProcess(argv, 0, f"{data}\n", "")
+            if argv[:2] == ["systemctl", "is-active"]:
+                return subprocess.CompletedProcess(argv, 3, "failed\n", "")
+            return super().__call__(argv, **kw)
+
+    settings = {k: v for k, v in INSTALL.items() if "password" not in k and k != "action"}
+    request = Request(
+        action="start-restored", **settings, image=directory_serve.IMAGE, image_id="a" * 64
+    )
+    with pytest.raises(RuntimeError) as failed:
+        directory_serve.handle(request, Failing(healthy=False, volume=True), lambda s: None)
+    said = str(failed.value)
+    assert "did not become healthy" in said
+    assert "old reason" not in said and "Probe-9f3c1a7e" not in said

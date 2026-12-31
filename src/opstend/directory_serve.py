@@ -613,7 +613,8 @@ def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> di
     run(["systemctl", "daemon-reload"], check=True)
     run(["systemctl", "reset-failed", UNIT])
     run(["systemctl", "start", "--no-block", UNIT], check=True)
-    wait_healthy(run, sleep, HEALTHY_WITHIN_S, req)
+    # Without `req`: the installer's log in this volume is the original installation's.
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
     return {"state": "healthy", "ca_pem": ca_pem(run)}
 
 

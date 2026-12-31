@@ -676,7 +676,10 @@ if [ "$ok" != "yes" ]; then
   die "OpsTend did not answer on port $WEB_PORT; see the service log (not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code)"
 fi
 
-URL="https://${ADDR:-$(hostname)}:8443"
+WEB_HOST="$(sed -n 's/^[[:space:]]*web:[[:space:]]*["'\'']\{0,1\}\([^"'\''#]*\):[0-9]\{1,5\}.*/\1/p' "$CONF/opstend.yaml" | head -n 1)"
+URL="https://${ADDR:-$(hostname)}:$WEB_PORT"
+ONLY_HERE=no  # a web app on the loopback address answers nobody else
+case "$WEB_HOST" in 127.*|localhost|"[::1]") ONLY_HERE=yes; URL="https://127.0.0.1:$WEB_PORT" ;; esac
 if [ -n "$JOIN" ]; then
   say "joining the cluster; the node appears under Cluster within a minute"
 elif [ -n "$APPLY" ]; then
@@ -700,6 +703,10 @@ elif [ "$CARRIED" = "member" ] && [ -z "$JOIN" ] && [ -n "${ADDR_OF_GUEST:-}" ];
   # A member of the OpsTend in this server's guest: that address is the one to open.
   say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"
 else
-  say "ready: $URL"
+  if [ "$ONLY_HERE" = yes ]; then
+    say "ready. The web app answers only on this machine: $URL"
+  else
+    say "ready: $URL"
+  fi
   [ "$FRESH" != unknown ] || say "not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code"
 fi

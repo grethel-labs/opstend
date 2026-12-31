@@ -361,3 +361,24 @@ def test_the_installer_takes_where_the_web_app_listens_and_assumes_8443_nowhere_
     text = INSTALLER.read_text()
     assert '--web) WEB="$2"' in text and "web: ${WEB:-0.0.0.0:8443}" in text
     assert "127.0.0.1:8443" not in text
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("web", "shown", "not_shown"),
+    [
+        ("0.0.0.0:8443", "ready: https://10.0.0.9:8443", "only on this machine"),
+        ("0.0.0.0:9443", "ready: https://10.0.0.9:9443", "only on this machine"),
+        ("127.0.0.1:18443", "only on this machine: https://127.0.0.1:18443", "10.0.0.9"),
+    ],
+)
+def test_the_last_line_names_an_address_that_answers(tmp_path, web, shown, not_shown):
+    text = INSTALLER.read_text()
+    block = text[text.index('\nWEB_HOST="$(') :]
+    (tmp_path / "opstend.yaml").write_text(f"listen:\n  web: {web}\ndata_dir: /x\n")
+    script = (
+        f"CONF={tmp_path}; DATA={tmp_path}; ADDR=10.0.0.9; WEB_PORT={web.rpartition(':')[2]}\n"
+        'JOIN=x; APPLY=""; CARRIED=""; SESSION=""; say() { printf "%s\\n" "$*"; }\n' + block
+    )
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout  # noqa: S607
+    assert shown in out and not_shown not in out, out
