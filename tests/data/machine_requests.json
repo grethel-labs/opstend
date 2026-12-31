@@ -1,0 +1,3398 @@
+{
+ "proxmox-vm: make for an installation": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/access/permissions?path=%2Fvms",
+    {}
+   ],
+   [
+    "guest-vm check_address",
+    "n-a",
+    {
+     "action": "check_address",
+     "bridge": "vmbr0",
+     "address": "10.0.0.20/24",
+     "gateway": "10.0.0.1"
+    },
+    60
+   ],
+   [
+    "guest-vm create",
+    "n-a",
+    {
+     "bridge": "vmbr0",
+     "address": "10.0.0.20/24",
+     "gateway": "10.0.0.1",
+     "nameservers": [],
+     "storage": "",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "id_from": 0,
+     "id_to": 0,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "first boot",
+    "10.0.0.20",
+    "public",
+    "private"
+   ],
+   [
+    "guest-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
+    "join",
+    "10.0.0.20",
+    "vm-notes",
+    [
+     "voter=no",
+     "trust=managed",
+     "role=guest-vm"
+    ],
+    "job-1"
+   ],
+   [
+    "drop login",
+    "10.0.0.20",
+    "public",
+    "private"
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_create",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": 9700
+     }
+    }
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "pve_node": "a",
+    "vmid": 9700,
+    "name": "vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.20",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "storage": "local-lvm",
+    "kind": "proxmox-vm"
+   }
+  }
+ },
+ "proxmox-vm: make for a move": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/access/permissions?path=%2Fvms",
+    {}
+   ],
+   [
+    "guest-vm create",
+    "n-a",
+    {
+     "bridge": "vmbr0",
+     "address": "",
+     "gateway": "",
+     "nameservers": [],
+     "storage": "",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "id_from": 0,
+     "id_to": 0,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/agent/network-get-interfaces",
+    {}
+   ],
+   [
+    "first boot",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "guest-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
+    "join",
+    "10.0.0.50",
+    "vm-notes",
+    [
+     "voter=no",
+     "trust=managed",
+     "role=guest-vm"
+    ],
+    "job-1"
+   ],
+   [
+    "drop login",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_create",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": 9700
+     }
+    }
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "pve_node": "a",
+    "vmid": 9700,
+    "name": "vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.50",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "storage": "local-lvm",
+    "kind": "proxmox-vm"
+   }
+  }
+ },
+ "proxmox-vm: make in place of an unfinished one": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/access/permissions?path=%2Fvms",
+    {}
+   ],
+   [
+    "guest-vm remove_unfinished",
+    "n-a",
+    {
+     "action": "remove_unfinished",
+     "vmid": 105,
+     "name": "vm-notes"
+    },
+    1900
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_delete",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": 105
+     }
+    }
+   ],
+   [
+    "guest-vm create",
+    "n-a",
+    {
+     "bridge": "vmbr0",
+     "address": "",
+     "gateway": "",
+     "nameservers": [],
+     "storage": "",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "id_from": 0,
+     "id_to": 0,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/agent/network-get-interfaces",
+    {}
+   ],
+   [
+    "first boot",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "guest-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
+    "join",
+    "10.0.0.50",
+    "vm-notes",
+    [
+     "voter=no",
+     "trust=managed",
+     "role=guest-vm"
+    ],
+    "job-1"
+   ],
+   [
+    "drop login",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_create",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": 9700
+     }
+    }
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "pve_node": "a",
+    "vmid": 9700,
+    "name": "vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.50",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "storage": "local-lvm",
+    "kind": "proxmox-vm"
+   }
+  }
+ },
+ "proxmox-vm: make, the first start fails": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/access/permissions?path=%2Fvms",
+    {}
+   ],
+   [
+    "guest-vm create",
+    "n-a",
+    {
+     "bridge": "vmbr0",
+     "address": "",
+     "gateway": "",
+     "nameservers": [],
+     "storage": "",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "id_from": 0,
+     "id_to": 0,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/agent/network-get-interfaces",
+    {}
+   ],
+   [
+    "first boot",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700
+    },
+    300
+   ]
+  ],
+  "out": "JobError: The VM for vm-notes could not be made: broke at first boot"
+ },
+ "proxmox-vm: make, the joining fails": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/access/permissions?path=%2Fvms",
+    {}
+   ],
+   [
+    "guest-vm create",
+    "n-a",
+    {
+     "bridge": "vmbr0",
+     "address": "",
+     "gateway": "",
+     "nameservers": [],
+     "storage": "",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "id_from": 0,
+     "id_to": 0,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/agent/network-get-interfaces",
+    {}
+   ],
+   [
+    "first boot",
+    "10.0.0.50",
+    "public",
+    "private"
+   ],
+   [
+    "guest-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "vmid": 9700
+    },
+    120
+   ],
+   [
+    "join",
+    "10.0.0.50",
+    "vm-notes",
+    [
+     "voter=no",
+     "trust=managed",
+     "role=guest-vm"
+    ],
+    "job-1"
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700
+    },
+    300
+   ]
+  ],
+  "out": "JobError: The VM for vm-notes could not be made: broke at join"
+ },
+ "proxmox-vm: which one a job began": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/cluster/resources?type=vm",
+    {}
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
+   ]
+  ],
+  "out": {
+   "guest": {
+    "server": "n-a",
+    "name": "vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "",
+    "node": "node-vm-notes",
+    "host": "linux:vm-notes",
+    "kind": "proxmox-vm",
+    "vmid": 9700,
+    "pve_node": "a",
+    "storage": ""
+   }
+  }
+ },
+ "proxmox-vm: which one another job began": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/cluster/resources?type=vm",
+    {}
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
+   ]
+  ],
+  "out": {
+   "guest": null
+  }
+ },
+ "proxmox-vm: discard an unfinished one": {
+  "asked": [
+   [
+    "guest-vm remove_unfinished",
+    "n-a",
+    {
+     "action": "remove_unfinished",
+     "vmid": 9700,
+     "name": "vm-notes"
+    },
+    1900
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_delete",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": 9700
+     }
+    }
+   ],
+   [
+    "write",
+    "delete",
+    "workload",
+    "notes"
+   ]
+  ],
+  "out": {}
+ },
+ "proxmox-vm: look for a lost one": {
+  "asked": [
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": {
+   "exists": true,
+   "ours": true,
+   "name": "vm-notes",
+   "mac": "52:54:00:aa:bb:cc",
+   "app": "notes",
+   "fleet": "AB:CD",
+   "job": "job-1",
+   "unfinished": true
+  }
+ },
+ "proxmox-vm: is there an unfinished one": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/cluster/resources?type=vm",
+    {}
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
+   ],
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/cluster/resources?type=vm",
+    {}
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/config",
+    {}
+   ]
+  ],
+  "out": [
+   9700,
+   false
+  ]
+ },
+ "proxmox-vm: may a draft one be installed over, tried: True": {
+  "asked": [],
+  "out": true
+ },
+ "proxmox-vm: may a draft one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "proxmox-vm: may a failed one be installed over, tried: True": {
+  "asked": [],
+  "out": true
+ },
+ "proxmox-vm: may a failed one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "proxmox-vm: may a running one be installed over, tried: True": {
+  "asked": [],
+  "out": false
+ },
+ "proxmox-vm: may a running one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: make for an installation": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "/opt/opstend/current/bin/opstend",
+     "prepare-containers"
+    ]
+   ],
+   [
+    "libvirt-vm create",
+    "n-a",
+    {
+     "network": "default",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "libvirt-vm address",
+    "n-a",
+    {
+     "action": "address",
+     "name": "vm-notes"
+    },
+    60
+   ],
+   [
+    "libvirt-vm first-boot",
+    "n-a",
+    {
+     "action": "first-boot",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    900
+   ],
+   [
+    "libvirt-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
+    "join token",
+    {
+     "job": "job-1"
+    }
+   ],
+   [
+    "libvirt-vm install",
+    "n-a",
+    {
+     "action": "install",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private",
+     "join": "opstend1.00000000000000000000000000000000.c2VjcmV0",
+     "labels": [
+      "voter=no",
+      "trust=managed",
+      "role=guest-vm"
+     ]
+    },
+    2000
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "open its cluster port",
+    "n-vm",
+    "n-a",
+    "10.0.0.50"
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "libvirt-vm drop-login",
+    "n-a",
+    {
+     "action": "drop-login",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    180
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "name": "vm-notes",
+    "domain": "opstend-vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.50",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "kind": "libvirt-vm"
+   }
+  }
+ },
+ "libvirt-vm: make for a move": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "/opt/opstend/current/bin/opstend",
+     "prepare-containers"
+    ]
+   ],
+   [
+    "libvirt-vm create",
+    "n-a",
+    {
+     "network": "default",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "libvirt-vm address",
+    "n-a",
+    {
+     "action": "address",
+     "name": "vm-notes"
+    },
+    60
+   ],
+   [
+    "libvirt-vm first-boot",
+    "n-a",
+    {
+     "action": "first-boot",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    900
+   ],
+   [
+    "libvirt-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
+    "join token",
+    {
+     "job": "job-1"
+    }
+   ],
+   [
+    "libvirt-vm install",
+    "n-a",
+    {
+     "action": "install",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private",
+     "join": "opstend1.00000000000000000000000000000000.c2VjcmV0",
+     "labels": [
+      "voter=no",
+      "trust=managed",
+      "role=guest-vm"
+     ]
+    },
+    2000
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "open its cluster port",
+    "n-vm",
+    "n-a",
+    "10.0.0.50"
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "libvirt-vm drop-login",
+    "n-a",
+    {
+     "action": "drop-login",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    180
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "name": "vm-notes",
+    "domain": "opstend-vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.50",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "kind": "libvirt-vm"
+   }
+  }
+ },
+ "libvirt-vm: make in place of an unfinished one": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "/opt/opstend/current/bin/opstend",
+     "prepare-containers"
+    ]
+   ],
+   [
+    "libvirt-vm create",
+    "n-a",
+    {
+     "network": "default",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "libvirt-vm address",
+    "n-a",
+    {
+     "action": "address",
+     "name": "vm-notes"
+    },
+    60
+   ],
+   [
+    "libvirt-vm first-boot",
+    "n-a",
+    {
+     "action": "first-boot",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    900
+   ],
+   [
+    "libvirt-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
+    "join token",
+    {
+     "job": "job-1"
+    }
+   ],
+   [
+    "libvirt-vm install",
+    "n-a",
+    {
+     "action": "install",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private",
+     "join": "opstend1.00000000000000000000000000000000.c2VjcmV0",
+     "labels": [
+      "voter=no",
+      "trust=managed",
+      "role=guest-vm"
+     ]
+    },
+    2000
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "open its cluster port",
+    "n-vm",
+    "n-a",
+    "10.0.0.50"
+   ],
+   [
+    "joined",
+    "vm-notes"
+   ],
+   [
+    "libvirt-vm drop-login",
+    "n-a",
+    {
+     "action": "drop-login",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    180
+   ]
+  ],
+  "out": {
+   "host": "linux:vm",
+   "guest": {
+    "server": "n-a",
+    "name": "vm-notes",
+    "domain": "opstend-vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "10.0.0.50",
+    "node": "n-vm",
+    "host": "linux:vm",
+    "kind": "libvirt-vm"
+   }
+  }
+ },
+ "libvirt-vm: make, the first start fails": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "/opt/opstend/current/bin/opstend",
+     "prepare-containers"
+    ]
+   ],
+   [
+    "libvirt-vm create",
+    "n-a",
+    {
+     "network": "default",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "libvirt-vm address",
+    "n-a",
+    {
+     "action": "address",
+     "name": "vm-notes"
+    },
+    60
+   ],
+   [
+    "libvirt-vm first-boot",
+    "n-a",
+    {
+     "action": "first-boot",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    900
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes"
+    },
+    300
+   ]
+  ],
+  "out": "JobError: The VM for vm-notes could not be made: broke at libvirt-vm first-boot"
+ },
+ "libvirt-vm: make, the joining fails": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "/opt/opstend/current/bin/opstend",
+     "prepare-containers"
+    ]
+   ],
+   [
+    "libvirt-vm create",
+    "n-a",
+    {
+     "network": "default",
+     "memory_mb": 1024,
+     "cores": 1,
+     "disk_gb": 6,
+     "data_gb": 8,
+     "app": "notes",
+     "fleet": "AB:CD",
+     "job": "job-1",
+     "action": "create",
+     "name": "vm-notes",
+     "host_key": "private",
+     "host_key_public": "public",
+     "setup_key": "public"
+    },
+    1800
+   ],
+   [
+    "libvirt-vm address",
+    "n-a",
+    {
+     "action": "address",
+     "name": "vm-notes"
+    },
+    60
+   ],
+   [
+    "libvirt-vm first-boot",
+    "n-a",
+    {
+     "action": "first-boot",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private"
+    },
+    900
+   ],
+   [
+    "libvirt-vm finish",
+    "n-a",
+    {
+     "action": "finish",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
+    "join token",
+    {
+     "job": "job-1"
+    }
+   ],
+   [
+    "libvirt-vm install",
+    "n-a",
+    {
+     "action": "install",
+     "name": "vm-notes",
+     "address": "10.0.0.50",
+     "host_key_public": "public",
+     "setup_private": "private",
+     "join": "opstend1.00000000000000000000000000000000.c2VjcmV0",
+     "labels": [
+      "voter=no",
+      "trust=managed",
+      "role=guest-vm"
+     ]
+    },
+    2000
+   ],
+   [
+    "write",
+    "delete",
+    "join_token",
+    "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b"
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes"
+    },
+    300
+   ]
+  ],
+  "out": "JobError: The VM for vm-notes could not be made: broke at libvirt-vm install"
+ },
+ "libvirt-vm: which one a job began": {
+  "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": {
+   "guest": {
+    "server": "n-a",
+    "name": "vm-notes",
+    "mac": "52:54:00:aa:bb:cc",
+    "address": "",
+    "node": "node-vm-notes",
+    "host": "linux:vm-notes",
+    "kind": "libvirt-vm",
+    "domain": "vm-notes"
+   }
+  }
+ },
+ "libvirt-vm: which one another job began": {
+  "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": {
+   "guest": null
+  }
+ },
+ "libvirt-vm: discard an unfinished one": {
+  "asked": [
+   [
+    "libvirt-vm remove_unfinished",
+    "n-a",
+    {
+     "action": "remove_unfinished",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc",
+     "app": "notes",
+     "fleet": "AB:CD"
+    },
+    1900
+   ],
+   [
+    "audit",
+    [
+     "opstend",
+     "workload.vm_delete",
+     "workload/notes"
+    ],
+    {
+     "detail": {
+      "vmid": "52:54:00:aa:bb:cc"
+     }
+    }
+   ],
+   [
+    "write",
+    "delete",
+    "workload",
+    "notes"
+   ]
+  ],
+  "out": {}
+ },
+ "libvirt-vm: look for a lost one": {
+  "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": {
+   "exists": true,
+   "ours": true,
+   "name": "vm-notes",
+   "mac": "52:54:00:aa:bb:cc",
+   "app": "notes",
+   "fleet": "AB:CD",
+   "job": "job-1",
+   "unfinished": true
+  }
+ },
+ "libvirt-vm: is there an unfinished one": {
+  "asked": [
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": [
+   "52:54:00:aa:bb:cc",
+   false
+  ]
+ },
+ "libvirt-vm: may a draft one be installed over, tried: True": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: may a draft one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: may a failed one be installed over, tried: True": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: may a failed one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: may a running one be installed over, tried: True": {
+  "asked": [],
+  "out": false
+ },
+ "libvirt-vm: may a running one be installed over, tried: False": {
+  "asked": [],
+  "out": false
+ },
+ "application default, machine proxmox-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine proxmox-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine proxmox-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine proxmox-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine proxmox-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application default, machine libvirt-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine libvirt-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine libvirt-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine libvirt-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application default, machine libvirt-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application podman, machine proxmox-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine proxmox-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine proxmox-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine proxmox-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine proxmox-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application podman, machine libvirt-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine libvirt-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine libvirt-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine libvirt-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application podman, machine libvirt-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-lxc, machine proxmox-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine proxmox-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine proxmox-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine proxmox-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine proxmox-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-lxc, machine libvirt-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine libvirt-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine libvirt-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine libvirt-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-lxc, machine libvirt-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-vm, machine not said: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine not said: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine not said: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine not said: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine not said: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-vm, machine not said: start": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 1
+    }
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/start",
+    {}
+   ],
+   [
+    "api wait",
+    "a"
+   ]
+  ],
+  "out": {}
+ },
+ "application proxmox-vm, machine proxmox-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine proxmox-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine proxmox-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine proxmox-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine proxmox-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-vm, machine proxmox-vm: start": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 1
+    }
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/start",
+    {}
+   ],
+   [
+    "api wait",
+    "a"
+   ]
+  ],
+  "out": {}
+ },
+ "application proxmox-vm, machine libvirt-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine libvirt-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine libvirt-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine libvirt-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application proxmox-vm, machine libvirt-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application proxmox-vm, machine libvirt-vm: start": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 1
+    }
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/start",
+    {}
+   ],
+   [
+    "api wait",
+    "a"
+   ]
+  ],
+  "out": {}
+ },
+ "application libvirt-vm, machine not said: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine not said: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine not said: take away, data False, leaving True": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine not said: take away, data False, leaving False": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine not said: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application libvirt-vm, machine not said: start": {
+  "asked": [
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": true
+    },
+    60
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "start",
+     "opstend-vm-notes"
+    ]
+   ]
+  ],
+  "out": {}
+ },
+ "application libvirt-vm, machine proxmox-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine proxmox-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "guest-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "vmid": 9700,
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine proxmox-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine proxmox-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "api of",
+    "linux:a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api post",
+    "/nodes/a/qemu/9700/status/shutdown",
+    {
+     "timeout": 120,
+     "forceStop": 1
+    }
+   ],
+   [
+    "api wait",
+    "a"
+   ],
+   [
+    "api get",
+    "/nodes/a/qemu/9700/status/current",
+    {}
+   ],
+   [
+    "api put",
+    "/nodes/a/qemu/9700/config",
+    {
+     "onboot": 0
+    }
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine proxmox-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "guest-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "vmid": 9700
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application libvirt-vm, machine proxmox-vm: start": {
+  "asked": [
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": true
+    },
+    60
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "start",
+     "opstend-vm-notes"
+    ]
+   ]
+  ],
+  "out": {}
+ },
+ "application libvirt-vm, machine libvirt-vm: take away, data True, leaving True": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine libvirt-vm: take away, data True, leaving False": {
+  "asked": [
+   [
+    "remove node",
+    "n-vm",
+    {}
+   ],
+   [
+    "libvirt-vm remove",
+    "n-a",
+    {
+     "action": "remove",
+     "name": "vm-notes",
+     "mac": "52:54:00:aa:bb:cc"
+    },
+    300
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine libvirt-vm: take away, data False, leaving True": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine libvirt-vm: take away, data False, leaving False": {
+  "asked": [
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "shutdown",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": false
+    },
+    60
+   ]
+  ],
+  "out": [
+   [],
+   []
+  ]
+ },
+ "application libvirt-vm, machine libvirt-vm: may it go": {
+  "asked": [
+   [
+    "may the node go",
+    "n-vm",
+    {
+     "leaving": "notes"
+    }
+   ],
+   [
+    "libvirt-vm look",
+    "n-a",
+    {
+     "action": "look",
+     "name": "vm-notes"
+    },
+    120
+   ]
+  ],
+  "out": null
+ },
+ "application libvirt-vm, machine libvirt-vm: start": {
+  "asked": [
+   [
+    "libvirt-vm autostart",
+    "n-a",
+    {
+     "action": "autostart",
+     "name": "vm-notes",
+     "start": true
+    },
+    60
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "domstate",
+     "opstend-vm-notes"
+    ]
+   ],
+   [
+    "run",
+    "n-a",
+    [
+     "virsh",
+     "start",
+     "opstend-vm-notes"
+    ]
+   ]
+  ],
+  "out": {}
+ }
+}
