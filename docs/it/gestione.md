@@ -350,10 +350,10 @@ Nella pagina dell'applicazione, sotto Impostazioni, c'è il limite di memoria di
 Nella pagina dell'applicazione, sotto Impostazioni, a ogni porta pubblicata si può dare un altro numero sul server, oppure riportarla a quella proposta dall'applicazione. All'interno l'applicazione mantiene la sua porta.
 
 - Una modifica della sola porta è un lavoro che nomina la porta vecchia e quella nuova. Non si prova alcuna copia e i dati non vengono toccati: l'applicazione si ferma per un momento e, se la nuova porta non risponde, torna quella vecchia.
-- I segnalibri e le app su telefoni o televisori che usano la vecchia porta hanno bisogno di quella nuova. L'ingresso pubblico, i collegamenti nelle pagine di OpsTend e il monitoraggio si adeguano da soli.
+- I segnalibri e le app su telefoni o televisori che usano la vecchia porta hanno bisogno di quella nuova. Se l'applicazione è pubblicata, lo stesso lavoro aggiorna l'ingresso pubblico; i collegamenti nelle pagine di OpsTend e il monitoraggio si adeguano da soli.
 - Le applicazioni che usano questa vengono ricollegate da passi dello stesso lavoro. Se uno fallisce, la nuova porta resta, il lavoro nomina l'applicazione e OpsTend lo propone di nuovo.
 - Una porta che qualcos'altro occupa sull'host viene rifiutata prima che il lavoro sia creato. La porta la sceglie solo una persona, non un programma di IA.
-- Non ancora modificabili: l'ingresso pubblico, la gestione dei segreti, i dati sulle vulnerabilità, i motori IA e le applicazioni con una macchina virtuale propria. Un'applicazione con una porta scelta può passare in una macchina virtuale solo dopo aver ripristinato la porta.
+- Non ancora modificabili: l'ingresso pubblico, il servizio di accesso, la gestione dei segreti, i dati sulle vulnerabilità, i motori IA e le applicazioni in un contenitore Proxmox o con una macchina virtuale propria, che si raggiungono al loro indirizzo. Un'applicazione con una porta scelta può passare lì solo dopo aver ripristinato la porta.
 
 ## Rimuovere un'applicazione e ritrovare i suoi dati
 

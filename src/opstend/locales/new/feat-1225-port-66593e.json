@@ -11,6 +11,12 @@
   "fr": "Un port est choisi par une personne sur la page de l’application, jamais par une IA.",
   "it": "Una porta la sceglie una persona nella pagina dell’applicazione, mai un’IA."
  },
+ "Browsers refuse to open web pages on port {port}.": {
+  "de": "Browser öffnen keine Webseiten auf Port {port}.",
+  "es": "Los navegadores no abren páginas web en el puerto {port}.",
+  "fr": "Les navigateurs refusent d’ouvrir des pages web sur le port {port}.",
+  "it": "I browser non aprono pagine web sulla porta {port}."
+ },
  "Only the port changes: no copy is tried and the data is not touched. If the new port does not answer, the old one comes back.": {
   "de": "Nur der Port ändert sich: Es wird keine Kopie probiert und die Daten werden nicht angerührt. Antwortet der neue Port nicht, kommt der alte zurück.",
   "es": "Solo cambia el puerto: no se prueba ninguna copia y los datos no se tocan. Si el puerto nuevo no responde, vuelve el anterior.",
@@ -107,17 +113,23 @@
   "fr": "{name} a sa propre machine. Ses ports ne peuvent pas encore être changés.",
   "it": "{name} ha una macchina propria. Le sue porte non si possono ancora cambiare."
  },
+ "{name} has an address of its own and is reached at its own ports, which cannot be changed yet.": {
+  "de": "{name} hat eine eigene Adresse und wird über seine eigenen Ports erreicht, die sich noch nicht ändern lassen.",
+  "es": "{name} tiene una dirección propia y se llega a ella por sus propios puertos, que todavía no se pueden cambiar.",
+  "fr": "{name} a sa propre adresse et est jointe par ses propres ports, qui ne peuvent pas encore être changés.",
+  "it": "{name} ha un indirizzo proprio e si raggiunge alle sue porte, che non si possono ancora cambiare."
+ },
  "{name} is the public entry: browsers expect it at ports 80 and 443.": {
   "de": "{name} ist der öffentliche Eingang: Browser erwarten ihn an den Ports 80 und 443.",
   "es": "{name} es la entrada pública: los navegadores la esperan en los puertos 80 y 443.",
   "fr": "{name} est l’entrée publique : les navigateurs l’attendent aux ports 80 et 443.",
   "it": "{name} è l’ingresso pubblico: i browser se lo aspettano alle porte 80 e 443."
  },
- "{name} publishes a port you chose, and a virtual machine cannot keep it yet. First put it back to its default on the application's page.": {
-  "de": "{name} veröffentlicht einen Port, den du gewählt hast, und eine virtuelle Maschine kann ihn noch nicht behalten. Setze ihn zuerst auf der Seite der Anwendung auf die Vorgabe zurück.",
-  "es": "{name} publica un puerto que elegiste, y una máquina virtual todavía no puede conservarlo. Primero devuélvelo a su valor por defecto en la página de la aplicación.",
-  "fr": "{name} publie un port que vous avez choisi, et une machine virtuelle ne peut pas encore le garder. Remettez-le d’abord à sa valeur par défaut sur la page de l’application.",
-  "it": "{name} pubblica una porta che hai scelto, e una macchina virtuale non può ancora mantenerla. Prima riportala al valore predefinito nella pagina dell’applicazione."
+ "{name} publishes a port you chose, which cannot be kept there yet. First put it back to its default on the application's page.": {
+  "de": "{name} veröffentlicht einen Port, den du gewählt hast; dort kann er noch nicht bleiben. Setze ihn zuerst auf der Seite der Anwendung auf die Vorgabe zurück.",
+  "es": "{name} publica un puerto que elegiste y que allí todavía no se puede conservar. Primero devuélvelo a su valor por defecto en la página de la aplicación.",
+  "fr": "{name} publie un port que vous avez choisi et qui ne peut pas encore être gardé là-bas. Remettez-le d’abord à sa valeur par défaut sur la page de l’application.",
+  "it": "{name} pubblica una porta che hai scelto e che lì non si può ancora mantenere. Prima riportala al valore predefinito nella pagina dell’applicazione."
  },
  "{old} → {new}": {
   "de": "{old} → {new}",

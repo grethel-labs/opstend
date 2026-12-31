@@ -353,10 +353,10 @@ Auf der Seite der Anwendung steht unter Einstellungen die Speichergrenze jedes D
 Auf der Seite der Anwendung lässt sich unter „Einstellungen“ jedem veröffentlichten Port eine andere Nummer auf dem Server geben, oder er wird auf den Vorschlag der Anwendung zurückgesetzt. Innen behält die Anwendung ihren eigenen Port.
 
 - Ändert sich nur der Port, nennt der Auftrag alten und neuen Port. Es wird keine Kopie probiert und die Daten werden nicht angerührt: Die Anwendung wird kurz angehalten, und antwortet der neue Port nicht, kommt der alte zurück.
-- Lesezeichen und Apps auf Telefonen oder Fernsehern, die den alten Port nutzen, brauchen den neuen. Der öffentliche Eingang, die Links auf den Seiten von OpsTend und die Überwachung folgen von selbst.
+- Lesezeichen und Apps auf Telefonen oder Fernsehern, die den alten Port nutzen, brauchen den neuen. Ist die Anwendung veröffentlicht, bringt derselbe Auftrag den öffentlichen Eingang auf den neuen Stand; die Links auf den Seiten von OpsTend und die Überwachung folgen von selbst.
 - Anwendungen, die diese nutzen, werden durch Schritte desselben Auftrags neu verbunden. Scheitert einer, bleibt der neue Port, der Auftrag nennt die Anwendung, und OpsTend schlägt es wieder vor.
 - Ein Port, den etwas anderes auf dem Host belegt, wird abgelehnt, bevor der Auftrag entsteht. Den Port wählt nur ein Mensch, kein KI-Programm.
-- Noch nicht änderbar: der öffentliche Eingang, die Geheimnisverwaltung, die Schwachstellendaten, KI-Engines und Anwendungen mit eigener virtueller Maschine. Eine Anwendung mit gewähltem Port kann erst in eine virtuelle Maschine umziehen, wenn der Port zurückgesetzt ist.
+- Noch nicht änderbar: der öffentliche Eingang, der Anmeldedienst, die Geheimnisverwaltung, die Schwachstellendaten, KI-Engines und Anwendungen in einem Proxmox-Container oder mit eigener virtueller Maschine, die unter ihrer eigenen Adresse erreicht werden. Eine Anwendung mit gewähltem Port kann erst dorthin umziehen, wenn der Port zurückgesetzt ist.
 
 ## Eine Anwendung entfernen und wieder an ihre Daten kommen
 

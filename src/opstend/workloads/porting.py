@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import tr
 from opstend.workloads.backends import traits_of
-from opstend.workloads.models import TAKEN_PORTS, own_ports
+from opstend.workloads.models import PASSED_ON, TAKEN_PORTS, own_ports
 
 if TYPE_CHECKING:
     from opstend.workloads.catalog import Adapter
@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 # In a node's feature list: it keeps a chosen port when it stores or places an application.
 FEATURE = "app-ports"
 # What OpsTend itself, or a fixed setting of another part, reaches at a port it was told once.
-_HELD_BY_OPSTEND = {"public-entry", "secrets", "vulnerability-data", "ai-engine"}
+# Slots whose application others reach at an address that does not follow by itself. Sign-in:
+# the entry asks it about every guarded request, and OpsTend keeps its issuer address.
+_HELD_BY_OPSTEND = {"public-entry", "secrets", "vulnerability-data", "ai-engine", "identity"}
 
 
 def key(port: int, protocol: str) -> str:
@@ -30,8 +32,15 @@ def key(port: int, protocol: str) -> str:
 
 def fixed(w: Workload, adapter: Adapter) -> str:
     """Why no port of `w` can be chosen, "" where one can."""
-    if traits_of(w.runtime).own_machine:
+    kind = traits_of(w.runtime)
+    if kind.own_machine:
         return tr("{name} has a machine of its own. Its ports cannot be changed yet.", name=w.name)
+    if not kind.shares_host_ports:  # a container with its own address publishes nothing
+        return tr(
+            "{name} has an address of its own and is reached at its own ports, which cannot "
+            "be changed yet.",
+            name=w.name,
+        )
     provides = {str(slot) for slot in adapter.provides}
     if w.listen_all or "public-entry" in provides:
         return tr(
@@ -77,11 +86,11 @@ def changed(w: Workload, wanted: dict[str, int | None]) -> dict[str, int]:
             continue
         if not 1 <= number <= 65535:
             raise ValueError(tr("A port is a number from 1 to 65535."))
-        if (number, protocol) in TAKEN_PORTS:
-            raise ValueError(
-                tr("Port {port} is used by {name}.", port=number,
-                   name=TAKEN_PORTS[(number, protocol)])
-            )  # fmt: skip
+        holder = TAKEN_PORTS.get((number, protocol))
+        if number in PASSED_ON:
+            holder = "OpsTend"
+        if holder:
+            raise ValueError(tr("Port {port} is used by {name}.", port=number, name=holder))
         out[name] = number
     if out == w.chosen_ports:
         raise ValueError(tr("Nothing would change."))

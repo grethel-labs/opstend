@@ -642,6 +642,8 @@ def promote(sandbox: Workload) -> Workload:
 
 # What every managed host already listens on: SSH, OpsTend's web app and cluster port.
 TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
+# What a server passes on to its virtual machines from (`host_forward.NODE_PORTS`).
+PASSED_ON = range(47500, 47600)
 
 
 def own_ports(w: Workload) -> list[tuple[int, str]]:

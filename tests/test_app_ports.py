@@ -11,7 +11,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.store import Store
 from opstend.runtime import Runtime
-from opstend.workloads import catalog, porting, relocate_job
+from opstend.workloads import catalog, host_forward, porting, relocate_job
 from opstend.workloads.backup_ops import restored
 from opstend.workloads.backups import Backup
 from opstend.workloads.plan import host_ports_on, port_clashes, published
@@ -132,7 +132,8 @@ def test_the_page_names_old_and_new_and_the_job_publishes_there(client):
     assert shown["ports_fixed"] == "" and port["current"] == port["default"] == 3001
     asked = ask(client, ports={port["key"]: 9000})
     assert asked.status_code == 200, asked.text
-    [step] = asked.json()["steps"]
+    step, follows = asked.json()["steps"]
+    assert follows["action"] == "entry.apply"  # the demo publishes it
     assert "3001 → 9000" in step["effect"] and "phones" in step["effect"]
     assert "data is not touched" in asked.json()["reason"]
     assert finish(client, asked.json())["state"] == "succeeded"
@@ -155,11 +156,10 @@ def test_applications_that_were_told_the_port_are_connected_in_the_same_job(clie
     asked = ask(client, ports={"3001/tcp": 9000})
     assert asked.status_code == 200, asked.text
     steps = asked.json()["steps"]
-    assert [s["action"] for s in steps] == ["workload.configure", "workload.rewire"]
-    assert steps[1]["params"] == {"workload": other["id"], "after_port": "kuma"} | {
-        k: v for k, v in steps[1]["params"].items() if k not in ("workload", "after_port")
-    }
-    assert other["name"] in steps[1]["effect"]
+    assert [s["action"] for s in steps] == ["workload.configure", "entry.apply", "workload.rewire"]
+    wired = steps[2]["params"]
+    assert (wired["workload"], wired["after_port"]) == (other["id"], "kuma")
+    assert other["name"] in steps[2]["effect"]
 
 
 def test_a_port_the_host_holds_for_another_is_refused(client):
@@ -176,7 +176,7 @@ def test_an_ai_program_cannot_choose_a_port(client):
     assert "ports" not in tool.params
 
 
-def test_a_move_into_a_machine_waits_for_the_port_to_be_the_apps_own_again():
+def test_a_move_off_the_host_s_ports_waits_for_the_apps_own_port_again():
     w, _adapter, _web, key, _number = app()
     w.host_id, w.state = "linux:a", "running"
     target = porting.chosen(w, {key: 9000})
@@ -184,7 +184,7 @@ def test_a_move_into_a_machine_waits_for_the_port_to_be_the_apps_own_again():
     said = relocate_job.refusal(target, "proxmox-vm", {}, None, store)
     assert "back to its default" in said
     assert "back to its default" not in relocate_job.refusal(w, "proxmox-vm", {}, None, store)
-    assert "back to its default" not in relocate_job.refusal(target, "proxmox-lxc", {}, None, store)
+    assert "back to its default" in relocate_job.refusal(target, "proxmox-lxc", {}, None, store)
 
 
 def test_the_job_says_the_ports_beside_other_settings_too():
@@ -212,3 +212,53 @@ def test_a_restore_keeps_the_port_chosen_today_and_a_reset_stays_a_reset():
     assert restored(today, record).host_port(number) == 9000
     back = restored(w, record.model_copy(update={"workload": today.model_dump()}))
     assert not back.chosen_ports and back.host_port(number) == number
+
+
+def test_a_container_with_an_address_of_its_own_is_reached_at_its_own_port():
+    """A Proxmox container publishes nothing on the host: another number would lead nowhere."""
+    w, adapter, *_ = app()
+    lxc = w.model_copy(update={"runtime": "proxmox-lxc"})
+    assert "address of its own" in str(porting.fixed(lxc, adapter))
+    assert not porting.fixed(w, adapter)
+
+
+def test_the_port_of_the_sign_in_is_not_chosen_yet():
+    """The entry asks it at that port, and OpsTend and applications hold its address."""
+    w, adapter, *_ = app()
+    identity = adapter.model_copy(update={"provides": ["identity"]})
+    assert "cannot be changed yet" in str(porting.fixed(w, identity))
+
+
+@pytest.mark.parametrize("number", [47500, 47599])
+def test_the_ports_opstend_passes_on_are_its_own(number):
+    w, _adapter, _web, key, _number = app()
+    with pytest.raises(ValueError, match="used by OpsTend"):
+        porting.changed(w, {key: number})
+    assert number in host_forward.NODE_PORTS
+    assert porting.changed(w, {key: 47600}) and porting.changed(w, {key: 47499})
+
+
+def test_a_published_application_s_entry_follows_in_the_same_job(client):
+    """An entry on another host asks at the old number until it is brought up to date."""
+    [port] = client.get("/api/workloads/kuma").json()["ports"]
+
+    def steps():
+        asked = ask(client, ports={port["key"]: 9000})
+        assert asked.status_code == 200, asked.text
+        return [s["action"] for s in asked.json()["steps"]]
+
+    for publication in client.rt.store.list("publication"):
+        client.rt.store.delete("publication", publication["id"])
+    assert steps() == ["workload.configure"]
+    entry = {
+        **client.rt.store.get("workload", "kuma"),
+        "id": "gate",
+        "adapter": "caddy-public-entry",
+    }
+    client.rt.store.put("workload", "gate", {**entry, "state": "running", "wiring": []})
+    client.rt.store.put(
+        "publication",
+        "p",
+        {"id": "p", "workload_id": "kuma", "state": "live", "hostname": "kuma.example.org"},
+    )
+    assert steps() == ["workload.configure", "entry.apply"]

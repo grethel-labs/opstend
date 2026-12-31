@@ -35,6 +35,7 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
+from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import joined, tr, translate
 from opstend.memory_guard import events as memory_events
 from opstend.security.catalog import approved_images
@@ -1487,6 +1488,18 @@ def routes(
             if x.state == WorkloadState.RUNNING and any(u.provider == w.id for u in x.wiring)
         ]
 
+    def behind_the_entry(w: Workload) -> bool:
+        """Whether a public entry leads to `w` and runs, so that the job can bring it along."""
+        entries = entry_service.entries(rt.store, dict(rt.adapters()))
+        return (
+            bool(entries)
+            and all(e.state == WorkloadState.RUNNING for e in entries)
+            and any(
+                end.kind == "workload" and end.workload == w.id
+                for end in map(endpoint_of, rt.store.list("publication"))
+            )
+        )
+
     def typed_by_a_person(
         adapter: Adapter, settings: dict[str, Any], secrets: dict[str, str]
     ) -> None:
@@ -2346,6 +2359,8 @@ def routes(
         step = Step(action="workload.configure", params=params)
         steps = await corrected(w, step) if w.state == WorkloadState.FAILED else [step]
         if moved and w.state != WorkloadState.FAILED:
+            if behind_the_entry(w):  # an entry on another host asks at the old number
+                steps += [Step(action="entry.apply", params={})]
             steps += [
                 Step(action="workload.rewire", params={"workload": x.id, "after_port": w.id})
                 for x in consumers(w)

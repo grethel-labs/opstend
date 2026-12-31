@@ -396,10 +396,10 @@ On the application's page, under Settings, each service has its memory limit. A 
 On the application's page, under Settings, each published port can be given another number on the server, or be reset to the one the application suggests. Inside, the application keeps its own port.
 
 - A change of the port alone is a job that names old and new port. No copy is tried and the data is not touched: the application is stopped for a moment, and if the new port does not answer, the old one comes back.
-- Bookmarks, and apps on phones or televisions that use the old port, need the new one. The public entry, the links on OpsTend's pages and the monitoring follow by themselves.
+- Bookmarks, and apps on phones or televisions that use the old port, need the new one. Where the application is published, the same job brings the public entry up to date; the links on OpsTend's pages and the monitoring follow by themselves.
 - Applications that use this one are connected again by steps of the same job. If one of them fails, the new port stays, the job names that application, and OpsTend proposes it again.
 - A port that something else on the host holds is refused before the job is made. Only a person chooses a port, not an AI program.
-- Not changeable yet: the public entry, secrets management, the vulnerability data, AI engines, and applications with a virtual machine of their own. An application with a chosen port cannot move into a virtual machine until the port is reset.
+- Not changeable yet: the public entry, the sign-in service, secrets management, the vulnerability data, AI engines, and applications in a Proxmox container or a virtual machine of their own, which are reached at their own address. An application with a chosen port cannot move into one of those until the port is reset.
 
 ## Remove an application and get back to its data
 
