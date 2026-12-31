@@ -7,12 +7,13 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
 META = "followed_addresses"  # node id -> the confirmed address
 HISTORY = "address_moves"  # node id -> [[time, old, new], …]
+PUSH = "push_subscription"  # documents: the browsers that are sent messages (`webpush`)
 
 
 def of(store: Any, node_id: str, configured: str) -> str:
@@ -91,3 +92,34 @@ def refusal(new: str, old: str, network: str, taken: set[str]) -> str:
     if ip not in lan or ipaddress.IPv4Address(old) not in lan:
         return "other-network"
     return ""
+
+
+def _ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(text)
+    except ValueError:
+        return None
+
+
+def repointed(
+    docs: Iterable[dict[str, Any]], moves: Mapping[str, str], held: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """The subscriptions whose `origin` is the IP address a node left (`moves`: old to new),
+    with the new one; scheme and port stay. A name stays, and so does an address some node
+    holds now (`held`)."""
+    taken = {_ip(a) for a in held}
+    wanted = {ip: new for old, new in moves.items() if (ip := _ip(old)) and ip not in taken}
+    changed = []
+    for doc in docs:
+        try:
+            parts = urlsplit(doc["origin"])
+            ip, port = _ip(parts.hostname or ""), parts.port
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue  # one unreadable subscription stops neither a recovery nor a follow
+        if ip is None or ip not in wanted:
+            continue
+        host = f"[{wanted[ip]}]" if ":" in wanted[ip] else wanted[ip]
+        if port is not None:
+            host = f"{host}:{port}"
+        changed.append({**doc, "origin": f"{parts.scheme}://{host}"})
+    return changed

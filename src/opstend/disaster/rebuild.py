@@ -202,10 +202,14 @@ def restore(
     identity._save_membership([me], {}, founder=True)
 
     node = store.get("node", me) or {}
+    old = str(node.get("address") or "")
     labels = {k: v for k, v in node.get("labels", {}).items()
               if k not in ("external", "trust", "voter", LOST)}  # fmt: skip
     node.update(address=address, labels=labels, voter=True, state="healthy", host_id=None)
     store.put("node", me, node)
+    held = [str(n.get("address") or "") for n in store.list("node")]
+    for doc in addresses.repointed(store.list(addresses.PUSH), {old: address}, held):
+        store.put(addresses.PUSH, doc["id"], doc)
     _set_lost(store, set(nodes) - {me})
     interrupted, cancelled = _end_jobs(store, from_copy=True)
     _new_history(
