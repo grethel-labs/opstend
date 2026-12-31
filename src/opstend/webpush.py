@@ -27,7 +27,9 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF, HKDFExpand
 
-KIND = "push_subscription"  # store: one per browser
+from opstend.cluster import addresses
+
+KIND = addresses.PUSH  # store: one per browser
 VAPID_SECRET = "webpush-vapid"  # noqa: S105 - the id of a secret: the cluster's private key
 RECORD_SIZE = 4096
 TTL = 24 * 3600  # a message the browser does not fetch within a day is dropped

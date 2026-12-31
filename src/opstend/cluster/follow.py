@@ -579,6 +579,15 @@ async def _record(rt: Runtime, node_id: str, new: str) -> None:
         )
 
 
+async def links_follow(rt: Runtime, moves: dict[str, tuple[str, str]]) -> None:
+    """Push messages of browsers subscribed at a moved node's address lead to its new one.
+    Called once all of `moves` (node -> old, new) are recorded."""
+    held = [str(n.get("address") or "") for n in rt.store.list("node")]
+    changed = addresses.repointed(rt.store.list(addresses.PUSH), dict(moves.values()), held)
+    for doc in changed:
+        await rt.write({"op": "put", "kind": addresses.PUSH, "id": doc["id"], "data": doc})
+
+
 async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     node_id, old, new = str(params["node"]), str(params["old"]), str(params["new"])
     if rt.my_address() == old:
@@ -589,6 +598,7 @@ async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> N
             raise JobError(tr("The machine changed since this was proposed."))
         await _remember(rt, node_id, old, new)
     await _record(rt, node_id, new)
+    await links_follow(rt, {node_id: (old, new)})
     await moved_machines(rt, {node_id: (old, new)}, params, approved_by)
     rt.audit.record(
         approved_by, "cluster.address_followed", f"node/{node_id}", detail={"old": old, "new": new}
@@ -626,6 +636,7 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
             raise JobError(tr("The node does not answer at the new address; nothing changed."))
         await _remember(rt, node_id, old, new)
     await _record(rt, node_id, new)
+    await links_follow(rt, {node_id: (old, new)})
     doc = rt.store.get("workload", workload) or doc
     moved = {**(doc.get("guest") or {}), "address": new}
     await rt.write(
