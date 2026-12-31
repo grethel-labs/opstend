@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from opstend.core import inflight
 from opstend.core.jobs import JobError
-from opstend.i18n import said, tr
+from opstend.i18n import joined, said, tr
+from opstend.logtext import one_line
 from opstend.workloads.backends import Can, Kind, Traits
 from opstend.workloads.backends.podman import PodmanBackend
 
@@ -328,7 +329,7 @@ class GuestBackend(PodmanBackend):
             node = await self.fleet.join(name, ip, host_public, setup_private)
             await self.fleet.drop_setup_login(ip, host_public, setup_private)
         except BaseException as exc:
-            clean = await inflight.to_the_end(self._undo(server, made, node.get("node_id")))
+            clean = await inflight.to_the_end(self._undo(server, name, made, node.get("node_id")))
             # A refusal by the server took its own work back; a command that did not come
             # back may still have made the guest.
             left = not clean or (not made and not isinstance(exc, JobError))
@@ -341,14 +342,20 @@ class GuestBackend(PodmanBackend):
                         reason=said(exc, 300),
                     )
                 )
+            if left and made and isinstance(error, JobError):
+                still = tr("The virtual machine {name} is still on its server.", name=name)
+                error = JobError(joined([error.args[0], still], " "))
             if left:
                 error.left_behind = True  # type: ignore[attr-defined]
+                error.left = made  # type: ignore[attr-defined]  # for whoever cleans it up
             if error is exc:
                 raise
             raise error from exc
         return Made(name, ip, str(node["node_id"]), str(node["host_id"]), made)
 
-    async def _undo(self, server: str, made: dict[str, Any], node_id: str | None) -> bool:
+    async def _undo(
+        self, server: str, name: str, made: dict[str, Any], node_id: str | None
+    ) -> bool:
         """Take away what was made; False when something of it could not be."""
         clean = True
         if node_id:
@@ -359,9 +366,11 @@ class GuestBackend(PodmanBackend):
                 clean = False
         if made:
             try:
-                await self.fleet.on_server(server, {"action": "remove", **_ident(made)}, 300)
+                request = {"action": "remove", **_ident(made), "name": name,
+                           "mac": str(made.get("mac") or "")}  # fmt: skip
+                await self.fleet.on_server(server, request, 300)
             except Exception as exc:
-                log.warning("removing the guest failed: %s", exc)
+                log.warning("removing the guest failed: %s", one_line(exc))
                 clean = False
         return clean
 

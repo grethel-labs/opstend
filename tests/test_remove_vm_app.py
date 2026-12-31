@@ -492,41 +492,49 @@ def test_the_libvirt_server_destroys_only_its_own_and_says_when_it_stays(
 
 
 @pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
-async def test_a_server_of_the_release_before_is_asked_again_without_the_card(monkeypatch, runtime):
-    """While a fleet is updated node by node, a half-made machine is still taken away: the
-    clean-up asks nobody before, and an older server refuses a field it does not know."""
+async def test_a_server_too_old_to_say_which_machine_is_meant_is_not_asked_for_less(
+    monkeypatch, runtime
+):
+    """It would go by the number or the name alone. Refused before anything is changed."""
     world = World(monkeypatch, runtime)
-    world.put(runtime=world.runtime, host_id="linux:a", guest=world.guest)  # not there yet
-    w = Workload.model_validate(world.doc())
-    asked: list[dict[str, Any]] = []
+    asked: list[str] = []
 
     async def older(rt, server, request, timeout, command):
-        asked.append(request)
-        if "mac" in request:
-            raise JobError(f"{server} refused: invalid request: mac")
-        world.vm = None
-        return {"removed": True}
+        asked.append(request["action"])
+        field = "action" if request["action"] == "look" else "mac"
+        raise JobError(f"The server refused: invalid request: {field}")
 
     monkeypatch.setattr(directory_vm, "on_server", older)
-    await guests.unmake(world.rt, w, world.guest, purge=True)
-    assert world.vm is None and len(asked) == 2
-    assert asked[1] == {k: v for k, v in asked[0].items() if k != "mac"}
+    with pytest.raises(Untouched, match="Update OpsTend on server first"):
+        await world.remove()
+    assert world.untouched() and asked == ["look"]
+    # The way back of a move and "Clean up" ask nobody before.
+    world.put(runtime=world.runtime, host_id="linux:a", guest=world.guest)
+    w = Workload.model_validate(world.doc())
+    with pytest.raises(Untouched, match="Update OpsTend on server first"):
+        await guests.unmake(world.rt, w, world.guest, purge=True)
+    params = {"workload": "mqtt", "purge": True}
+    with pytest.raises(Untouched, match="Update OpsTend on server first"):
+        await guests.action(world.rt, "unmake", params)
+    assert world.untouched() and set(asked) == {"look"}
 
 
 async def test_any_other_refusal_of_the_server_is_not_asked_again(monkeypatch):
     world = World(monkeypatch)
     world.put(runtime=world.runtime, host_id="linux:a", guest=world.guest)  # not there yet
     w = Workload.model_validate(world.doc())
-    asked: list[dict[str, Any]] = []
+    asked: list[str] = []
 
     async def refuses(rt, server, request, timeout, command):
-        asked.append(request)
+        asked.append(request["action"])
+        if request["action"] == "look":
+            return {"exists": True, **(world.vm or {})}
         raise JobError("VM 9700 is still there after removing it")
 
     monkeypatch.setattr(directory_vm, "on_server", refuses)
     with pytest.raises(JobError, match="still there"):
         await guests.unmake(world.rt, w, world.guest, purge=True)
-    assert len(asked) == 1
+    assert asked == ["look", "remove"]
 
 
 @pytest.mark.parametrize(("rounds", "state"), [(2, "healthy"), (99, "healthy"), (99, "offline")])

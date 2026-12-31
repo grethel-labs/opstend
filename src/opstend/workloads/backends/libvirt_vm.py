@@ -27,7 +27,7 @@ from opstend.libvirt_vm import parse_domifaddr
 from opstend.logtext import one_line
 from opstend.workloads.backends import Can, Traits, vm
 from opstend.workloads.backends.podman import no_gateway
-from opstend.workloads.backends.proxmox_vm import RuntimeFleet, remove_on_server
+from opstend.workloads.backends.proxmox_vm import RuntimeFleet
 from opstend.workloads.models import Workload
 
 NAME = "libvirt-vm"
@@ -321,7 +321,7 @@ class LibvirtVmBackend(vm.GuestBackend):
             return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "name": guest.name, "mac": guest.mac}
-        await remove_on_server(self.fleet, guest.server, request)
+        await self.fleet.on_server(guest.server, request, 300)
         return False
 
     # --- power ---------------------------------------------------------------------

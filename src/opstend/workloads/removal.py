@@ -148,17 +148,11 @@ async def check(rt: Any, w: Workload) -> dict[str, Any]:
 async def _machine(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
     """The machine `guest` may go only when nothing else runs in it and it is shown, by its
     record here and by what its server says of it, to be the one made for `w`."""
-    proxmox = guest.get("kind") == "proxmox-vm" or (w.runtime == "proxmox-vm")
-    foreign = tr(
-        "Nothing was deleted: the virtual machine {machine} cannot be shown to be the one "
-        "OpsTend made for {name}. Look at it on its server.",
-        machine=str(guest.get("vmid") or guest.get("domain") or ""),
-        name=w.name,
-    )
+    guests.refuse_unknown(w, guest)
     node = rt.store.get("node", str(guest.get("node") or ""))
     if node is not None:
         if node.get("host_id") != guest.get("host"):
-            raise Untouched(foreign)
+            raise Untouched(_foreign(w, guest))
         blockers = rt.removal_plan(node["id"], leaving=w.id)["blockers"]
         if blockers:
             raise Untouched(
@@ -169,15 +163,33 @@ async def _machine(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
                     why=" ".join(blockers),
                 )
             )
+    await on_its_server(rt, w, guest)
+
+
+def _foreign(w: Workload, guest: dict[str, Any]) -> str:
+    return tr(
+        "Nothing was deleted: the virtual machine {machine} cannot be shown to be the one "
+        "OpsTend made for {name}. Look at it on its server.",
+        machine=str(guest.get("vmid") or guest.get("domain") or ""),
+        name=w.name,
+    )
+
+
+async def on_its_server(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
+    """Ask the server of the machine `guest` before anything of it is deleted: refused where
+    it cannot be shown to be the one made for `w`, or where the server cannot say."""
+    numbered = guest.get("vmid") is not None  # so it is known on Proxmox VE, by its name else
     request = (
-        {"action": "look", "vmid": guest.get("vmid")}
-        if proxmox
+        {"action": "look", "vmid": guest["vmid"]}
+        if numbered
         else {"action": "look", "name": guest.get("name")}
     )
-    command = proxmox_vm.COMMAND if proxmox else libvirt_vm.COMMAND
+    command = proxmox_vm.COMMAND if numbered else libvirt_vm.COMMAND
     try:
         fleet = proxmox_vm.RuntimeFleet(rt, command=command)
         found = await fleet.on_server(str(guest.get("server") or ""), request, 120)
+    except proxmox_vm.TooOld as exc:
+        raise Untouched(tr("Nothing was deleted. {why}", why=said(exc, 300))) from exc
     except Exception as exc:
         raise Untouched(
             tr(
@@ -195,9 +207,34 @@ async def _machine(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
     if found.get("ours") and (same_mac or (not mac and same_name)):
         _destroyable(w, guest, found)
         return
+    if found.get("ours") and not mac and _renamed(rt, w, guest, found):
+        raise Untouched(
+            tr(
+                "Nothing was deleted: the virtual machine {machine} is now called {now}, not "
+                "{was}, so it cannot be told whether it is still that of {name}. If it is, "
+                "name it {was} again on its server and remove {name} once more. Or remove "
+                "{name} without its data and delete the machine on its server yourself.",
+                machine=str(guest.get("vmid") or guest.get("domain") or ""),
+                now=str(found.get("name") or ""),
+                was=str(guest.get("name") or ""),
+                name=w.name,
+            )
+        )
     if not same_name and not same_mac:
         return  # another machine has its number now: that one is left alone
-    raise Untouched(foreign)
+    raise Untouched(_foreign(w, guest))
+
+
+def _renamed(rt: Any, w: Workload, guest: dict[str, Any], found: dict[str, Any]) -> bool:
+    """Of a machine with another name, where no network card is on record: whether it may
+    still be that of `w`. Not when it says whose it is, or is recorded for another one."""
+    if app := found.get("app"):
+        return bool(app == w.id)
+    where = ("server", "vmid")
+    return not any(
+        x["id"] != w.id and all((x.get("guest") or {}).get(k) == guest.get(k) for k in where)
+        for x in rt.store.list("workload")
+    )
 
 
 def _destroyable(w: Workload, guest: dict[str, Any], found: dict[str, Any]) -> None:
@@ -233,6 +270,7 @@ def _volumes(w: Workload) -> set[str]:
 
 async def _old(rt: Any, w: Workload, record: relocate.Relocation) -> None:
     before = Workload.model_validate(record.before)
+    guests.refuse_unknown(before, before.guest)
     if traits_of(before.runtime).own_machine and before.guest:
         if not guests.also_on(rt, before, before.guest):
             await _machine(rt, before, before.guest)

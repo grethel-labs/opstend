@@ -359,7 +359,11 @@ def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None
         if closed.get("blocked"):
             host = name_of(rt.store, server_host)
             raise JobError(guest_reach.closed_text(target.workload, host, closed["blocked"]))
-        made = await guests.make(rt, target.workload, server_host)
+        try:
+            made = await guests.make(rt, target.workload, server_host)
+        except BaseException as exc:
+            target.left = getattr(exc, "left_guest", {})
+            raise
         target.workload.host_id = made["host"]
         target.workload.guest = made["guest"]
         target.side = side_of(rt, made["host"])[0]
@@ -562,8 +566,10 @@ class Relocate:
             # The job was ended (or the service stops): it is not moving any more.
             ended = Workload.model_validate(doc)
             ended.message = tr("Ended before the move was finished.")
-            ended.remember_texts("message")
             try:
+                if stays := await asyncio.shield(self._left(w, target, days)):
+                    ended.message = joined([ended.message, *stays], " ")
+                ended.remember_texts("message")
                 await asyncio.shield(self._save(ended.model_dump(mode="json")))
                 await asyncio.shield(over(rt.write, w.id))
             except Exception as exc:  # the job was ended: that is what goes on
@@ -572,9 +578,13 @@ class Relocate:
         except Exception as exc:
             failed = Workload.model_validate({**doc, "state": doc["state"]})
             failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)
+            stays = await self._left(w, target, days)
+            failed.message = joined([failed.message, *stays], " ")
             failed.remember_texts("message")
             await self._save(failed.model_dump(mode="json"))
             await over(rt.write, w.id)
+            if stays:
+                raise JobError(failed.message) from exc
             raise
         result.message = moved_text(result.message, rt.store, w)
         target.workload.message = result.message
@@ -588,6 +598,37 @@ class Relocate:
             notes.append(silent)
         noted = {NOTE: joined(notes, " ")} if notes else {}
         return {"workload": w.id, "runtime": runtime, "state": result.state, **noted}
+
+    async def _left(self, w: Workload, target: Any, days: int) -> list[str]:
+        """The machine a failed move could not take away again gets its "Clean up"; what is
+        said of it, nothing where there is none."""
+        guest = getattr(target, "left", None)
+        if not guest:
+            return []
+        host = name_of(self.rt.store, w.host_id or "")
+        text = tr(
+            "The virtual machine made for the move is still there on {host}. "
+            "“Clean up” removes it.",
+            host=host,
+        )
+        record = relocate.Relocation(
+            workload=w.id,
+            from_runtime=runtime_of(w),
+            to_runtime=target.runtime,
+            from_host=w.host_id or "",
+            to_host=str(guest["host"]),
+            state=relocate.State.LEFT,
+            started_at=relocate.now().isoformat(),
+            hold_days=days,
+            before=w.model_dump(mode="json"),
+            guest=guest,
+            never_used=True,  # the application runs in its old place, with all its data
+            message=text,
+        )
+        await self.rt.write(
+            {"op": "put", "kind": relocate.KIND, "id": w.id, "data": record.model_dump(mode="json")}
+        )
+        return [text, *([target.left_why] if target.left_why else [])]
 
     async def _save(self, doc: dict[str, Any]) -> None:
         await self.rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})

@@ -1,0 +1,32 @@
+{
+ "Nothing was changed: {name} runs in “{runtime}”, which this version of OpsTend does not know. Update OpsTend on every node, then try again.": {
+  "de": "Nichts wurde geändert: {name} läuft in „{runtime}“, und das kennt diese Version von OpsTend nicht. Aktualisiere OpsTend auf jedem Knoten und versuche es dann erneut.",
+  "es": "No se ha cambiado nada: {name} se ejecuta en «{runtime}», que esta versión de OpsTend no conoce. Actualiza OpsTend en todos los nodos e inténtalo de nuevo.",
+  "fr": "Rien n'a été modifié : {name} s'exécute dans « {runtime} », que cette version d'OpsTend ne connaît pas. Mettez à jour OpsTend sur chaque nœud, puis réessayez.",
+  "it": "Non è stato modificato nulla: {name} è in esecuzione in “{runtime}”, che questa versione di OpsTend non conosce. Aggiorna OpsTend su ogni nodo, poi riprova."
+ },
+ "Nothing was deleted. {why}": {
+  "de": "Nichts wurde gelöscht. {why}",
+  "es": "No se ha eliminado nada. {why}",
+  "fr": "Rien n'a été supprimé. {why}",
+  "it": "Non è stato eliminato nulla. {why}"
+ },
+ "Nothing was deleted: the virtual machine {machine} is now called {now}, not {was}, so it cannot be told whether it is still that of {name}. If it is, name it {was} again on its server and remove {name} once more. Or remove {name} without its data and delete the machine on its server yourself.": {
+  "de": "Nichts wurde gelöscht: Die virtuelle Maschine {machine} heißt jetzt {now} statt {was}. Darum lässt sich nicht sagen, ob sie noch die von {name} ist. Wenn ja, gib ihr auf ihrem Server wieder den Namen {was} und entferne {name} noch einmal. Oder entferne {name} ohne die Daten und lösche die Maschine selbst auf ihrem Server.",
+  "es": "No se ha eliminado nada: la máquina virtual {machine} ahora se llama {now} y no {was}, así que no se puede saber si sigue siendo la de {name}. Si lo es, vuelve a ponerle el nombre {was} en su servidor y quita {name} otra vez. O quita {name} sin sus datos y elimina tú la máquina en su servidor.",
+  "fr": "Rien n'a été supprimé : la machine virtuelle {machine} s'appelle maintenant {now} et non {was}. On ne peut donc pas savoir si c'est encore celle de {name}. Si c'est le cas, redonnez-lui le nom {was} sur son serveur et supprimez {name} une nouvelle fois. Ou supprimez {name} sans ses données et supprimez vous-même la machine sur son serveur.",
+  "it": "Non è stato eliminato nulla: la macchina virtuale {machine} ora si chiama {now} e non {was}, quindi non si può sapere se è ancora quella di {name}. Se lo è, ridalle il nome {was} sul suo server e rimuovi {name} ancora una volta. Oppure rimuovi {name} senza i suoi dati ed elimina tu la macchina sul suo server."
+ },
+ "The virtual machine {name} is still on its server.": {
+  "de": "Die virtuelle Maschine {name} ist noch auf ihrem Server.",
+  "es": "La máquina virtual {name} sigue en su servidor.",
+  "fr": "La machine virtuelle {name} est encore sur son serveur.",
+  "it": "La macchina virtuale {name} è ancora sul suo server."
+ },
+ "Update OpsTend on {server} first, then try again: its version cannot make sure which virtual machine is meant.": {
+  "de": "Aktualisiere OpsTend auf {server} und versuche es dann erneut: Seine Version kann nicht sicherstellen, welche virtuelle Maschine gemeint ist.",
+  "es": "Actualiza primero OpsTend en {server} e inténtalo de nuevo: su versión no puede asegurar a qué máquina virtual se refiere.",
+  "fr": "Mettez d'abord à jour OpsTend sur {server}, puis réessayez : sa version ne peut pas s'assurer de quelle machine virtuelle il s'agit.",
+  "it": "Aggiorna prima OpsTend su {server}, poi riprova: la sua versione non può accertare quale macchina virtuale si intende."
+ }
+}

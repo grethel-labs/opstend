@@ -105,7 +105,9 @@ async def test_boot_unmake_and_purge(monkeypatch):
     await guests.action(rt, "unmake", {"workload": w.id})
     assert api.status == "stopped" and fleet.calls == []  # kept, with its data
     await guests.action(rt, "unmake", {"workload": w.id, "purge": True})
-    assert [c[0] if c[0] != "server" else c[2] for c in fleet.calls] == ["remove_node", "remove"]
+    steps = [c[0] if c[0] != "server" else c[2] for c in fleet.calls]
+    assert set(steps[:-2]) == {"look"}  # which one it is, before anything goes
+    assert steps[-2:] == ["remove_node", "remove"]
     with pytest.raises(JobError):
         await guests.action(rt, "nothing", {"workload": w.id})
     with pytest.raises(JobError, match="no application"):

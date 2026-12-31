@@ -85,7 +85,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guests.py", "make"): [PVE],
     ("workloads/guests.py", "unmake"): [PVE, PVE],
     ("workloads/lost.py", "asker"): [PVE],
-    ("workloads/removal.py", "_machine"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
 }
 # Read otherwise: the web app, which gets the answers from the API.

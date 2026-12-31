@@ -199,7 +199,9 @@ def test_the_machine_is_looked_at_again_right_before_it_is_deleted(
             portal.call(guests.discard_machine, rt, w, 105)
     else:
         portal.call(guests.discard_machine, rt, w, 105)
-    assert asked == [{"action": "remove_unfinished", "vmid": 105, "name": NAME}]
+    assert asked == [
+        {"action": "remove_unfinished", "vmid": 105, "name": NAME, "app": "adminer", "fleet": ""}
+    ]
     assert (rt.store.get("workload", "adminer") is None) == discarded
 
 
