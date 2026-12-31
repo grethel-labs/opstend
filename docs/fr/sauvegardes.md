@@ -242,6 +242,14 @@ plus récente – chiffrée pour le code de récupération – y part aussi, mar
 
 ## Hors du parc
 
+Le Directory qu'OpsTend exécute dans sa propre VM va aussi aux emplacements de stockage :
+la sauvegarde nocturne des données et la copie hebdomadaire de son état complet (avec les
+clés de l'autorité de certification ; il s'arrête un court instant pour cela). Pour revenir :
+d'abord **Ce qui existe → Récupérer**, puis exécutez le Directory dans sa propre VM depuis
+cette copie, avec le même nom et la même adresse. OpsTend ne sauvegarde pas un Directory
+qu'il n'exploite pas.
+Le [Directory dans sa propre VM](../managed-directory.md#the-whole-state) (en anglais).
+
 Les sauvegardes sur vos propres machines ne servent à rien quand elles sont toutes perdues,
 brûlent ou sont volées. Sous **Paramètres → Stockage**, vous tenez une liste
 d'**emplacements de stockage**, et la sauvegarde la plus récente de chaque application est
@@ -332,13 +340,6 @@ une sauvegarde à part entière (*Ramenée de l'extérieur*), à côté de la sa
 provient si celle-ci est encore conservée, qui reste telle quelle. Sur une machine neuve
 sans OpsTend, la [reprise après sinistre](reprise-apres-sinistre.md) lit chaque type
 d'emplacement.
-
-Le Directory qu'OpsTend exécute dans sa propre VM va aussi aux emplacements de stockage :
-la sauvegarde nocturne des données et la copie hebdomadaire de son état complet (avec les
-clés de l'autorité de certification ; il s'arrête un court instant pour cela). Pour revenir :
-d'abord **Ce qui existe → Récupérer**, puis exécutez le Directory dans sa propre VM depuis
-cette copie, avec le même nom et la même adresse. OpsTend ne sauvegarde pas un Directory
-qu'il n'exploite pas.
 
 **Configuration la plus sûre :** donnez à OpsTend une clé qui peut écrire mais pas
 supprimer, et activez le verrouillage d'objets (object lock) du bucket (ou lancez le

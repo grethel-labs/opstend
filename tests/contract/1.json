@@ -1713,6 +1713,8 @@
     "gateway",
     "memory_mb",
     "nameservers",
+    "newer_data",
+    "restore",
     "server",
     "storage"
    ]
