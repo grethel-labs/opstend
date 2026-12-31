@@ -262,6 +262,7 @@ class LibvirtVmBackend(vm.GuestBackend):
         )  # fmt: skip
 
     numbered = False  # a machine is known by its name
+    command = COMMAND
 
     async def machines(self, w: Workload, host_id: str) -> list[vm.Machine]:
         """What the server of `host_id` has under the name of `w`'s machine."""
@@ -289,6 +290,10 @@ class LibvirtVmBackend(vm.GuestBackend):
                 disks_gb=tuple(int(there[k]) for k in ("disk_gb", "data_gb") if there.get(k)),
             )
         ]  # fmt: skip
+
+    async def stopped(self, w: Workload, host_id: str) -> list[int]:
+        """None beside a new one: a name is there once, and a creation says it is taken."""
+        return []
 
     def ref_of(self, guest: dict[str, Any]) -> str:
         return str(guest.get("mac") or "")

@@ -86,6 +86,9 @@ class Traits:
     own_machine: bool = False
     # That machine is reached only through its server, which passes the ports on.
     behind_server: bool = False
+    # Installing again replaces a machine that a failed installation left unfinished. Where
+    # it does not, the failed installation is discarded first, which takes it along.
+    replaces_unfinished: bool = False
     # Its ports are open on the server itself, beside those of the server and of others.
     shares_host_ports: bool = False
     # Its volumes are folders of the server, which sees whether they are there and whose.
