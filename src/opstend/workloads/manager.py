@@ -449,6 +449,7 @@ class _Before:
     there: frozenset[str] = frozenset()
     running: frozenset[str] = frozenset()
     undone: bool = False
+    replaced: bool = False  # a new container took the place of one that was there, and stays
 
     def had(self, name: str) -> bool:
         return not self.known or name in self.there
@@ -473,6 +474,7 @@ async def _undo(done: list[Command], runner: Runner, before: _Before) -> None:
     before.undone = True
     started = {name for c in done if (name := podman_backend.started(c.argv))}
     stay = {name for name in started if before.had(name)}
+    before.replaced = bool(stay)
     networks = False
     for prev in reversed(done):
         if not prev.undo or (podman_backend.is_podman(prev.undo) and prev.undo[-1] in stay):
@@ -527,6 +529,11 @@ async def _make_room(name: str, runner: Runner) -> bool:
     return there
 
 
+class PutBack(RuntimeError):
+    """A plan failed, and every container that ran before it was looked at and runs: the
+    same ones, not one of them made anew."""
+
+
 async def execute(
     plan: list[Command],
     runner: Runner,
@@ -541,7 +548,11 @@ async def execute(
     try:
         return await _execute(plan, runner, vault, log, before, host_name)
     except RuntimeError as exc:
-        if not before.undone or not (more := await _not_as_before(runner, before)):
+        if not before.undone:
+            raise
+        if not (more := await _not_as_before(runner, before)):
+            if before.known and before.running and not before.replaced:
+                raise PutBack(*exc.args) from exc
             raise
         why = i18n.said(exc, 500)
         raise RuntimeError(i18n.joined([why, more], " " if why.endswith(".") else ". ")) from exc

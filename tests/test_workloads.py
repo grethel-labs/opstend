@@ -668,6 +668,9 @@ async def failed_plan(w, host):
 
     with pytest.raises(RuntimeError, match="disk full") as failed:
         await manager.execute(podman_plan(w, "10.0.0.5", []), host, NoVault())
+    # Only where the very containers from before were seen running.
+    as_before = bool(host.containers) and set(host.containers.values()) == {"old"}
+    assert isinstance(failed.value, manager.PutBack) is (as_before and not host.blind)
     return str(failed.value)
 
 
