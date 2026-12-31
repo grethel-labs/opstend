@@ -6006,8 +6006,9 @@ class LiveBackend:
             )
             if p.get("ports"):
                 target = await self._repointed(ops, current, target, p["ports"])
+                # A failed one is not started here: the step after this one deploys it.
                 if not (p["settings"] or p["secrets"] or p.get("subscriptions")
-                        or p.get("memory") or p.get("removed")):  # fmt: skip
+                        or p.get("memory") or p.get("removed") or p.get("failed")):  # fmt: skip
                     return dict(await ops.repoint(current, target))
             if p.get("failed"):
                 await self._save_workload(target.model_dump(mode="json"))
