@@ -1,11 +1,8 @@
 # Who names a runtime outside the backends: file | function | lines | why.
 # `stage 1`: what its backend will be asked instead. `stays`: a reason that holds after that too.
 # Only gets shorter: strike with `python3 scripts/architecture.py --prune`.
-actions.py | LiveBackend._reshape | 1 | stage 1: images can be fetched ahead
 agent.py | - | 1 | stays: the name of a root command, not a runtime
 api/containers_api.py | chosen_runtime | 1 | stays: the stored form of the default runtime is empty
-api/workloads.py | made_on | 2 | stage 1: the backend says what an installation makes
-api/workloads.py | routes.preview | 1 | stage 1: the backend says what its isolation lacks
 api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished machine
 cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
 cli.py | main | 1 | stays: the name of a root command, not a runtime
@@ -28,10 +25,8 @@ workloads/guests.py | backend_of | 1 | stage 1: one contract for making and runn
 workloads/guests.py | make | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | unmake | 1 | stage 1: one contract for making and running a machine
 workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
-workloads/manager.py | address_refusal | 3 | stage 1: takes a fixed address and a gateway
 workloads/redefine.py | describe | 1 | stays: what an earlier version of one adapter did there; no backend knows
 workloads/relocate_job.py | Relocate._target | 1 | stays: the stored form of the default runtime is empty
-workloads/relocate_job.py | Relocate.preview | 1 | stage 1: which address the machine gets
 workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the default runtime is empty
 workloads/relocate_offers.py | - | 1 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/relocate_offers.py | Answer | 1 | stays: the offer is this one move, from Podman to Proxmox containers

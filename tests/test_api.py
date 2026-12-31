@@ -4,9 +4,11 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend.api import containers_api
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
+from opstend.workloads.backends import RUNTIMES
 
 
 @pytest.fixture
@@ -249,6 +251,25 @@ def test_a_chosen_host_without_room_or_devices_is_refused_like_an_automatic_one(
     proxmox = {**request, "devices": [], "host": "pve:home:node:nuc-a"}
     preview = client.post("/api/workloads/preview", json=proxmox).json()
     assert preview["host"] == "linux:nuc-a", preview
+
+
+@pytest.mark.parametrize(
+    "runtime", [None, "podman", "proxmox-lxc", "proxmox-vm", "libvirt-vm", "later"]
+)
+@pytest.mark.parametrize("why_not", ["", "The firewall is off."])
+def test_the_preview_says_what_is_weaker_than_with_podman(client, monkeypatch, runtime, why_not):
+    """Only of what it will run as: by choice, or where nobody chose and it is offered."""
+    monkeypatch.setattr(
+        containers_api,
+        "runtimes_for",
+        lambda rt, w, host_id: {**dict.fromkeys(RUNTIMES, ""), "proxmox-lxc": why_not},
+    )
+    request = {"adapter": "gitea", "id": "git", "name": "Gitea", "environment": "production"}
+    if runtime:
+        request["runtime"] = runtime
+    shown = client.post("/api/workloads/preview", json=request).json()
+    weaker = [i["ok"] for i in shown["isolation"] if "no_new_privs" in i["text"]]
+    assert weaker == ([False] if runtime in (None, "proxmox-lxc") and not why_not else [])
 
 
 def test_moving_beside_the_public_entry_is_not_refused_for_port_80(client):

@@ -447,7 +447,7 @@ class Relocate:
             there = w.model_copy(update={"runtime": runtime})
             more += await guest_reach.notes(self.rt, there, str(w.host_id))
         in_use = _port_in_use(w, self.rt.store)
-        dhcp = runtime == "proxmox-vm" and in_use
+        dhcp = backends.takes(runtime, backends.Can.OWN_GATEWAY) and in_use
         if not said["days"]:
             gone = tr(
                 "Move {name} from {old} to {new}. {down} The old copy is deleted as soon as "

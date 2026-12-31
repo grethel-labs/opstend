@@ -194,6 +194,15 @@ class ProxmoxVmBackend(vm.GuestBackend):
 
     # --- the guest -----------------------------------------------------------------
 
+    def makes(self, w: Workload, host: str) -> list[str]:
+        return [
+            tr(
+                "A virtual machine of its own is made for {name} on {host}.",
+                name=w.name,
+                host=host,
+            )
+        ]
+
     async def provision(
         self,
         w: Workload,

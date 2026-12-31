@@ -44,7 +44,6 @@ api.storage -> actions
 api.subscriptions_api -> openbao
 api.workloads -> actions
 api.workloads -> workloads.backends.podman
-api.workloads -> workloads.backends.proxmox_lxc
 api.workloads -> workloads.backends.vm
 api.workloads -> workloads.host_ufw
 api.workloads -> workloads.plan

@@ -201,17 +201,6 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
     return out
 
 
-def isolation_notes(w: Workload) -> list[str]:
-    """What is weaker than with Podman, for the preview."""
-    return [
-        tr(
-            "A container cannot be stopped from gaining rights through programs with special "
-            "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
-            "beyond the adapter's, so such a program gains nothing."
-        ),
-    ]
-
-
 # --- what a request holds -----------------------------------------------------------------------
 
 
@@ -559,6 +548,24 @@ class ProxmoxLxcBackend:
 
     # --- talking to the host agent -------------------------------------------------------------
 
+    def makes(self, w: Workload, host: str) -> list[str]:
+        return [
+            tr(
+                "Each service of {name} gets a system container of its own, made on {host}.",
+                name=w.name,
+                host=host,
+            )
+        ]
+
+    def isolation_notes(self, w: Workload) -> list[str]:
+        return [
+            tr(
+                "A container cannot be stopped from gaining rights through programs with special "
+                "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
+                "beyond the adapter's, so such a program gains nothing."
+            ),
+        ]
+
     async def call(
         self, runner: Runner, payload: dict[str, Any], *, timeout: float = 300, check: bool = True
     ) -> dict[str, Any]:
@@ -796,7 +803,7 @@ class ProxmoxLxcBackend:
                     tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
                 ) from exc
 
-    async def fetch_images(self, runner: Runner, w: Workload) -> None:
+    async def fetch_ahead(self, runner: Runner, w: Workload) -> None:
         units = deploy_request(w, [], False, "no")["units"]
         for unit in units:
             unit["secret_env"] = {}

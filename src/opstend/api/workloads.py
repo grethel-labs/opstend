@@ -77,7 +77,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import backend_for, proxmox_lxc, traits_of, vm
+from opstend.workloads.backends import backend_for, known, traits_of, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, doubted, other_host_away, storage_node
 from opstend.workloads.backups import (
@@ -141,15 +141,9 @@ class NoRoom(HTTPException):
 def made_on(w: Any, host: str) -> list[str]:
     """That a new installation makes a machine on the Proxmox server, and on which; on
     libvirt `guest_reach.notes` says it."""
-    if w.guest:
+    if w.guest or not known(w.runtime):
         return []
-    if w.runtime == "proxmox-vm":
-        return [tr("A virtual machine of its own is made for {name} on {host}.",
-                   name=w.name, host=host)]  # fmt: skip
-    if w.runtime == "proxmox-lxc":
-        return [tr("Each service of {name} gets a system container of its own, made on {host}.",
-                   name=w.name, host=host)]  # fmt: skip
-    return []
+    return backend_for(w).makes(w, host)
 
 
 def sentences(texts: Iterable[str]) -> str:
@@ -1239,13 +1233,10 @@ def routes(
             result["problems"] = [*result["problems"], str(exc.detail)]
         if result["runtime"]:
             w.runtime = result["runtime"]
+            weaker = backend_for(w).isolation_notes(w)  # with the default, Podman, nothing is
+            result["isolation"] += [{"ok": False, "text": n} for n in weaker]
         if refused := manager.address_refusal(w, server_addresses(result.get("host"))):
             result["problems"] = [*result["problems"], refused]
-        if result["runtime"] == "proxmox-lxc":
-            result["isolation"] = [
-                *result["isolation"],
-                *({"ok": False, "text": n} for n in proxmox_lxc.isolation_notes(w)),
-            ]
         if result.get("host"):
             said_there = await guest_reach.notes(rt, w, result["host"])
             if opens := await host_ufw.needed(rt, w, result["host"]):

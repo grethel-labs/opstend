@@ -88,7 +88,7 @@ from opstend.workloads import (
     superseded,
     thinning,
 )
-from opstend.workloads.backends import Can, backend_for, lacks, traits_of, vm, why_not
+from opstend.workloads.backends import Can, backend_for, known, lacks, traits_of, vm, why_not
 from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.backups import size_text
 from opstend.workloads.models import Environment, sandbox_start
@@ -6149,11 +6149,10 @@ class LiveBackend:
             return
         # While it still runs: what cannot be downloaded changes nothing. (Closing off
         # must not wait for a registry.)
-        if not closing and new.get("runtime") == "proxmox-lxc":
-            from opstend.workloads.backends import proxmox_lxc
-
+        wanted = Workload.model_validate(new)
+        if not closing and known(wanted.runtime):
             try:
-                await proxmox_lxc.backend({}).fetch_images(running, Workload.model_validate(new))
+                await backend_for(wanted).fetch_ahead(running, wanted)
             except Exception as exc:
                 raise Untouched(
                     tr(

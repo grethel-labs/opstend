@@ -224,6 +224,19 @@ def test_the_same_plan_again_replaces_the_units(running: Application) -> None:
     assert running.running() == dict.fromkeys(running.names, True)
 
 
+def test_images_can_be_fetched_while_it_runs(running: Application) -> None:
+    """A backend that does not fetch ahead does nothing; either way it runs on untouched."""
+    starts = running.page().count("start")
+    running.do(running.backend.fetch_ahead(running.runner, running.w))
+    assert running.running() == dict.fromkeys(running.names, True)
+    assert running.page().count("start") == starts
+
+
+def test_what_it_makes_and_what_is_weaker_are_sentences(running: Application) -> None:
+    said = running.backend.makes(running.w, "alpha") + running.backend.isolation_notes(running.w)
+    assert all(text.rstrip().endswith(".") for text in said)
+
+
 def test_a_move_can_make_the_units_in_this_runtime(
     stand: contract_stands.Stand, loop: asyncio.Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
