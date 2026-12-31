@@ -836,3 +836,23 @@ async def test_undoing_a_restore_keeps_the_passwords_that_open_the_copy(
     monkeypatch.setattr(directory_vm, "_on_server", server)
     await directory_vm.MakeVm(lost)._undo(settings(restore=restore_of), {"vmid": 9302})
     assert directory_realm.has_secret(lost, directory_realm.MANAGER_SECRET) is kept
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        "ghcr.io/grethel-labs/directory-freeipa@sha256:" + "b" * 64,
+        OLD_IMAGE,
+    ],
+    ids=["the mirror", "a copy made with the quay name"],
+)
+def test_a_restore_takes_a_pinned_image_from_either_registry(image):
+    req = directory_serve.Request(action="load-image", **SETTINGS, image=image, image_id="c" * 64)
+    assert req.checked().image == image
+
+
+def test_a_restore_takes_no_other_image():
+    foreign = "ghcr.io/someone/directory-freeipa@sha256:" + "b" * 64
+    req = directory_serve.Request(action="load-image", **SETTINGS, image=foreign, image_id="c" * 64)
+    with pytest.raises(ValueError):
+        req.checked()

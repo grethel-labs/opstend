@@ -69,8 +69,12 @@ TCP = "53, 80, 88, 389, 443, 464, 636"
 UDP = "53, 88, 464"
 HEALTHY_WITHIN_S = 1800
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-# A restore runs the image its copy was made with, and only one of FreeIPA's, pinned.
-PINNED = re.compile(r"^quay\.io/freeipa/freeipa-server(?::[\w.-]+)?@sha256:[0-9a-f]{64}$")
+# A restore runs the image its copy was made with, and only a pinned one of FreeIPA's:
+# from the Directory project's copy, or from quay.io, where earlier copies got it.
+PINNED = re.compile(
+    r"^(?:quay\.io/freeipa/freeipa-server|ghcr\.io/grethel-labs/directory-freeipa)"
+    r"(?::[\w.-]+)?@sha256:[0-9a-f]{64}$"
+)
 FQDN = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
 PASSWORD = re.compile(r"^[a-zA-Z0-9_+-]{24,128}$")
 
