@@ -1,0 +1,101 @@
+{
+ "_about": "Questions that ask for a change or do not, and texts that claim one (test_zorec_notice.py): sentences in the app's languages are data.",
+ "asks": [
+  [
+   "Restart the wiki",
+   "en"
+  ],
+  [
+   "Can you please delete that VM?",
+   "en"
+  ],
+  [
+   "Setze die Benachrichtigungssprache auf Deutsch",
+   "de"
+  ],
+  [
+   "Starte die Foto-App neu",
+   "de"
+  ],
+  [
+   "Reinícialo, por favor",
+   "es"
+  ],
+  [
+   "Redémarrez le wiki",
+   "fr"
+  ],
+  [
+   "Riavvialo",
+   "it"
+  ],
+  [
+   "Schmeiß mal eine Notizen-App drauf.",
+   "de"
+  ],
+  [
+   "Restart immich",
+   "de"
+  ]
+ ],
+ "plain": [
+  [
+   "Which of my backups are old?",
+   "en"
+  ],
+  [
+   "Is my data safe?",
+   "en"
+  ],
+  [
+   "Which switch port is the server on?",
+   "en"
+  ],
+  [
+   "Give me the links to my apps.",
+   "en"
+  ],
+  [
+   "Pourquoi la sauvegarde échoue-t-elle ?",
+   "fr"
+  ],
+  [
+   "Wann lief die letzte Sicherung?",
+   "de"
+  ],
+  [
+   "Ist das sicher?",
+   "de"
+  ],
+  [
+   "¿Para qué sirve la copia de seguridad?",
+   "es"
+  ],
+  [
+   "yes",
+   "en"
+  ]
+ ],
+ "claims": [
+  [
+   "The notification language is now set to German.",
+   "en"
+  ],
+  [
+   "Die Benachrichtigungssprache ist auf Deutsch eingestellt.",
+   "de"
+  ],
+  [
+   "El idioma está cambiado.",
+   "es"
+  ],
+  [
+   "La langue a été modifiée.",
+   "fr"
+  ],
+  [
+   "La lingua è stata cambiata.",
+   "it"
+  ]
+ ]
+}

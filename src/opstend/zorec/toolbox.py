@@ -258,6 +258,12 @@ def offer_lead(toolbox: Toolbox, *, agent: bool = False) -> str:
     )
 
 
+def changes(name: str) -> bool:
+    """Whether a tool of this name changes something."""
+    tool = BY_NAME.get(name)
+    return tool is not None and tool.changes
+
+
 async def targets(toolbox: Toolbox, tool: str) -> list[dict[str, Any]]:
     """The applications or VMs a changing tool can mean, with their catalog words."""
     session = toolbox._now()

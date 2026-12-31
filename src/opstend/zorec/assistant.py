@@ -36,7 +36,7 @@ from opstend.i18n import tr, trn
 from opstend.network.graph import explain
 from opstend.state import Fleet
 from opstend.zorec import agent as agent_loop
-from opstend.zorec import answering, providers, steps
+from opstend.zorec import answering, notice, providers, steps
 from opstend.zorec.agent import (
     AGENT_LOOK_RULE,
     AGENT_RULE,
@@ -1137,6 +1137,7 @@ class Zorec:
                 deeper=deeper,
             )
             answer.text = str(answer.text)  # in this language, whoever reads it later
+            answer.notice = str(notice.line("" if results else question, lang, history, answer))
         finally:
             i18n.current.reset(token)
         return answer
@@ -1344,6 +1345,7 @@ class ConsoleAnswer:
     commands: list[dict[str, str]]  # command, why, kind, decision
     model: str | None = None
     seconds: float | None = None
+    notice: str = ""  # see Answer.notice
 
 
 async def console_help(
@@ -1410,4 +1412,6 @@ async def console_help(
         text = agent_loop.wordless(reply.cut)
     if reply.cut and not silent:
         text = agent_loop.noted(text)
-    return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))
+    # Nothing runs here by itself: without a command to offer, nothing can happen.
+    line = "" if commands else notice.nothing(question, lang, history or [], reply.text)
+    return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1), line)

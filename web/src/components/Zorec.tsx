@@ -35,6 +35,7 @@ type Answer = {
   commands?: Cmd[];
   /** Who else a change could mean, each with the question that says so. */
   choices?: { label: string; question: string }[];
+  notice?: string;
   state?: "" | "missing-data" | "limit" | "offline";
   /** A diagnosis answered without the model, which can be asked to look closer. */
   deeper?: boolean;
@@ -696,6 +697,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                       ) : <Text text={m.text} />}
                     </Says>
                   )}
+              {!!m.answer?.notice && <p className="notice" data-testid="zorec-notice">{m.answer.notice}</p>}
               {m.role === "assistant" && m.answer && (
                 <div className="meta">
                   {m.answer.source === "model" ? <><Icon name="spark" size={12} />{m.answer.model}{m.answer.seconds != null && ` · ${m.answer.seconds} s`}</> : t("rule based")}

@@ -269,3 +269,14 @@ test("who else a change could mean is one press each, and asks with that name", 
   await expect.poll(() => asked[1]).toBe("Stop it (Media library)");
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
 });
+
+test("OpsTend's line that nothing changed stands under the answer, on a phone too", async ({ page: tab }) => {
+  const line = "OpsTend changed nothing. This answer made neither a button nor a job.";
+  await tab.setViewportSize({ width: 320, height: 640 });
+  await tab.route("**/api/zorec", (route) =>
+    route.fulfill({ json: { text: "The language is set to German.", source: "model", model: "m", provider: "p", seconds: 1, links: [], actions: [], ui: [], commands: [], notice: line } }));
+  await settled(tab, "/network");
+  await ask(tab);
+  await expect(window_(tab).getByTestId("zorec-notice")).toHaveText(line);
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

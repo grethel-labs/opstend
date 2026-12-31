@@ -30,6 +30,7 @@
 .msg:not(.me) { border-bottom-left-radius: 4px; }
 .msg .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 0.8125rem; color: var(--muted); }
 .msg .chips { margin-top: 8px; }
+.msg .notice { margin-top: 6px; font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
 .msg .did { list-style: none; margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--surface); font-size: 0.8rem; color: var(--muted); display: grid; gap: 2px; }
 .msg .did li { display: flex; gap: 6px; align-items: center; }
 .msg .did svg { color: var(--ok); }
