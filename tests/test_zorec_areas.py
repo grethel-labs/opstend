@@ -74,7 +74,7 @@ def test_an_area_offers_only_what_it_was_given():
     assert set(merged) == {"prepare_subscription", "fleet_overview"}
     area = merged["prepare_subscription"]
     assert area.schema["properties"]["what"]["enum"] == ["follow"]
-    assert area.schema["required"] == ["what"]
+    assert area.schema["required"] == ["what", "id"]
     assert area.description.startswith("Lead. ") and "needs id" in area.description
     assert "disconnect" not in area.description
 
@@ -244,3 +244,17 @@ def test_an_area_says_whose_id_it_takes():
     for what in ("install", "assess", "trial"):
         assert "catalog entry" in said.split(f"{what}: ")[1].split(";")[0]
     assert "installed application" in said.split("action: ")[1].split(";")[0]
+
+
+def test_what_every_tool_of_an_area_needs_the_area_needs():
+    """A small model put the application into `hosts`, four times over: the schema has to
+    ask for the id, and a refusal has to say what the tool takes."""
+    merged = {s.name: s for s in areas.merge(every(), lead="")}
+    schema = merged["prepare_application"].schema
+    assert schema["required"] == ["what", "id"]
+    assert list(schema["properties"])[:2] == ["what", "id"]
+    assert merged["about_systems"].schema["required"] == ["what"]
+    offered = {s.name: s for s in every()}
+    call = ToolCall("c", "prepare_application", {"what": "action", "hosts": ["media"]})
+    said = areas.resolve(call, offered)
+    assert "without hosts" in said and "needs id, action" in said
