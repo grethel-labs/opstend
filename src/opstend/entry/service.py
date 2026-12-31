@@ -68,6 +68,10 @@ AUTHORITY = "entry.authority"
 VERSIONS = "entry.versions"  # store meta: per entry, the version Caddy in it reports
 # store meta: per host, the TCP and UDP forwards its table held when it was last given them
 FORWARDED = "entry.forwarded"
+# store meta: host -> what it may still hold ("rules", "forwards") because it left the
+# fleet and could not be told. The oldest is dropped beyond LEFT_KEPT hosts.
+LEFT = "entry.left"
+LEFT_KEPT = 100
 # store meta: what a job of a publication went on without, tried again until confirmed
 OPEN = "entry.open"
 ADAPTER = callers.ADAPTER
@@ -1380,8 +1384,46 @@ def applied(store: Store) -> dict[str, Any]:
         return {}
 
 
+def left(store: Store) -> dict[str, list[str]]:
+    try:
+        return {str(k): list(v) for k, v in json.loads(store.meta(LEFT) or "{}").items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _returned(store: Store) -> dict[str, list[str]]:
+    """The hosts noted in `LEFT` that joined the fleet again: an agent is there to be told."""
+    if not (noted := left(store)):
+        return {}
+    nodes = {str(n.get("host_id")) for n in store.list("node")}
+    return {h: what for h, what in noted.items() if h in nodes and store.get("host", h) is not None}
+
+
+async def _note_left(ctx: Ctx, host_id: str, what: str) -> None:
+    """Written before the host is forgotten elsewhere, so that a stop in between loses
+    nothing."""
+    known = left(ctx.store)
+    if what in known.get(host_id, []):
+        return
+    known[host_id] = [*known.pop(host_id, []), what]
+    while len(known) > LEFT_KEPT:
+        del known[next(iter(known))]
+    await ctx.write({"op": "meta", "key": LEFT, "value": json.dumps(known)})
+
+
+async def _told_again(ctx: Ctx, done: set[tuple[str, str]]) -> None:
+    """Hosts that confirmed what they were given are noted no more."""
+    known = left(ctx.store)
+    after = {h: [w for w in what if (h, w) not in done] for h, what in known.items()}
+    after = {h: what for h, what in after.items() if what}
+    if after != known:
+        await ctx.write({"op": "meta", "key": LEFT, "value": json.dumps(after)})
+
+
 def stale(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the hosts were given something else than what is stored now."""
+    if _returned(store):
+        return True
     if not entries(store, adapters) and not applied(store):
         return False
     want = desired(store, adapters)
@@ -1405,6 +1447,7 @@ def _unmet(store: Store, adapters: dict[str, Any], about: str | None) -> list[st
 
     out = {name_of(store, h) for part in ("hosts", "forwards") for h in differing(part)
            if hosts is None or h in hosts}  # fmt: skip
+    out |= {name_of(store, h) for h in _returned(store) if hosts is None or h in hosts}
     ids = {*differing("configs"), *differing("links")}
     if planned.get("confirmed") != was.get("confirmed"):
         ids |= {e.id for e in entries(store, adapters)}
@@ -2224,14 +2267,19 @@ async def _sync(
         for h, v in want.forwards.items()
         if not ctx.live
     }
+    # Hosts that joined again after they were forgotten, and what of them was confirmed.
+    back = _returned(ctx.store) if ctx.live else {}
+    done: set[tuple[str, str]] = set()
     if ctx.live:
         given = guarded(ctx.store)
         hosts = set(want.rules) | set(was.get("hosts", {})) | set(given)
+        hosts |= {h for h, what in back.items() if "rules" in what}
         if legacy:
             hosts |= _publication_hosts(ctx.store)
         for host_id in sorted(hosts if only is None else hosts & only):
             if host_id not in want.rules and ctx.store.get("host", host_id) is None:
                 # Removed from the fleet: nobody can be told there, and nothing waits for it.
+                await _note_left(ctx, host_id, "rules")
                 await _note_guards(ctx, host_id, [])
                 continue
             wanted_rules = want.rules.get(host_id, HostRules())
@@ -2245,8 +2293,10 @@ async def _sync(
             await _note_sending(ctx, host_id, rules)
             try:
                 await _host_rules(ctx, host_id, rules)
+                done.add((host_id, "rules"))
             except Exception as exc:
-                if stops(host_id):
+                # A host that only is to lose old rules stops no job.
+                if stops(host_id) and not (host_id in back and host_id not in want.rules):
                     raise EntryError(
                         tr(
                             "The firewall of {host} could not be set: {reason}",
@@ -2265,17 +2315,20 @@ async def _sync(
         # A host that still holds a forward is given its table, whatever was recorded.
         holding = {h for h, table in held(ctx.store).items() if table}
         tables = set(want.forwards) | set(was.get("forwards") or {}) | holding
+        tables |= {h for h, what in back.items() if "forwards" in what}
         if only is not None:
             forwarded = dict(held(ctx.store))
             tables &= only
         for host_id in sorted(tables):
             if host_id not in want.forwards and ctx.store.get("host", host_id) is None:
+                await _note_left(ctx, host_id, "forwards")
                 forwarded.pop(host_id, None)
                 continue
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
+                done.add((host_id, "forwards"))
             except Exception as exc:
-                if stops(host_id):
+                if stops(host_id) and not (host_id in back and host_id not in want.forwards):
                     raise EntryError(
                         tr(
                             "The forwarding on {host} could not be set: {reason}",
@@ -2394,6 +2447,7 @@ async def _sync(
             rules = want.rules.get(host_id, HostRules())
             try:
                 await _host_rules(ctx, host_id, rules)
+                done.add((host_id, "rules"))
             except Exception as exc:
                 failed[host_id] = i18n.said(exc, 300)
                 continue
@@ -2413,6 +2467,8 @@ async def _sync(
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
         await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})
+    if done:
+        await _told_again(ctx, done)
     for pub_id, target in want.targets.items() if only is None else ():
         # A guest that got another address: what is shown is where it leads now.
         doc = ctx.store.get("publication", pub_id)
@@ -2427,7 +2483,8 @@ async def _sync(
     unset = [
         key
         for key in failed
-        if (key == "vpn" and planned.get("passages") != digests.get("passages"))
+        if key in back
+        or (key == "vpn" and planned.get("passages") != digests.get("passages"))
         or any(
             planned.get(part, {}).get(key) != digests.get(part, {}).get(key)
             for part in ("hosts", "forwards")
