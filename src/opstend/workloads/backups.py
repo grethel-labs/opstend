@@ -167,6 +167,11 @@ class Backup(Localized):
         return Workload.model_validate(self.workload)
 
 
+def data_size(manifest: dict[str, Any]) -> int:
+    """How many bytes the files of a copied volume hold, from the manifest of its copy."""
+    return transfer.data_size(manifest)
+
+
 def key_id(workload_id: str) -> str:
     """The secret that holds the password of an application's backup repositories."""
     return f"backups:{workload_id}"

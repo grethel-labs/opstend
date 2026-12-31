@@ -77,7 +77,7 @@ class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal[
-        "install", "status", "backup", "stop", "resume",
+        "install", "status", "backup", "ids", "stop", "resume",
         "prepare-restore", "start-restored", "restore-data",
     ]  # fmt: skip
     image: str = ""
@@ -374,6 +374,9 @@ def backup(run: Run) -> dict[str, Any]:
         raise RuntimeError(f"ipa-backup failed: {tail or made.returncode}")
     name = found.group(1)
     try:
+        # Which version its data belongs to: a restore takes it only into the same one.
+        image = run(["podman", "inspect", "--format", "{{.ImageName}}", NAME]).stdout.strip()
+        about = {"image": image} if image else {}
         data = _mountpoint(run, VOLUME)
         source = data / "var/lib/ipa/backup" / name
         if source.is_symlink() or not source.resolve().is_relative_to(data.resolve()):
@@ -399,12 +402,11 @@ def backup(run: Run) -> dict[str, Any]:
     finally:
         # The data volume keeps no copy: it would grow every night.
         run(["podman", "exec", NAME, "rm", "-rf", f"/var/lib/ipa/backup/{name}"])
-    return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME}
+    return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME, **about}
 
 
-def stop(run: Run) -> dict[str, Any]:
-    """Stop the Directory, so that its data volume can be copied whole. What the
-    container's user ids are, and which image it runs, is asked before: a stopped
+def ids(run: Run) -> dict[str, Any]:
+    """The container's user ids and the image it runs. Asked while it runs: a stopped
     container is removed."""
     if not INSTALLED.exists() or not healthy(run):
         raise RuntimeError("the Directory is not installed and healthy here")
@@ -412,6 +414,12 @@ def stop(run: Run) -> dict[str, Any]:
     mappings = run([*inspect, "{{json .HostConfig.IDMappings}}", NAME], check=True)
     image = run([*inspect, "{{.ImageName}}", NAME], check=True).stdout.strip()
     idmap = [str(x) for x in (json.loads(mappings.stdout or "null") or {}).get("UidMap") or []]
+    return {"idmap": idmap, "image": image}
+
+
+def stop(run: Run) -> dict[str, Any]:
+    """Stop the Directory, so that its data volume can be copied whole."""
+    found = ids(run)
     run(["systemctl", "stop", f"{WAKE}.timer"])  # one left by an earlier run
     run(["systemctl", "reset-failed", f"{WAKE}.service", f"{WAKE}.timer"])
     armed = run(
@@ -423,7 +431,7 @@ def stop(run: Run) -> dict[str, Any]:
     run(["systemctl", "stop", UNIT], check=True)
     if _state(run) not in ("inactive", "failed"):
         raise RuntimeError("the Directory did not stop")
-    return {"idmap": idmap, "image": image}
+    return found
 
 
 def resume(run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
@@ -523,6 +531,8 @@ def handle(
         return start_restored(req, run, sleep)
     if req.action == "restore-data":
         return restore_data(req, run)
+    if req.action == "ids":
+        return ids(run)
     if req.action == "stop":
         return stop(run)
     if req.action == "resume":

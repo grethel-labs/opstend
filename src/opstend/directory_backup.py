@@ -1,5 +1,5 @@
-"""Nightly backups of the Directory OpsTend runs in its own VM (part 8c of
-docs/design-directory-vm.md).
+"""Backups of the Directory OpsTend runs in its own VM (part 8c of
+docs/design-directory-vm.md, and #1327).
 
 The job **Back up the Directory** (`directory.backup`), proposed by self-management
 once a night:
@@ -12,9 +12,16 @@ once a night:
    sealed, so each night adds only what changed;
 3. the newest seven are kept, older ones are deleted on the keeping node.
 
-What is kept (`directory/backups`) names the backups and where they are, never a
-password. Restoring is `ipa-restore` inside the container with the backup put back into
-its data volume; see docs/managed-directory.md.
+Once a week, and after the image or the certificate authority changed, the job also takes
+the **whole state**: the data volume, which holds the keys of the certificate authority and
+the configuration too. FreeIPA stands still for the second pass of that copy; the VM
+starts it again by itself should the job not (`directory_serve.stop`). The newest two
+are kept.
+
+Both are backup records like an application's, of `directory-realm` and
+`directory-realm-full` (two names: each is thinned out by itself), so that they go to the
+storage locations outside the fleet the same way. An earlier version kept its list in
+`directory/backups`; that is still read, and ages out. See docs/managed-directory.md.
 """
 
 from __future__ import annotations
@@ -29,12 +36,14 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from opstend import directory
+from opstend.core import inflight
 from opstend.core.jobs import Context, JobError, JobState, Step
 from opstend.core.models import Node, NodeState, Platform
 from opstend.core.store import Store
-from opstend.directory_serve import BACKUP_VOLUME
+from opstend.directory_serve import BACKUP_VOLUME, VOLUME
 from opstend.i18n import said, tr
 from opstend.workloads import backups
+from opstend.workloads.backups import Backup, BackupKind, Format, VolumeCopy
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -45,17 +54,60 @@ ACTION = "directory.backup"
 TARGET = "system/directory-backup"
 DOC = "backups"  # directory/backups
 WORKLOAD = "directory-realm"  # the backups are kept as those of this application
+FULL = "directory-realm-full"  # and the copies of the whole state as those of this one
+FULL_VOLUME = "opstend-directory-realm-full-data"  # its name inside a backup
 KEEP = 7
+KEEP_FULL = 2
+FULL_EVERY = timedelta(days=7)
+# What a whole copy of a realm holds at least: without one of these it is no copy of it.
+ESSENTIAL = ("etc/ipa/ca.crt", "etc/dirsrv/", "var/lib/pki/")
 EVERY = timedelta(hours=24)
 RETRY = timedelta(hours=6)
 NIGHT = range(1, 5)  # local hours, as for the applications' backups
 OPSTEND = "/opt/opstend/current/bin/opstend"
 
 
+def _records(rt: Runtime, workload: str) -> list[Backup]:
+    found = (
+        Backup.model_validate(d)
+        for d in rt.store.list(backups.KIND)
+        if d.get("workload_id") == workload
+    )
+    return sorted(found, key=lambda b: b.created_at, reverse=True)
+
+
 def records(rt: Runtime) -> list[dict[str, Any]]:
-    """The Directory's backups, newest first."""
-    found = (rt.store.get(directory.KIND, DOC) or {}).get("backups") or []
-    return sorted(found, key=lambda r: str(r["created_at"]), reverse=True)
+    """The Directory's data backups, newest first."""
+    listed = (rt.store.get(directory.KIND, DOC) or {}).get("backups") or []
+    own = [
+        {"id": b.id, "node": b.node_id, "name": b.workload.get("settings", {}).get("name"),
+         "bytes": b.bytes, "snapshot": b.repo_snapshot, "created_at": b.created_at.isoformat()}
+        for b in _records(rt, WORKLOAD)
+        if b.good and b.kind != BackupKind.FETCHED
+    ]  # fmt: skip
+    return sorted([*own, *listed], key=lambda r: str(r["created_at"]), reverse=True)
+
+
+def _ca(rt: Runtime) -> str:
+    settings = rt.store.get(directory.KIND, directory.SETTINGS) or {}
+    return str((settings.get("connection") or {}).get("ca_sha256") or "")
+
+
+def full_records(rt: Runtime) -> list[Backup]:
+    """The copies of the whole state that are complete, newest first."""
+    return [b for b in _records(rt, FULL) if b.good and b.kind != BackupKind.FETCHED]
+
+
+def full_due(rt: Runtime, now: datetime) -> bool:
+    """Weekly, and at once after the image or the certificate authority changed."""
+    full = next(iter(full_records(rt)), None)
+    if full is None or now - full.created_at >= FULL_EVERY - timedelta(hours=1):
+        return True
+    then = full.workload.get("settings", {})
+    data = next((b for b in _records(rt, WORKLOAD) if b.good), None)
+    image = data.workload.get("settings", {}).get("image") if data else ""
+    ca = _ca(rt)
+    return bool(image and image != then.get("image")) or bool(ca and ca != then.get("ca_sha256"))
 
 
 def vm(rt: Runtime) -> dict[str, Any] | None:
@@ -86,8 +138,8 @@ def keeper(rt: Runtime, source: str) -> Node | None:
     return usable[0] if usable else None
 
 
-def step(doc: dict[str, Any]) -> Step:
-    return Step(action=ACTION, params={"vmid": doc["vmid"]})
+def step(doc: dict[str, Any], full: bool = False) -> Step:
+    return Step(action=ACTION, params={"vmid": doc["vmid"], **({"full": True} if full else {})})
 
 
 def _last_job(rt: Runtime) -> Any:
@@ -117,25 +169,26 @@ def wanted(rt: Runtime, now: datetime | None = None) -> list[dict[str, Any]]:
         "target": TARGET, "title": tr("Back up the Directory"),
         "reason": tr("no backup yet") if last is None
         else tr("last backup {last:%Y-%m-%d %H:%M}", last=last),
-        "steps": [step(doc)], "key": TARGET, "ask": False,
+        "steps": [step(doc, full_due(rt, now))], "key": TARGET, "ask": False,
     }]  # fmt: skip
 
 
-async def _key(rt: Runtime) -> str:
+async def _key(rt: Runtime, workload: str = WORKLOAD) -> str:
     """The password of the Directory's backup repositories, made with the first backup and
     sealed in OpsTend's own store, like an application's."""
-    sid = backups.key_id(WORKLOAD)
+    sid = backups.key_id(workload)
     if rt.store.get("secret", sid) is None:
         value = backups.new_key()
         sealed = rt.vault.inside(
-            sid, value, label=f"backups of {WORKLOAD}: repository password", owner="backups"
+            sid, value, label=f"backups of {workload}: repository password", owner="backups"
         )
         await rt.write({"op": "put", "kind": "secret", "id": sid, "data": sealed})
         return value
     return await asyncio.to_thread(rt.vault.reveal, sid)
 
 
-async def _on_vm(rt: Runtime, node: str) -> dict[str, Any]:
+async def _serve(rt: Runtime, node: str, action: str) -> dict[str, Any]:
+    """One action of `opstend directory-serve` on the VM; raises with what it said."""
     try:
         runner = rt.runner_for(node)
     except ConnectionError as exc:
@@ -144,24 +197,155 @@ async def _on_vm(rt: Runtime, node: str) -> dict[str, Any]:
         ) from exc
     res = await runner.run(
         [OPSTEND, "directory-serve"],
-        input_data=json.dumps({"action": "backup"}).encode(),
+        input_data=json.dumps({"action": action}).encode(),
         check=False,
         timeout=1900,
     )
     if res.code != 0:
-        raise JobError(
-            tr(
-                "The Directory could not be backed up: {reason}",
-                reason=" ".join((res.stderr or res.stdout).split())[-300:] or "–",
-            )
-        )
+        raise RuntimeError(" ".join((res.stderr or res.stdout).split())[-300:] or "–")
     try:
         out = json.loads(res.stdout)
     except ValueError:
         out = {}
-    if not isinstance(out, dict) or out.get("volume") != BACKUP_VOLUME:
+    return out if isinstance(out, dict) else {}
+
+
+async def _on_vm(rt: Runtime, node: str) -> dict[str, Any]:
+    try:
+        out = await _serve(rt, node, "backup")
+    except RuntimeError as exc:
+        raise JobError(tr("The Directory could not be backed up: {reason}", reason=exc)) from exc
+    if out.get("volume") != BACKUP_VOLUME:
         raise JobError(tr("The Directory's VM did not say where its backup is."))
     return out
+
+
+def _record(
+    rt: Runtime, doc: dict[str, Any], storage: Node, workload: str, bid: str,
+    volume: VolumeCopy, snapshot: str, settings: dict[str, Any],
+) -> Backup:  # fmt: skip
+    """A backup record of the Directory, as an application's. What is needed to bring it
+    back travels in it, and so with every copy of it."""
+    about = {
+        "fqdn": doc.get("fqdn", ""),
+        "address": doc.get("address", ""),
+        "network": doc.get("network", ""),
+        "nameservers": doc.get("nameservers") or [],
+        "ca_sha256": _ca(rt),
+        **settings,
+    }
+    return Backup(
+        id=bid,
+        workload_id=workload,
+        name="Directory",
+        kind=BackupKind.SCHEDULED,
+        state="complete",
+        host_id=doc.get("host", ""),
+        stored_on=storage.host_id or "",
+        node_id=storage.id,
+        volumes=[volume],
+        format=Format.RESTIC,
+        repo_snapshot=snapshot,
+        workload={"id": workload, "name": "Directory", "settings": about, "services": []},
+    )
+
+
+async def _keep_record(rt: Runtime, record: Backup) -> None:
+    await rt.write(
+        {"op": "put", "kind": backups.KIND, "id": record.id,
+         "data": record.model_dump(mode="json")}
+    )  # fmt: skip
+
+
+async def _thin(rt: Runtime, workload: str, keep: int) -> None:
+    """Older ones go, on the node that keeps them. One that cannot be removed stays listed
+    and is tried again the next time."""
+    key = await _key(rt, workload)
+    mine = [b for b in _records(rt, workload) if b.good and b.kind != BackupKind.FETCHED]
+    for old in mine[keep:]:
+        try:
+            await backups.store_call(
+                rt.runner_for(old.node_id), "delete", key, workload=workload, backup=old.id
+            )
+        except Exception as exc:
+            log.warning("Directory backup %s stays for now: %s", old.id, exc)
+            continue
+        await rt.write({"op": "delete", "kind": backups.KIND, "id": old.id})
+
+
+async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
+    """The data volume, copied while FreeIPA runs and then what changed while it stands
+    still. Nothing is recorded unless it stood still until the copy was complete."""
+    node = doc["node"]
+    try:
+        # Asked first: an earlier version on the VM stops here, before anything is stopped.
+        found = await _serve(rt, node, "ids")
+    except RuntimeError as exc:
+        raise JobError(
+            tr(
+                "The whole state was not copied: the VM could not say what is needed for "
+                "it. Update OpsTend on it, then try again. Details: {reason}",
+                reason=exc,
+            )
+        ) from exc
+    runner = rt.runner_for(storage.id)
+    key = await _key(rt, FULL)
+    bid = secrets.token_hex(8)
+    into = {"into": f"backup:{FULL}/{bid}/{FULL_VOLUME}", "idmap": [], "mirror": True}
+    options = {"idmap": [str(x) for x in found.get("idmap") or []]}
+    try:
+        await backups.store_call(runner, "begin", key, workload=FULL, backup=bid)
+        # Everything is here before the Directory is stopped: a node without room for it
+        # fails now, with the Directory untouched.
+        first = await rt.pull_volume(storage.id, VOLUME, node, options, into)
+        stood = {}
+        try:
+            await _serve(rt, node, "stop")
+            second = await rt.pull_volume(
+                storage.id, VOLUME, node,
+                {**options, "previous": first["manifest"], "keep_as": bid}, into,
+            )  # fmt: skip
+        finally:
+            # Also when the stop only half happened: it must run afterwards. Should this
+            # not arrive either, the VM's own timer starts it.
+            try:
+                stood = await inflight.to_the_end(_serve(rt, node, "resume"))
+            except Exception as exc:
+                log.warning("the Directory is left to its own timer to start: %s", exc)
+        if stood.get("held") is not True:
+            raise JobError(
+                tr(
+                    "The whole state is not complete: the Directory had started again "
+                    "before the copy was finished, so the copy was removed. The last good "
+                    "one stays."
+                )
+            )
+        files = second["manifest"].get("files", {})
+        if not all(any(part in name for name in files) for part in ESSENTIAL):
+            raise JobError(tr("The copy does not hold the Directory, and it was removed."))
+        done = await backups.store_call(
+            runner, "commit", key, workload=FULL, backup=bid, volumes=[FULL_VOLUME]
+        )
+    except BaseException as exc:
+        with contextlib.suppress(Exception):
+            await backups.store_call(runner, "delete", key, workload=FULL, backup=bid)
+        if isinstance(exc, Exception) and not isinstance(exc, JobError):
+            raise JobError(
+                tr("The whole state was not copied: {reason}", reason=said(exc, 300))
+            ) from exc
+        raise
+    volume = VolumeCopy(
+        volume=FULL_VOLUME, name="data", files=len(files),
+        bytes=backups.data_size(second["manifest"]),
+        sent=int(first.get("bytes") or 0) + int(second.get("bytes") or 0),
+    )  # fmt: skip
+    record = _record(
+        rt, doc, storage, FULL, bid, volume, str(done.get("snapshot") or ""),
+        {"image": str(found.get("image") or "")},
+    )  # fmt: skip
+    await _keep_record(rt, record)
+    await _thin(rt, FULL, KEEP_FULL)
+    return record
 
 
 async def _save(rt: Runtime, kept: list[dict[str, Any]]) -> None:
@@ -179,11 +363,19 @@ class BackUp:
         return [params, store.version(directory.KIND, DOC)]
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
-        return tr(
+        text = tr(
             "Back up the Directory while it runs and keep the newest {keep} backups on "
             "another node.",
             keep=KEEP,
         )
+        if not params.get("full"):
+            return text
+        stands = tr(
+            "Then copy its whole state, with the keys of its certificate authority: the "
+            "Directory stands still for a short moment, and sign-ins with its accounts "
+            "fail during it."
+        )
+        return f"{text} {stands}"
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
@@ -204,10 +396,9 @@ class BackUp:
         runner = rt.runner_for(storage.id)
         key = await _key(rt)
         bid = secrets.token_hex(8)
-        kept = records(rt)
         try:
             await backups.store_call(runner, "begin", key, workload=WORKLOAD, backup=bid)
-            await rt.pull_volume(
+            pulled = await rt.pull_volume(
                 storage.id,
                 BACKUP_VOLUME,
                 doc["node"],
@@ -221,23 +412,48 @@ class BackUp:
             with contextlib.suppress(Exception):
                 await backups.store_call(runner, "delete", key, workload=WORKLOAD, backup=bid)
             raise
-        record = {
-            "id": bid, "node": storage.id, "name": made.get("backup"),
-            "bytes": int(made.get("bytes") or 0), "snapshot": str(done.get("snapshot") or ""),
-            "created_at": datetime.now(UTC).isoformat(),
-        }  # fmt: skip
-        kept = [record, *kept]
-        for old in kept[KEEP:]:
+        volume = VolumeCopy(
+            volume=BACKUP_VOLUME, name="backup", bytes=int(made.get("bytes") or 0),
+            sent=int(pulled.get("bytes") or 0),
+        )  # fmt: skip
+        record = _record(
+            rt, doc, storage, WORKLOAD, bid, volume, str(done.get("snapshot") or ""),
+            {"image": str(made.get("image") or ""), "name": str(made.get("backup") or "")},
+        )  # fmt: skip
+        await _keep_record(rt, record)
+        await self._thin_data(key)
+        out = {"backup": bid, "node": storage.id, "bytes": record.bytes}
+        if params.get("full"):
+            out["full"] = (await _whole(rt, doc, storage)).id
+        return out
+
+    async def _thin_data(self, key: str) -> None:
+        """Seven in all, those of an earlier version's list among them."""
+        rt = self.rt
+        listed = list((rt.store.get(directory.KIND, DOC) or {}).get("backups") or [])
+        keep = {r["id"] for r in records(rt)[:KEEP]}
+        for old in listed:
+            if old["id"] in keep:
+                continue
             try:
                 await backups.store_call(
                     rt.runner_for(old["node"]), "delete", key, workload=WORKLOAD, backup=old["id"]
                 )
-            except Exception as exc:  # it stays listed and is tried again next night
+            except Exception as exc:
                 log.warning("Directory backup %s stays for now: %s", old["id"], exc)
                 continue
-            kept.remove(old)
-        await _save(rt, kept)
-        return {"backup": bid, "node": storage.id, "bytes": record["bytes"]}
+            await _save(rt, [r for r in listed if r["id"] != old["id"]])
+            listed = [r for r in listed if r["id"] != old["id"]]
+        newest = [b for b in _records(rt, WORKLOAD) if b.good and b.kind != BackupKind.FETCHED]
+        for gone in (b for b in newest if b.id not in keep):
+            try:
+                await backups.store_call(
+                    rt.runner_for(gone.node_id), "delete", key, workload=WORKLOAD, backup=gone.id
+                )
+            except Exception as exc:
+                log.warning("Directory backup %s stays for now: %s", gone.id, exc)
+                continue
+            await rt.write({"op": "delete", "kind": backups.KIND, "id": gone.id})
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return any(r["id"] == result.get("backup") for r in records(self.rt))
