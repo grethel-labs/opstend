@@ -63,13 +63,17 @@ def _merged(area: str, offered: dict[str, ToolSpec], lead: str) -> ToolSpec:
             if known != schema:
                 # It means something else there: the line of `what` has to say it.
                 properties[key] = {k: v for k, v in known.items() if k != "description"}
+    # What every one of them needs, the area needs, and it is asked for first.
+    needed = [list(offered[n].schema.get("required") or []) for n in values.values()]
+    common = [k for k in needed[0] if all(k in other for other in needed[1:])]
+    properties = {**{k: properties[k] for k in common}, **properties}
     return ToolSpec(
         area,
         f"{lead}{said['about']} " + "; ".join(lines) + ".",
         {
             "type": "object",
             "properties": {"what": {"type": "string", "enum": list(values)}, **properties},
-            "required": ["what"],
+            "required": ["what", *common],
         },
     )
 
@@ -101,10 +105,19 @@ def resolve(call: ToolCall, offered: dict[str, ToolSpec]) -> ToolCall | str:
         return f"what is one of: {', '.join(values)}"
     name = values[what]
     own = offered[name].schema.get("properties") or {}
-    others = {k for n in values.values() for k in offered[n].schema.get("properties") or {}}
+    others = {
+        k: v
+        for n in values.values()
+        for k, v in (offered[n].schema.get("properties") or {}).items()
+    }
+    changes = call.name.startswith("prepare_")
     for key in [k for k in arguments if k in others and k not in own]:
-        if arguments[key] not in (None, "", [], {}):
-            return f"{key} does not belong to what={what}"
+        # Where something changes it might mean something: only what says nothing goes.
+        if changes and arguments[key] not in (None, "", [], {}, others[key].get("default")):
+            needs = ", ".join(offered[name].schema.get("required") or [])
+            return f"{key} does not belong to what={what}: call it again without {key}" + (
+                f"; it needs {needs}" if needs else ""
+            )
         del arguments[key]
     return replace(call, name=name, arguments=arguments)
 

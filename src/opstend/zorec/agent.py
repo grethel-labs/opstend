@@ -320,6 +320,8 @@ async def with_tools(
                             raise
                         shortened += 1
 
+            refused: set[tuple[str, str]] = set()  # calls refused, with the reason
+            stuck = False
             for turn in range(ROUNDS + 1):
                 asking = steps.asking(turn)
                 reply = await answering.during(gone, chat, system, messages, specs)
@@ -346,6 +348,17 @@ async def with_tools(
                     messages.append(
                         {"role": "tool", "call": call, "content": text, "is_error": failed}
                     )
+                # A small model repeats a refused change up to the limit.
+                now = {
+                    (call.name, text)
+                    for call, (text, failed) in zip(reply.tool_calls, results, strict=True)
+                    if failed and call.name.startswith("prepare_") and text != calls.NOT_RUN
+                }
+                stuck = bool(now & refused)
+                refused |= now
+                if stuck:
+                    reply = replace(reply, tool_calls=[], text="", cut=False)
+                    break
                 if turn == ROUNDS - 1 or looking.over():
                     stop = True
                     messages.append(
@@ -368,6 +381,11 @@ async def with_tools(
         # Nothing is under way that he could wait for.
         text = answering.without_waiting(text)
     silent = not text and reply.cut and not reply.tool_calls and not found.ui
+    if stuck:
+        text = tr(
+            "I could not do this: my call was refused twice for the same reason. Say which "
+            "one you mean, by its name, and what should happen."
+        )
     if not text:
         text = (
             tr("I looked it up but found no answer in time. Ask a narrower question.")

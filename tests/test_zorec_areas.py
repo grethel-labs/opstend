@@ -74,7 +74,7 @@ def test_an_area_offers_only_what_it_was_given():
     assert set(merged) == {"prepare_subscription", "fleet_overview"}
     area = merged["prepare_subscription"]
     assert area.schema["properties"]["what"]["enum"] == ["follow"]
-    assert area.schema["required"] == ["what"]
+    assert area.schema["required"] == ["what", "id"]
     assert area.description.startswith("Lead. ") and "needs id" in area.description
     assert "disconnect" not in area.description
 
@@ -95,10 +95,13 @@ def test_a_wrong_or_missing_what_says_which_there_are():
         assert isinstance(said, str) and said.endswith("what is one of: follow")
 
 
-def test_an_argument_of_a_neighbour_is_not_dropped_in_silence():
+def test_an_argument_of_a_neighbour_is_dropped_only_where_nothing_changes():
     offered = {s.name: s for s in every()}
-    said = areas.resolve(ToolCall("c", "about_systems", {"what": "list", "id": "nuc"}), offered)
-    assert isinstance(said, str) and "id" in said and "list" in said
+    looked = areas.resolve(ToolCall("c", "about_systems", {"what": "list", "id": "nuc"}), offered)
+    assert (looked.name, looked.arguments) == ("list_systems", {})
+    change = {"what": "action", "id": "kuma", "action": "stop", "settings": {"a": 1}}
+    said = areas.resolve(ToolCall("c", "prepare_application", change), offered)
+    assert isinstance(said, str) and "without settings" in said
 
 
 def test_the_rules_name_the_tools_as_zorec_sees_them():
@@ -244,3 +247,27 @@ def test_an_area_says_whose_id_it_takes():
     for what in ("install", "assess", "trial"):
         assert "catalog entry" in said.split(f"{what}: ")[1].split(";")[0]
     assert "installed application" in said.split("action: ")[1].split(";")[0]
+
+
+def test_what_every_tool_of_an_area_needs_the_area_needs():
+    """A small model put the application into `hosts`, four times over: the schema has to
+    ask for the id, and a refusal has to say what the tool takes."""
+    merged = {s.name: s for s in areas.merge(every(), lead="")}
+    schema = merged["prepare_application"].schema
+    assert schema["required"] == ["what", "id"]
+    assert list(schema["properties"])[:2] == ["what", "id"]
+    assert merged["about_systems"].schema["required"] == ["what"]
+    offered = {s.name: s for s in every()}
+    call = ToolCall("c", "prepare_application", {"what": "action", "hosts": ["media"]})
+    said = areas.resolve(call, offered)
+    assert "without hosts" in said and "needs id, action" in said
+
+
+def test_the_same_refusal_twice_ends_the_trying_and_says_so(client):
+    wrong = ("prepare_application", {"what": "action", "action": "restart", "hosts": ["media"]})
+    model = Model(asks(wrong), asks(wrong), Reply("never asked for", "m"))
+    client.use(model)
+    r = client.post("/api/zorec", json={"question": "Restart the media thing", "mode": "edit"})
+    said = r.json()
+    assert len(model.chats) == 2 and said["actions"] == []
+    assert "refused twice for the same reason" in said["text"]
