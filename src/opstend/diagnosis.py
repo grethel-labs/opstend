@@ -17,6 +17,7 @@ from urllib.parse import quote
 from opstend.builder.causes import Cause, Kind
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.i18n import render, tr, trn
+from opstend.workloads.backends import traits_of
 from opstend.zorec.commands import redact
 
 RECENT = timedelta(days=7)  # changes this long before the failure are told
@@ -435,6 +436,25 @@ def application(
     )
 
 
+def _only_its_server(app: dict[str, Any], port: dict[str, Any]) -> bool:
+    """Whether a machine with an address of its own was asked by nobody but the server it
+    runs on, which gets to it without the network in between."""
+    guest = app.get("guest") or {}
+    return not guest.get("forwarded") and port.get("by") == [guest.get("server")]
+
+
+def _behind_a_forwarder(app: dict[str, Any]) -> bool:
+    """Whether a forwarder takes the connections to its published ports, so that an answer
+    does not show the application: its server passes them on to its machine, it runs in
+    containers of the virtualisation, or it has no full way out."""
+    traits = traits_of(str(app.get("runtime") or ""))
+    return (
+        bool((app.get("guest") or {}).get("forwarded"))
+        or not (traits.shares_host_ports or traits.own_machine)
+        or str((app.get("network") or {}).get("egress") or "") != "internet"
+    )
+
+
 def _from_outside(
     found: _Found,
     not_checked: list[str],
@@ -463,6 +483,31 @@ def _from_outside(
                 tr(
                     "{address} was not checked: only certain addresses may open it.",
                     address=address,
+                )
+            )
+        elif port["state"] == "unsure":
+            not_checked.append(
+                tr(
+                    "{address} was not checked: a firewall of the virtualisation may stand "
+                    "before the machine, and OpsTend cannot tell who may open it.",
+                    address=address,
+                )
+            )
+        elif port["state"] == "open" and _only_its_server(app, port):
+            not_checked.append(
+                tr(
+                    "{address} was asked only by the server its machine runs on; whether your "
+                    "network reaches it was not checked.",
+                    address=address,
+                )
+            )
+        elif port["state"] == "open" and _behind_a_forwarder(app):
+            not_checked.append(
+                tr(
+                    "{address}: what answers there is the forwarder that passes the port on. "
+                    "Whether {name} answers behind it could not be seen from outside.",
+                    address=address,
+                    name=name,
                 )
             )
         elif port["state"] == "closed":

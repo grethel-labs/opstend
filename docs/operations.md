@@ -1060,13 +1060,22 @@ computer that asked; when no published port of a computer answers, that is one m
 the computer. Nothing is restarted or changed for it: look at the firewall of that
 computer and the network in between.
 
+An application in a container or virtual machine of its own is asked where its ports are
+offered: at the server that passes them on, or else at the machine's own address, where the
+server it runs on may ask too. That server gets to the machine without your network in
+between, and the diagnosis says so where nobody else asked. Where a forwarder passes the
+port on (in front of a container or machine of its own, and for an application without a
+full way out), it is the forwarder that answers: the diagnosis says that what is behind it
+could not be seen from outside.
+
 What is **not** checked, and the diagnosis of an application says so:
 
 - a fleet with one computer, or a computer no other one shares a network with;
 - ports only certain addresses or networks may open, when the asking computer is not one
   of them;
 - UDP ports;
-- applications in their own machine or container of Proxmox or libvirt, and sandboxes;
+- a virtual machine with an address of its own where a firewall of the virtualisation may
+  stand before it, and sandboxes;
 - the way in from the internet: the asking computer is in the same network.
 
 ## Whether anything gets out of the applications

@@ -133,3 +133,53 @@ def test_udp_is_never_said_to_be_checked():
     w.services[0].ports[0].protocol = "udp"
     found = diagnosed(w, {})
     assert "Ports with UDP are not checked from outside." in found["not_checked"]
+
+
+def test_the_diagnosis_says_why_a_machine_was_not_judged():
+    found = diagnosed(
+        published("shop", 8080), {"10.0.0.2:8080": {"state": "unsure", "by": ["node-1"]}}
+    )
+    assert (
+        "10.0.0.2:8080 was not checked: a firewall of the virtualisation may stand before the "
+        "machine, and OpsTend cannot tell who may open it." in found["not_checked"]
+    )
+    assert not found["causes"]
+
+
+@pytest.mark.parametrize(("by", "said"), [(["pve"], True), (["pve", "other"], False)])
+def test_the_diagnosis_says_when_only_the_machines_own_server_asked(by, said):
+    w = published("shop", 8080)
+    w.runtime, w.guest = "proxmox-vm", {"server": "pve", "address": "10.0.0.2"}
+    found = diagnosed(w, {"10.0.0.2:8080": {"state": "open", "by": by}})
+    line = (
+        "10.0.0.2:8080 was asked only by the server its machine runs on; whether your network "
+        "reaches it was not checked."
+    )
+    assert (line in found["not_checked"]) is said
+
+
+MACHINE_PASSED = {"server": "pve", "forwarded": {"host": "linux:pve", "ports": [80]}}
+
+
+@pytest.mark.parametrize(
+    ("runtime", "egress", "guest", "forwarder"),
+    [
+        pytest.param("", "internet", None, False, id="Podman publishes it itself"),
+        pytest.param("", "none", None, True, id="Podman without internet has a forwarder"),
+        pytest.param("proxmox-lxc", "internet", None, True, id="a Proxmox container"),
+        pytest.param("proxmox-vm", "internet", MACHINE_PASSED, True, id="passed on by Proxmox"),
+        pytest.param("libvirt-vm", "internet", MACHINE_PASSED, True, id="passed on by libvirt"),
+        pytest.param("proxmox-vm", "internet", {"server": "pve"}, False, id="its own address"),
+        pytest.param("proxmox-vm", "none", {"server": "pve"}, True, id="forwarder in the machine"),
+    ],
+)
+def test_the_diagnosis_says_where_only_a_forwarder_was_seen(runtime, egress, guest, forwarder):
+    w = published("shop", 8080)
+    w.runtime, w.guest = runtime, guest
+    w.network.egress = egress
+    found = diagnosed(w, {"10.0.0.2:8080": {"state": "open", "by": ["node-1"]}})
+    line = (
+        "10.0.0.2:8080: what answers there is the forwarder that passes the port on. Whether "
+        "shop answers behind it could not be seen from outside."
+    )
+    assert (line in found["not_checked"]) is forwarder

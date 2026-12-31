@@ -1002,14 +1002,22 @@ avviso che nomina l'indirizzo e il computer che ha chiesto; se nessuna porta pub
 un computer risponde, è un solo messaggio per il computer. Per questo nulla viene
 riavviato o modificato: controlla il firewall di quel computer e la rete intermedia.
 
+A un'applicazione in un container o in una macchina virtuale propri si chiede dove sono
+offerte le sue porte: al server che le inoltra, altrimenti all'indirizzo proprio della
+macchina, dove può chiedere anche il server su cui gira. Questo raggiunge la macchina senza
+passare dalla tua rete, e la diagnosi lo dice quando nessun altro ha chiesto. Dove un
+inoltratore passa la porta (davanti a un container o a una macchina propri, e per le
+applicazioni senza uscita completa), a rispondere è l'inoltratore: la diagnosi dice che da
+fuori non si è potuto vedere che cosa c'è dietro.
+
 Che cosa **non** viene controllato, e la diagnosi di un'applicazione lo dice:
 
 - una flotta con un solo computer, o un computer con cui nessun altro condivide una rete;
 - le porte che solo certi indirizzi o reti possono aprire, quando il computer che chiede
   non ne fa parte;
 - le porte UDP;
-- le applicazioni in una macchina o un container proprio di Proxmox o libvirt, e le
-  sandbox;
+- una macchina virtuale con un indirizzo proprio davanti alla quale può esserci un
+  firewall della virtualizzazione, e le sandbox;
 - la via d'ingresso da Internet: il computer che chiede è nella stessa rete.
 
 ## Se qualcosa esce dalle applicazioni

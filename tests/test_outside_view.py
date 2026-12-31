@@ -3,7 +3,6 @@
 import pytest
 
 from opstend.selfmanage import outside_view as view
-from opstend.workloads.backends import traits_of
 from opstend.workloads.models import Workload
 
 ROUTES = """Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU
@@ -183,15 +182,16 @@ def app(**changes):
     return Workload.model_validate({**doc, **changes})
 
 
-def targets(w, guards=None):
+def targets(w, guards=None, mine=(), unsure=False):
+    hosts = {"linux:b": "10.0.0.5", "linux:pve": "10.0.0.3", "linux:vm": "10.0.0.8"}
     return view.wanted(
         [w],
-        {"linux:b": "10.0.0.5"},
+        {h: a for h, a in hosts.items() if h not in mine},
         "10.0.0.2",
         guards or {},
         8443,
-        lambda runtime: traits_of(runtime).shares_host_ports,
         lambda _a: True,
+        lambda _w: unsure,
     )
 
 
@@ -200,6 +200,62 @@ def test_only_offered_tcp_ports_of_running_containers_are_asked():
     kept = {"linux:b": [("10.0.0.5", 80, ("10.0.0.9",))]}
     assert targets(app(), kept)["web"][1] == [("10.0.0.5", 80, False)]
     assert targets(app(runtime="podman")), "named, and still containers of the computer"
-    for other in ({"state": "stopped"}, {"environment": "sandbox"}, {"runtime": "proxmox-lxc"},
-                  {"host_id": "linux:mine"}):  # fmt: skip
+    for other in ({"state": "stopped"}, {"environment": "sandbox"}, {"state": "updating"},
+                  {"runtime": "something-new"}, {"host_id": "linux:mine"}):  # fmt: skip
         assert targets(app(**other)) == {}
+
+
+VM = {"host_id": "linux:vm", "runtime": "proxmox-vm"}
+MACHINE = {"address": "10.0.0.8", "mac": "bc:24:11:00:00:01", "server": "pve"}
+PASSED = {**MACHINE, "forwarded": {"host": "linux:pve", "ports": [80]}}
+
+
+def test_containers_on_proxmox_are_asked_at_the_server_that_passes_their_ports_on():
+    assert targets(app(runtime="proxmox-lxc")) == {
+        "web": (("10.0.0.5", 8443), [("10.0.0.5", 80, True)])
+    }
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+def test_a_machine_whose_server_passes_ports_on_is_asked_at_the_server(runtime):
+    w = app(**{**VM, "runtime": runtime}, guest=PASSED)
+    assert targets(w) == {"web": (("10.0.0.3", 8443), [("10.0.0.3", 80, True)])}
+    assert targets(w, mine=("linux:pve",)) == {}, "a server does not ask itself"
+    for host, address in (("linux:pve", "10.0.0.3"), ("linux:vm", "10.0.0.8")):
+        kept = {host: [(address, 80, ("10.0.0.9",))]}
+        assert targets(w, kept)["web"][1] == [("10.0.0.3", 80, False)], host
+
+
+def test_a_machine_with_an_address_of_its_own_is_asked_there():
+    w = app(**VM, guest=MACHINE)
+    assert targets(w) == {"web": (("10.0.0.8", 8443), [("10.0.0.8", 80, True)])}
+    assert targets(w, unsure=True)["web"][1] == [("10.0.0.8", 80, None)]
+    assert targets(app(**VM, guest={**MACHINE, "address": "10.0.0.7"})) == {}, "an old address"
+    assert targets(app(**VM, guest=None)) == {}
+    assert targets(app(**{**VM, "runtime": "libvirt-vm"}, guest=MACHINE)) == {}
+
+
+async def test_where_nobody_can_say_who_may_open_it_nothing_is_asked_or_judged():
+    async def connects(address, port):
+        raise AssertionError("asked")
+
+    wanted = {"web": (("10.0.0.8", 8443), [("10.0.0.8", 80, None)])}
+
+    async def up(address, port):
+        assert port == 8443
+        return True
+
+    observer = view.Observer(up)
+    for _ in range(4):
+        assert await observer.look(wanted) == {"web": {"10.0.0.8:80": "unsure"}}
+
+
+def test_what_one_computer_could_not_judge_another_still_decides():
+    records = [
+        {"node_id": "a", "ports": {}, "unsure": ["x:80"]},
+        {"node_id": "b", "ports": {"y:80": "open"}},
+    ]
+    assert view.judge(records, {"a", "b"}) == {
+        "x:80": {"state": "unsure", "by": ["a"]},
+        "y:80": {"state": "open", "by": ["b"]},
+    }

@@ -1000,14 +1000,22 @@ nombra la dirección y el equipo que preguntó; si no responde ningún puerto pu
 equipo, es un solo mensaje para el equipo. Por ello no se reinicia ni se cambia nada:
 revisa el cortafuegos de ese equipo y la red intermedia.
 
+A una aplicación en un contenedor o una máquina virtual propios se le pregunta donde se
+ofrecen sus puertos: en el servidor que los reenvía o, si no, en la dirección propia de la
+máquina, donde también puede preguntar el servidor en el que corre. Este llega a la máquina
+sin tu red de por medio, y el diagnóstico lo dice cuando nadie más ha preguntado. Donde un
+reenviador pasa el puerto (delante de un contenedor o una máquina propios, y en las
+aplicaciones sin salida completa), el que responde es el reenviador: el diagnóstico dice
+que desde fuera no se pudo ver lo que hay detrás.
+
 Lo que **no** se comprueba, y el diagnóstico de una aplicación lo dice:
 
 - una flota de un solo equipo, o un equipo con el que ningún otro comparte red;
 - los puertos que solo ciertas direcciones o redes pueden abrir, cuando el equipo que
   pregunta no está entre ellas;
 - los puertos UDP;
-- las aplicaciones en su propia máquina o contenedor de Proxmox o libvirt, y los entornos
-  de prueba;
+- una máquina virtual con dirección propia delante de la cual puede haber un cortafuegos
+  de la virtualización, y los entornos de prueba;
 - el camino de entrada desde Internet: el equipo que pregunta está en la misma red.
 
 ## Si algo sale de las aplicaciones
