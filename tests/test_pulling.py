@@ -179,3 +179,33 @@ async def test_a_long_reason_is_shortened_at_a_word_and_says_so():
     assert reason.startswith("…") and len(reason) <= 301
     assert said.strip().endswith(reason[1:])
     assert said.strip()[-len(reason) :][0] == " "  # cut between two words
+
+
+DIGEST = "docker.io/library/nginx@sha256:" + "a" * 64
+
+
+class Store:
+    """A host with the images `there`, whose registry is gone."""
+
+    def __init__(self, *there):
+        self.there, self.pulled = set(there), []
+
+    async def run(self, argv, **kw):
+        if argv[:3] == ["podman", "image", "exists"]:
+            return Result(argv, 0 if argv[3] in self.there else 1, "", "")
+        if argv[:2] == ["podman", "pull"]:
+            self.pulled.append(argv[-1])
+        return Result(argv, 0, "", "")
+
+
+async def test_an_image_that_is_there_by_its_digest_is_not_asked_for_again():
+    host = Store(DIGEST)
+    await manager.execute([Command(["podman", "pull", "--quiet", DIGEST], "Download")], host, None)
+    assert host.pulled == []
+
+
+@pytest.mark.parametrize(("there", "image"), [((), DIGEST), ((IMAGE,), IMAGE)])
+async def test_a_missing_digest_and_every_tag_are_downloaded(there, image):
+    host = Store(*there)
+    await manager.execute([Command(["podman", "pull", "--quiet", image], "Download")], host, None)
+    assert host.pulled == [image]

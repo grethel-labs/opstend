@@ -573,6 +573,12 @@ async def _execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
+        # `podman pull` asks the registry even for a digest that is here; with it gone,
+        # closing an application off would leave it stopped.
+        if podman_backend.is_pull(cmd.argv) and await podman_backend.pinned_here(
+            runner, cmd.argv[-1]
+        ):
+            continue
         if cmd.creates and await _make_room(cmd.creates, runner):
             cmd = replace(cmd, undo=None)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none

@@ -86,6 +86,12 @@ async def image_exists(runner: Runner, image: str) -> bool:
     return found.code == 0
 
 
+async def pinned_here(runner: Runner, image: str) -> bool:
+    """Whether the image is named by its digest and that digest is here under that
+    repository: the same bytes, so no registry has to be asked."""
+    return "@sha256:" in image and await image_exists(runner, image)
+
+
 async def pull_once(runner: Runner, image: str) -> Result:
     """One attempt to download an image; the caller reads how it went."""
     with inflight.stoppable():
