@@ -1003,8 +1003,10 @@ revisa el cortafuegos de ese equipo y la red intermedia.
 A una aplicación en un contenedor o una máquina virtual propios se le pregunta donde se
 ofrecen sus puertos: en el servidor que los reenvía o, si no, en la dirección propia de la
 máquina, donde también puede preguntar el servidor en el que corre. Este llega a la máquina
-sin tu red de por medio, y el diagnóstico lo dice cuando nadie más ha preguntado. Un
-servidor que reenvía puertos a un contenedor puede responder aunque detrás nada responda.
+sin tu red de por medio, y el diagnóstico lo dice cuando nadie más ha preguntado. Donde un
+reenviador pasa el puerto (delante de un contenedor o una máquina propios, y en las
+aplicaciones sin salida completa), el que responde es el reenviador: el diagnóstico dice
+que desde fuera no se pudo ver lo que hay detrás.
 
 Lo que **no** se comprueba, y el diagnóstico de una aplicación lo dice:
 

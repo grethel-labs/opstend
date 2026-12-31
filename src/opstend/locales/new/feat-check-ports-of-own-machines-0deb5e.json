@@ -10,5 +10,11 @@
   "es": "{address} no se comprobó: delante de la máquina puede haber un cortafuegos de la virtualización, y OpsTend no puede saber quién puede abrirla.",
   "fr": "{address} n'a pas été vérifié : un pare-feu de la virtualisation peut se trouver devant la machine, et OpsTend ne peut pas dire qui peut l'ouvrir.",
   "it": "{address} non è stato controllato: davanti alla macchina può esserci un firewall della virtualizzazione, e OpsTend non può dire chi può aprirlo."
+ },
+ "{address}: what answers there is the forwarder that passes the port on. Whether {name} answers behind it could not be seen from outside.": {
+  "de": "{address}: Dort antwortet der Weiterleiter, der den Port durchreicht. Ob dahinter {name} antwortet, war von außen nicht zu sehen.",
+  "es": "{address}: lo que responde ahí es el reenviador que pasa el puerto. Desde fuera no se pudo ver si detrás responde {name}.",
+  "fr": "{address} : ce qui répond là est le relais qui transmet le port. On n'a pas pu voir de l'extérieur si {name} répond derrière.",
+  "it": "{address}: lì risponde l'inoltratore che passa la porta. Da fuori non si è potuto vedere se dietro risponde {name}."
  }
 }

@@ -1074,8 +1074,9 @@ Eine Anwendung in einem eigenen Container oder einer eigenen virtuellen Maschine
 gefragt, wo ihre Ports angeboten werden: am Server, der sie durchreicht, sonst an der
 eigenen Adresse der Maschine, wo auch der Server fragen darf, auf dem sie läuft. Er erreicht
 die Maschine ohne dein Netz dazwischen, und die Diagnose sagt das, wenn sonst niemand
-gefragt hat. Ein Server, der Ports an einen Container durchreicht, kann antworten, obwohl
-dahinter nichts antwortet.
+gefragt hat. Wo ein Weiterleiter den Port durchreicht (vor einem eigenen Container oder
+einer eigenen Maschine und bei Anwendungen ohne vollen Ausgang), antwortet der
+Weiterleiter: Die Diagnose sagt, dass von außen nicht zu sehen war, was dahinter ist.
 
 **Nicht** geprüft wird, und die Diagnose einer Anwendung sagt das:
 

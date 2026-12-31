@@ -1063,8 +1063,10 @@ computer and the network in between.
 An application in a container or virtual machine of its own is asked where its ports are
 offered: at the server that passes them on, or else at the machine's own address, where the
 server it runs on may ask too. That server gets to the machine without your network in
-between, and the diagnosis says so where nobody else asked. A server that passes ports on
-to a container may answer although what is behind it does not.
+between, and the diagnosis says so where nobody else asked. Where a forwarder passes the
+port on (in front of a container or machine of its own, and for an application without a
+full way out), it is the forwarder that answers: the diagnosis says that what is behind it
+could not be seen from outside.
 
 What is **not** checked, and the diagnosis of an application says so:
 

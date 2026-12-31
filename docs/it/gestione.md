@@ -1005,8 +1005,10 @@ riavviato o modificato: controlla il firewall di quel computer e la rete interme
 A un'applicazione in un container o in una macchina virtuale propri si chiede dove sono
 offerte le sue porte: al server che le inoltra, altrimenti all'indirizzo proprio della
 macchina, dove può chiedere anche il server su cui gira. Questo raggiunge la macchina senza
-passare dalla tua rete, e la diagnosi lo dice quando nessun altro ha chiesto. Un server che
-inoltra porte a un container può rispondere anche se dietro non risponde nulla.
+passare dalla tua rete, e la diagnosi lo dice quando nessun altro ha chiesto. Dove un
+inoltratore passa la porta (davanti a un container o a una macchina propri, e per le
+applicazioni senza uscita completa), a rispondere è l'inoltratore: la diagnosi dice che da
+fuori non si è potuto vedere che cosa c'è dietro.
 
 Che cosa **non** viene controllato, e la diagnosi di un'applicazione lo dice:
 
