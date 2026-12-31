@@ -15,11 +15,25 @@ The second step of **Run the Directory in its own VM**, after the VM joined as a
 A person sees the administrator password with **Show the administrator password** on
 System services: each time is recorded. Undoing the step selects no Directory; the
 passwords go with the VM.
+
+**Bringing it back** (`directory.restore`, #1327), on a new VM after the old one is lost.
+It needs no running Directory. The person names a complete copy of the whole state that a
+node of the fleet holds (one from a storage location is brought back there first). Then,
+instead of installing FreeIPA:
+
+1. the VM makes its data volume empty and says which user ids the container will have;
+2. the node holding the copy passes the files on to the VM, which gets no access to any
+   storage location;
+3. FreeIPA starts from them, with the image they were made with, and the certificate
+   authority is checked to be the same;
+4. the newest nightly data backup made after it is taken in with `ipa-restore --data`,
+   so that people deleted or locked meanwhile do not come back.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -28,16 +42,20 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from opstend import directory
+from opstend import directory, directory_backup
 from opstend.adapters import freeipa
 from opstend.core.jobs import Context, JobError, Step
 from opstend.core.store import Store
+from opstend.directory_serve import BACKUP_VOLUME, PINNED, VOLUME
 from opstend.i18n import said, tr
+from opstend.workloads import backups
+from opstend.workloads.backups import Backup
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 ACTION = "directory.realm"
+RESTORE = "directory.restore"
 COMMAND = "directory-serve"
 OPSTEND = "/opt/opstend/current/bin/opstend"
 ADMIN_SECRET = "directory-admin"  # noqa: S105 - the id of the secret
@@ -110,7 +128,8 @@ def ca_sha256(pem: str) -> str:
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem.strip())).hexdigest()
 
 
-async def serve(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+async def command(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+    """One action of `opstend directory-serve` on the Directory's VM."""
     try:
         runner = rt.runner_for(doc["node"])
     except ConnectionError as exc:
@@ -134,9 +153,35 @@ async def serve(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> di
         out = json.loads(res.stdout)
     except ValueError:
         out = {}
-    if not isinstance(out, dict) or "BEGIN CERTIFICATE" not in str(out.get("ca_pem") or ""):
+    return out if isinstance(out, dict) else {}
+
+
+async def serve(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+    """An action that ends with FreeIPA running: it returns the CA certificate."""
+    out = await command(rt, doc, request)
+    if "BEGIN CERTIFICATE" not in str(out.get("ca_pem") or ""):
         raise JobError(tr("The Directory's VM did not return the Directory's CA certificate."))
     return out
+
+
+async def select(rt: Runtime, doc: dict[str, Any], pem: str) -> dict[str, Any]:
+    """Verify the Directory in the VM over HTTPS and make it the fleet's."""
+    version = rt.store.version(directory.KIND, directory.SETTINGS)
+    connection = directory.ExternalConnection(
+        hostname=doc["fqdn"], address=doc["address"], ca_pem=pem, ca_sha256=ca_sha256(pem)
+    )
+    try:
+        async with asyncio.timeout(60):
+            observed = await freeipa.FreeIPA(connection.config(), ca_pem=pem).observe()
+    except (TimeoutError, httpx.HTTPError, OSError, ValueError, freeipa.Unavailable) as exc:
+        raise JobError(
+            tr("The Directory in the VM did not answer over HTTPS: {reason}", reason=said(exc))
+        ) from exc
+    realm = doc["fqdn"].split(".", 1)[1].upper()
+    target = {"hostname": doc["fqdn"], "realm": realm, "node": doc["node"],
+              "vm": doc["vmid"]}  # fmt: skip
+    await directory.connect_managed(rt, connection, target, observed["checks"], version)
+    return target
 
 
 class Progress:
@@ -174,7 +219,6 @@ class MakeRealm:
         doc = vm(rt)
         if not doc or doc.get("fqdn") != params["fqdn"]:
             raise JobError(tr("The Directory's VM is not there yet."))
-        version = rt.store.version(directory.KIND, directory.SETTINGS)
         admin, manager = await passwords(rt)
         out = await serve(rt, doc, {
             "action": "install", "fqdn": doc["fqdn"], "address": doc["address"],
@@ -183,26 +227,13 @@ class MakeRealm:
         })  # fmt: skip
         del manager
         pem = str(out["ca_pem"])
-        connection = directory.ExternalConnection(
-            hostname=doc["fqdn"], address=doc["address"], ca_pem=pem, ca_sha256=ca_sha256(pem)
-        )
-        try:
-            async with asyncio.timeout(60):
-                observed = await freeipa.FreeIPA(connection.config(), ca_pem=pem).observe()
-        except (TimeoutError, httpx.HTTPError, OSError, ValueError, freeipa.Unavailable) as exc:
-            raise JobError(
-                tr("The Directory in the VM did not answer over HTTPS: {reason}", reason=said(exc))
-            ) from exc
-        realm = doc["fqdn"].split(".", 1)[1].upper()
-        target = {"hostname": doc["fqdn"], "realm": realm, "node": doc["node"],
-                  "vm": doc["vmid"]}  # fmt: skip
-        await directory.connect_managed(rt, connection, target, observed["checks"], version)
+        target = await select(rt, doc, pem)
         try:
             await directory.make_account(rt, "admin", admin, Progress())
         except BaseException:
             await self._disconnect(target)
             raise
-        return {"hostname": doc["fqdn"], "realm": realm, "ca_sha256": connection.ca_sha256}
+        return {"hostname": doc["fqdn"], "realm": target["realm"], "ca_sha256": ca_sha256(pem)}
 
     async def _disconnect(self, target: dict[str, Any]) -> None:
         if directory.managed(self.rt) == target:
@@ -220,3 +251,175 @@ class MakeRealm:
         managed = directory.managed(self.rt) or {}
         if managed.get("hostname") == params["fqdn"]:
             await directory.select(self.rt, "disabled")
+
+
+# --- bringing it back -----------------------------------------------------------------
+
+
+def _record(rt: Runtime, ident: str, workload: str) -> Backup:
+    doc = rt.store.get(backups.KIND, ident)
+    record = Backup.model_validate(doc) if doc else None
+    if record is None or record.workload_id != workload or not record.good:
+        raise JobError(tr("There is no complete copy of the Directory with this name."))
+    return record
+
+
+def about(record: Backup) -> dict[str, Any]:
+    return dict(record.workload.get("settings") or {})
+
+
+def newer_data(rt: Runtime, full: Backup) -> Backup | None:
+    """The newest data backup made after the whole copy `full` that a node holds."""
+    made = [
+        b
+        for b in directory_backup._records(rt, directory_backup.WORKLOAD)
+        if b.good and b.created_at > full.created_at
+    ]
+    return made[0] if made else None
+
+
+def chosen(rt: Runtime, full_id: str, with_data: bool) -> tuple[Backup, Backup | None]:
+    """The whole copy, and the data to take in after it."""
+    full = _record(rt, full_id, directory_backup.FULL)
+    if not PINNED.fullmatch(str(about(full).get("image") or "")):
+        raise JobError(tr("This copy does not say which version of FreeIPA made it."))
+    data = newer_data(rt, full) if with_data else None
+    if data is not None and about(data).get("image") != about(full).get("image"):
+        raise JobError(
+            tr(
+                "The data backup of {when:%Y-%m-%d %H:%M} was made by another version of "
+                "FreeIPA than the whole copy and cannot be taken into it. Bring back a newer "
+                "whole copy, or restore without the newer data.",
+                when=data.created_at,
+            )
+        )
+    if data is not None and not has_secret(rt, MANAGER_SECRET):
+        raise JobError(
+            tr(
+                "OpsTend does not have the Directory Manager's password, which taking in "
+                "the newer data needs. Restore without the newer data."
+            )
+        )
+    return full, data
+
+
+def restorable(rt: Runtime, full_id: str, with_data: bool, fqdn: str, address: str) -> None:
+    """Everything that would make the restore fail, asked before anything is created.
+    `address`: the VM's, with its prefix."""
+    full, _ = chosen(rt, full_id, with_data)
+    then = about(full)
+    if fqdn != then.get("fqdn"):
+        raise JobError(
+            tr(
+                "A copy of the Directory is only restored under its own name. Give the VM "
+                "the name {name}.",
+                name=str(then.get("fqdn")),
+            )
+        )
+    if str(ipaddress.IPv4Interface(address).ip) != then.get("address"):
+        raise JobError(
+            tr(
+                "A copy of the Directory is only restored at its old address: FreeIPA holds "
+                "it in its DNS zones and OpsTend cannot change it yet. Give the VM the "
+                "address {address}, and set up its network so that it can have it.",
+                address=str(then.get("address")),
+            )
+        )
+
+
+def restore_said(rt: Runtime, full_id: str, with_data: bool) -> str:
+    full, data = chosen(rt, full_id, with_data)
+    text = tr(
+        "Restore the Directory from the copy of its whole state of {when:%Y-%m-%d %H:%M}, "
+        "with the keys of its certificate authority.",
+        when=full.created_at,
+    )
+    if data is not None:
+        more = tr(
+            "Then take in the data backup of {when:%Y-%m-%d %H:%M}, the newest one.",
+            when=data.created_at,
+        )
+    elif with_data:
+        more = tr("No node holds a data backup that is newer.")
+    else:
+        more = tr("No newer data is taken in: people deleted or locked since then are back.")
+    return f"{text} {more}"
+
+
+def restore_step(fqdn: str, full_id: str, with_data: bool) -> Step:
+    return Step(action=RESTORE, params={"fqdn": fqdn, "full": full_id, "data": with_data})
+
+
+class Restore:
+    name = RESTORE
+    category = "system"
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
+        newer = [
+            d["id"]
+            for d in store.list(backups.KIND)
+            if d.get("workload_id") == directory_backup.WORKLOAD
+        ]
+        return [params, sorted(newer), store.version(directory.KIND, directory.SETTINGS)]
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        return restore_said(self.rt, params["full"], params["data"])
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        rt = self.rt
+        doc = vm(rt)
+        if not doc or doc.get("fqdn") != params["fqdn"]:
+            raise JobError(tr("The Directory's VM is not there yet."))
+        full, data = chosen(rt, params["full"], params["data"])
+        then = about(full)
+        request = {
+            "fqdn": doc["fqdn"], "address": doc["address"],
+            "forwarders": forwarders(doc),
+            "clients": clients(rt, doc["network"]), "image": then["image"],
+        }  # fmt: skip
+        made = await command(rt, doc, {"action": "prepare-restore", **request})
+        await self._pass_on(full, doc["node"], VOLUME, made.get("idmap") or [])
+        out = await serve(rt, doc, {"action": "start-restored", **request})
+        pem = str(out["ca_pem"])
+        if ca_sha256(pem) != then.get("ca_sha256"):
+            raise JobError(
+                tr("The restored Directory has another certificate authority than the copy.")
+            )
+        await select(rt, doc, pem)
+        if data is not None:
+            await self._pass_on(data, doc["node"], BACKUP_VOLUME, [])
+            await command(
+                rt, doc,
+                {"action": "restore-data",
+                 "manager_password": rt.vault.reveal(MANAGER_SECRET)},
+            )  # fmt: skip
+        return {"hostname": doc["fqdn"], "full": full.id, "data": data.id if data else ""}
+
+    async def _pass_on(self, record: Backup, node: str, volume: str, idmap: list[str]) -> None:
+        """The files of a backup, from the node that holds it to the VM. The VM gets no
+        password and nothing of a storage location."""
+        rt = self.rt
+        live = getattr(rt.backend, "backup_ops", None)
+        if live is None:  # the demo: nothing to pass on
+            raise JobError(tr("There is no complete copy of the Directory with this name."))
+        ops = live()
+        key = await ops.key(record.workload_id)
+        source = record.reference(record.volumes[0].volume)
+        async with backups.opened(record, ops.storage(record), key):
+            await rt.pull_volume(node, source, record.node_id, {"idmap": []},
+                                 {"into": volume, "idmap": idmap})  # fmt: skip
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        managed = directory.managed(self.rt) or {}
+        return (
+            directory.selected(self.rt) == "directory" and managed.get("hostname") == params["fqdn"]
+        )
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
+        managed = directory.managed(self.rt) or {}
+        if managed.get("hostname") == params["fqdn"]:
+            with contextlib.suppress(Exception):
+                await directory.select(self.rt, "disabled")

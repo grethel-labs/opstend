@@ -63,6 +63,10 @@ class Settings(BaseModel):
     fqdn: str = "ipa01.ipa.home.arpa"
     storage: str = Field(default="", max_length=64)
     memory_mb: int = Field(default=6144, ge=4096, le=65536)
+    # A copy of the Directory's whole state to restore instead of installing a new one
+    # (`opstend.directory_restore`), and whether newer data is taken in after it.
+    restore: str = Field(default="", max_length=64)
+    newer_data: bool = True
 
     @field_validator("address", "gateway", "nameservers", "fqdn", "storage")
     @classmethod
@@ -114,11 +118,19 @@ def step(settings: Settings) -> Step:
 
 def job(rt: Runtime, settings: Settings, user: str) -> Job:
     settings = settings.checked()
+    second = directory_realm.step(settings.fqdn)
+    title = tr("Run the Directory in its own VM")
+    if settings.restore:
+        directory_realm.restorable(
+            rt, settings.restore, settings.newer_data, settings.fqdn, settings.address
+        )
+        second = directory_realm.restore_step(settings.fqdn, settings.restore, settings.newer_data)
+        title = tr("Restore the Directory in a new VM")
     return Job(
-        title=tr("Run the Directory in its own VM"),
+        title=title,
         category="system",
         target=TARGET,
-        steps=[step(settings), directory_realm.step(settings.fqdn)],
+        steps=[step(settings), second],
         requested_by=user,
         idempotency_key=f"{TARGET}:{settings.fqdn}",
     )
@@ -238,6 +250,8 @@ class MakeVm:
             )
         if s.server not in {item["node"] for item in servers(self.rt)}:
             return tr("{node} is not a Proxmox VE server OpsTend manages.", node=s.server)
+        if s.restore:  # asked again when the job runs: before anything is created
+            directory_realm.restorable(self.rt, s.restore, s.newer_data, s.fqdn, s.address)
         return None
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
@@ -317,7 +331,9 @@ class MakeVm:
         if made.get("vmid"):
             with contextlib.suppress(Exception):
                 await _on_server(self.rt, s.server, {"action": "remove", "vmid": made["vmid"]}, 300)
-            await directory_realm.forget_passwords(self.rt)
+            # Those of a realm that is being restored are the only ones that open it.
+            if not s.restore:
+                await directory_realm.forget_passwords(self.rt)
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         doc = current(self.rt) or {}

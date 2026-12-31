@@ -51,7 +51,8 @@ ACTIONS: dict[str, str] = {
             "cluster.replace_node", "container.adopt", "container.protect",
             "container.remove_unprotected", "core.move_back", "core.move_cleanup",
             "core.move_cutover", "core.move_prepare", "core.move_settle", "directory.backup",
-            "directory.enroll", "directory.realm", "directory.setup", "directory.unenroll",
+            "directory.enroll", "directory.realm", "directory.restore",
+            "directory.setup", "directory.unenroll",
             "directory.vm", "entry.apply", "entry.guards", "entry.image", "entry.release",
             "guest.backup", "guest.clone", "guest.snapshot", "guest.snapshot_delete",
             "containers.configure", "host.app_firewall", "host.bridge_vlan_aware",
@@ -204,6 +205,7 @@ ELSEWHERE: dict[str, str] = {
     ),
     "directory.backup": _MANAGED,
     "directory.realm": _MANAGED,
+    "directory.restore": _MANAGED,
     "host.bridge_vlan_aware": "no step names one: the demo only",
 }  # fmt: skip
 # Actions on a virtual machine or container: it is held alone, the computers beside it shared.

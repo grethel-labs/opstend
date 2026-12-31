@@ -658,6 +658,7 @@ class Runtime:
         vault_job.register(self)
         settings_change.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
+        self.registry.register(directory_realm.Restore(self))
         self.registry.register(directory_backup.BackUp(self))
         self.registry.register(audit_archive.Archive(self))
         self.registry.register(directory_hosts.Enroll(self))

@@ -457,6 +457,8 @@ def prepare_restore(req: Request, run: Run) -> dict[str, Any]:
     run(["podman", "rm", "-f", NAME])
     run(["podman", "volume", "rm", VOLUME])
     run(["podman", "volume", "create", VOLUME], check=True)
+    run(["podman", "volume", "rm", BACKUP_VOLUME])
+    run(["podman", "volume", "create", BACKUP_VOLUME], check=True)  # for the newer data
     run(
         ["podman", "create", "--name", NAME, "--userns=auto:size=65536",
          "--volume", f"{VOLUME}:/data:Z", req.image],
