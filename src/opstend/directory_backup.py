@@ -49,7 +49,7 @@ from opstend.core.models import (
     trust_of,
 )
 from opstend.core.store import Store
-from opstend.directory_serve import BACKUP_VOLUME, VOLUME
+from opstend.directory_serve import BACKUP_VOLUME, IMAGE_VOLUME, VOLUME
 from opstend.i18n import joined, said, tr
 from opstend.workloads import backups
 from opstend.workloads.backups import Backup, BackupKind, Format, VolumeCopy
@@ -64,7 +64,8 @@ TARGET = "system/directory-backup"
 DOC = "backups"  # directory/backups
 WORKLOAD = backups.DIRECTORY_DATA  # the backups are kept as those of this application
 FULL = backups.DIRECTORY_FULL  # and the copies of the whole state as those of this one
-FULL_VOLUME = "opstend-directory-realm-full-data"  # its name inside a backup
+FULL_VOLUME = "opstend-directory-realm-full-data"
+IMAGE_COPY = "opstend-directory-realm-full-image"  # the image it runs, in the same copy  # its name inside a backup
 KEEP = 7
 KEEP_FULL = 2
 FULL_EVERY = timedelta(days=7)
@@ -156,6 +157,17 @@ def whole_copies(rt: Runtime) -> list[dict[str, str]]:
     ]
 
 
+def last_whole(rt: Runtime) -> dict[str, Any] | None:
+    """The newest complete copy of the whole state, and whether the image is in it."""
+    full = next(iter(full_records(rt)), None)
+    if full is None:
+        return None
+    return {
+        "at": full.created_at.isoformat(),
+        "image": any(v.name == "image" for v in full.volumes),
+    }
+
+
 def _tries(rt: Runtime) -> dict[str, Any]:
     return rt.store.get(directory.KIND, TRIES) or {}
 
@@ -177,6 +189,20 @@ def notices(rt: Runtime) -> list[Finding]:
     doc = vm(rt)
     if doc is None or int(tried.get("failures") or 0) < GIVE_UP:
         return []
+    full = next(iter(full_records(rt)), None)
+    last = (
+        tr("There is no complete copy of the whole state yet.")
+        if full is None
+        else tr(
+            "The last complete one, of {when:%Y-%m-%d %H:%M}, holds the image of FreeIPA.",
+            when=full.created_at,
+        )
+    )
+    failed = tr(
+        "The last {count} tries failed: {reason} It is now tried once a week.",
+        count=int(tried["failures"]),
+        reason=str(tried.get("error") or ""),
+    )
     return [
         Finding(
             id="directory-whole",
@@ -184,11 +210,7 @@ def notices(rt: Runtime) -> list[Finding]:
             kind=FindingKind.CONFIGURATION,
             severity=Severity.HIGH,
             title=tr("The Directory's whole state is not being copied"),
-            detail=tr(
-                "The last {count} tries failed: {reason} It is now tried once a week.",
-                count=int(tried["failures"]),
-                reason=str(tried.get("error") or ""),
-            ),
+            detail=joined([failed, last], " "),
         )
     ]
 
@@ -318,7 +340,7 @@ def processor(rt: Runtime, host_id: str) -> str:
 
 def _record(
     rt: Runtime, doc: dict[str, Any], storage: Node, workload: str, bid: str,
-    volume: VolumeCopy, snapshot: str, settings: dict[str, Any],
+    volumes: list[VolumeCopy], snapshot: str, settings: dict[str, Any],
 ) -> Backup:  # fmt: skip
     """A backup record of the Directory, as an application's. What is needed to bring it
     back travels in it, and so with every copy of it."""
@@ -340,7 +362,7 @@ def _record(
         host_id=doc.get("host", ""),
         stored_on=storage.host_id or "",
         node_id=storage.id,
-        volumes=[volume],
+        volumes=volumes,
         format=Format.RESTIC,
         repo_snapshot=snapshot,
         workload={"id": workload, "name": "Directory", "settings": about, "services": []},
@@ -403,6 +425,7 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
     try:
         # Asked first: an earlier version on the VM stops here, before anything is stopped.
         found = await _serve(rt, node, "ids")
+        saved = await _serve(rt, node, "save-image")
     except RuntimeError as exc:
         raise JobError(
             tr(
@@ -418,8 +441,17 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
     options = {"idmap": [str(x) for x in found.get("idmap") or []]}
     try:
         await backups.store_call(runner, "begin", key, workload=FULL, backup=bid)
-        # Everything is here before the Directory is stopped: a node without room for it
-        # fails now, with the Directory untouched.
+        # The image first, then the data while it runs: a node without room for them fails
+        # now, with the Directory untouched.
+        image = await rt.pull_volume(
+            storage.id,
+            IMAGE_VOLUME,
+            node,
+            {"idmap": []},
+            {"into": f"backup:{FULL}/{bid}/{IMAGE_COPY}", "idmap": [], "mirror": True},
+        )
+        if not any(n.endswith("index.json") for n in image["manifest"].get("files", {})):
+            raise JobError(tr("The copy does not hold the image of FreeIPA, and was removed."))
         first = await rt.pull_volume(storage.id, VOLUME, node, options, into)
         # Checked before anything stands still: a wrong expectation costs no downtime.
         _complete(first["manifest"])
@@ -454,7 +486,7 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
             )
         files = _complete(second["manifest"])
         done = await backups.store_call(
-            runner, "commit", key, workload=FULL, backup=bid, volumes=[FULL_VOLUME]
+            runner, "commit", key, workload=FULL, backup=bid, volumes=[FULL_VOLUME, IMAGE_COPY]
         )
     except BaseException as exc:
         with contextlib.suppress(Exception):
@@ -469,9 +501,13 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
         bytes=backups.data_size(second["manifest"]),
         sent=int(first.get("bytes") or 0) + int(second.get("bytes") or 0),
     )  # fmt: skip
+    image_copy = VolumeCopy(
+        volume=IMAGE_COPY, name="image", files=len(image["manifest"].get("files", {})),
+        bytes=backups.data_size(image["manifest"]), sent=int(image.get("bytes") or 0),
+    )  # fmt: skip
     record = _record(
-        rt, doc, storage, FULL, bid, volume, str(done.get("snapshot") or ""),
-        {"image": str(found.get("image") or "")},
+        rt, doc, storage, FULL, bid, [volume, image_copy], str(done.get("snapshot") or ""),
+        {"image": str(found.get("image") or ""), "image_id": str(saved.get("image_id") or "")},
     )  # fmt: skip
     await _keep_record(rt, record)
     await _thin(rt, FULL, KEEP_FULL)
@@ -561,7 +597,7 @@ class BackUp:
             sent=int(pulled.get("bytes") or 0),
         )  # fmt: skip
         record = _record(
-            rt, doc, storage, WORKLOAD, bid, volume, str(done.get("snapshot") or ""),
+            rt, doc, storage, WORKLOAD, bid, [volume], str(done.get("snapshot") or ""),
             {"image": str(made.get("image") or ""), "name": str(made.get("backup") or "")},
         )  # fmt: skip
         await _keep_record(rt, record)

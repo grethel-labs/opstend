@@ -9,19 +9,20 @@ test.use({ serviceWorkers: "block" });
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const servers = [{ node: "nuc-a", name: "nuc-a", bridges: [{ name: "vmbr0", address: "10.10.1.5/24" }] }];
-const none = { vm: null, servers, admin_password: false, backups: [], outside: { data: null, full: null }, whole: [] };
+const none = { vm: null, servers, admin_password: false, backups: [], outside: { data: null, full: null }, whole: [], last_whole: null };
 const vm = { server: "nuc-a", vmid: 9301, fqdn: "ipa01.ipa.home.arpa", address: "10.10.1.20", node: "ipa01" };
 
 for (const width of [1280, 375]) {
   test(`when the Directory was last outside the fleet, and never (${width} px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.route("**/api/directory/vm", (route) => route.fulfill({
-      json: { ...none, vm, outside: { data: "2026-12-30T02:10:00+00:00", full: null } },
+      json: { ...none, vm, outside: { data: "2026-12-30T02:10:00+00:00", full: null }, last_whole: { at: "2026-12-28T02:30:00+00:00", image: true } },
     }));
     await settled(page, "/apps/system");
     const line = page.getByTestId("directory-outside");
     await expect(line).toContainText("2026");
     await expect(line).toContainText("whole state never");
+    await expect(page.getByTestId("directory-image")).toContainText("holds the image of FreeIPA");
     expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
   });
 

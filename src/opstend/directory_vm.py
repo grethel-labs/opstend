@@ -111,6 +111,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "backups": directory_backup.records(rt),
         "outside": directory_backup.outside_state(rt),
         "whole": directory_backup.whole_copies(rt),
+        "last_whole": directory_backup.last_whole(rt),
     }
 
 

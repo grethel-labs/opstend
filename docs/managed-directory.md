@@ -79,6 +79,12 @@ Directory had started again, or had to be killed, is removed, and the last good 
 A VM with an earlier version of OpsTend is refused before anything is stopped, and so is a
 copy that does not hold what a realm cannot be without.
 
+The copy also holds the FreeIPA image the Directory runs, saved before anything stands
+still: a registry removes old versions, and the data alone could then not be started. A
+restore loads that image from the copy, checks that it is the same one and never asks the
+registry. A newer version pinned by OpsTend is for new Directories only; an installed one
+keeps its image.
+
 Because it holds those keys, the whole state is never kept on a machine that is only
 managed, and on a node at another site only when no node here can keep it; the preview of
 the job then says so. The night's data backup counts even when the whole copy fails. That

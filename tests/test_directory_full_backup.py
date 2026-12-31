@@ -61,15 +61,16 @@ async def test_backup_records_without_an_application_are_left_alone(rt):
 
 UNIT = directory_serve.UNIT
 IMAGE_NAME = directory_serve.IMAGE
+IMAGE_ID = "c" * 64
 
 
 class Vm:
     """systemd and Podman of the Directory's VM, as far as stop and resume use them."""
 
-    def __init__(self, *, timer_fails=False, start_fails=False, stops_as="inactive"):
+    def __init__(self, *, timer_fails=False, start_fails=False, stops_as="inactive", volume=""):
         self.state, self.timer, self.calls = "active", False, []
         self.timer_fails, self.start_fails = timer_fails, start_fails
-        self.stops_as = stops_as
+        self.stops_as, self.volume = stops_as, volume
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
@@ -88,6 +89,12 @@ class Vm:
         elif argv[:2] == ["systemctl", "is-active"]:
             timer = "active" if self.timer else "inactive"
             out = timer if argv[2].endswith(".timer") else self.state
+        elif argv[:3] == ["podman", "volume", "inspect"]:
+            out = str(self.volume)
+        elif argv[:3] == ["podman", "image", "inspect"]:
+            out = "884000000"
+        elif argv[:2] == ["podman", "inspect"] and argv[3] == "{{.Image}}":
+            out = IMAGE_ID
         elif argv[:2] == ["podman", "inspect"]:
             idmap = '{"UidMap": ["0:2147483647:65536"]}'
             out = idmap if "IDMappings" in argv[3] else IMAGE_NAME
@@ -114,6 +121,21 @@ def test_the_wake_timer_is_armed_before_the_directory_is_stopped(installed):
     assert vm.state == "inactive" and vm.timer
     assert vm.index("systemd-run") < vm.index("systemctl", "stop", UNIT)
     assert vm.calls[vm.index("systemd-run")][-3:] == ["/usr/bin/systemctl", "start", UNIT]
+
+
+def test_the_running_image_is_saved_with_room_checked_first(installed, tmp_path, monkeypatch):
+    out_dir = tmp_path / "image"
+    out_dir.mkdir()
+    vm = Vm(volume=out_dir)
+    out = ask(vm, "save-image")
+    assert out == {"volume": directory_serve.IMAGE_VOLUME, "image_id": IMAGE_ID}
+    saved = vm.calls[vm.index("podman", "save")]
+    assert saved[-1] == IMAGE_ID and "oci-dir" in saved and vm.state == "active"
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: shutil._ntuple_diskusage(1, 1, 10))
+    full = Vm(volume=out_dir)
+    with pytest.raises(RuntimeError, match="room"):
+        ask(full, "save-image")
+    assert not [c for c in full.calls if c[:2] == ["podman", "save"]]
 
 
 def test_without_the_wake_timer_the_directory_is_not_stopped(installed):
@@ -175,8 +197,9 @@ MANAGER = "m" * 32
 class NewVm(Vm):
     """A fresh VM: no container yet, two volumes it can hand out."""
 
-    def __init__(self, data, keep, restore_code=0):
+    def __init__(self, data, keep, restore_code=0, loaded=IMAGE_ID):
         super().__init__()
+        self.loaded = loaded
         self.state, self.data, self.keep = "inactive", data, keep
         self.restore_code, self.stdin = restore_code, []
 
@@ -185,6 +208,10 @@ class NewVm(Vm):
             self.calls.append(argv)
             folder = self.data if argv[3] == directory_serve.VOLUME else self.keep
             return subprocess.CompletedProcess(argv, 0, f"{folder}\n", "")
+        if argv[:3] == ["podman", "image", "inspect"]:
+            self.calls.append(argv)
+            code = 0 if argv[-1] == self.loaded else 125
+            return subprocess.CompletedProcess(argv, code, f"{self.loaded}\n", "")
         if "ipa-restore" in argv:
             self.calls.append(argv)
             self.stdin.append(kw.get("input"))
@@ -210,14 +237,24 @@ def restore_request(action, **more):
     return directory_serve.Request(action=action, **SETTINGS, image=OLD_IMAGE, **more)
 
 
-def test_the_new_vm_makes_an_empty_volume_and_says_its_user_ids(fresh):
+def test_the_new_vm_takes_the_image_out_of_the_copy_and_says_its_user_ids(fresh):
     vm = NewVm(*fresh)
     out = directory_serve.handle(restore_request("prepare-restore"), vm)
+    assert out == {"volume": directory_serve.IMAGE_VOLUME}
+    assert not [c for c in vm.calls if c[:2] in (["podman", "create"], ["podman", "pull"])]
+    out = directory_serve.handle(restore_request("load-image", image_id=IMAGE_ID), vm)
     assert out == {"volume": directory_serve.VOLUME, "idmap": ["0:2147483647:65536"]}
     assert not directory_serve.INSTALLED.exists()
     probe = vm.calls[vm.index("podman", "create")]
-    assert "--userns=auto:size=65536" in probe and probe[-1] == OLD_IMAGE
-    assert vm.index("podman", "volume", "create") < vm.index("podman", "create")
+    assert "--userns=auto:size=65536" in probe and probe[-1] == IMAGE_ID
+    assert vm.index("podman", "load") < vm.index("podman", "create")
+
+
+def test_another_image_than_the_copy_names_is_never_started(fresh):
+    vm = NewVm(*fresh, loaded="d" * 64)
+    with pytest.raises(RuntimeError, match="image"):
+        directory_serve.handle(restore_request("load-image", image_id=IMAGE_ID), vm)
+    assert not [c for c in vm.calls if c[:2] == ["podman", "create"]]
 
 
 def test_prepare_refuses_where_a_directory_is_installed(fresh):
@@ -231,9 +268,11 @@ def test_prepare_refuses_where_a_directory_is_installed(fresh):
 def test_the_restored_directory_starts_with_the_image_of_the_copy(fresh):
     (fresh[0] / "etc").mkdir()
     vm = NewVm(*fresh)
-    out = directory_serve.handle(restore_request("start-restored"), vm, lambda _s: None)
+    request = restore_request("start-restored", image_id=IMAGE_ID)
+    out = directory_serve.handle(request, vm, lambda _s: None)
     assert "BEGIN CERTIFICATE" in out["ca_pem"]
-    assert f"Image={OLD_IMAGE}\n" in directory_serve.QUADLET.read_text()
+    assert f"Image={IMAGE_ID}\n" in directory_serve.QUADLET.read_text()
+    assert json.loads(directory_serve.INSTALLED.read_text())["image"] == OLD_IMAGE
     assert directory_serve.INSTALLED.exists() and vm.state == "active"
     assert not [c for c in vm.calls if c[:3] == ["podman", "secret", "create"]]
 
@@ -241,7 +280,7 @@ def test_the_restored_directory_starts_with_the_image_of_the_copy(fresh):
 def test_an_empty_volume_is_never_started(fresh):
     vm = NewVm(*fresh)
     with pytest.raises(RuntimeError, match="empty"):
-        directory_serve.handle(restore_request("start-restored"), vm)
+        directory_serve.handle(restore_request("start-restored", image_id=IMAGE_ID), vm)
     assert not directory_serve.INSTALLED.exists()
 
 
@@ -304,6 +343,9 @@ class Whole(Fleet):
                     return Result(argv, 2, "", "invalid request: action")
                 if action == "stop" and fleet.fail_stop:
                     return Result(argv, 1, "", "the wake timer could not be set")
+                if action == "save-image":
+                    out = {"volume": directory_serve.IMAGE_VOLUME, "image_id": IMAGE_ID}
+                    return Result(argv, 0, json.dumps(out), "")
                 if action == "resume" and fleet.fail_resume:
                     return Result(argv, 1, "", "the unit failed")
                 out = {"idmap": ["0:100000:65536"], "image": directory_serve.IMAGE}
@@ -314,6 +356,9 @@ class Whole(Fleet):
         return Agent()
 
     async def pull_volume(self, target, volume, source, export, into):
+        if volume == directory_serve.IMAGE_VOLUME:
+            self.log.append("image")
+            return {"manifest": {"files": {"image/index.json": [33188, 7]}}, "bytes": 7}
         if volume != directory_serve.VOLUME:
             return await super().pull_volume(target, volume, source, export, into)
         number = 2 if "previous" in export else 1
@@ -354,13 +399,17 @@ async def test_the_whole_state_is_copied_while_the_directory_stands_still(rt, mo
     )  # fmt: skip
     done = await run_full(rt, monkeypatch, fleet)
     assert done.state == JobState.SUCCEEDED, done.steps[0].error
-    order = [x for x in fleet.log if x.split()[0] in ("ids", "pass", "stop", "resume")]
-    assert order == ["ids", "pass 1", "stop", "pass 2", "resume"]
+    steps = ("ids", "save-image", "image", "pass", "stop", "resume")
+    order = [x for x in fleet.log if x.split()[0] in steps]
+    assert order == ["ids", "save-image", "image", "pass 1", "stop", "pass 2", "resume"]
     [full] = directory_backup.full_records(rt)
     about = full.workload["settings"]
     assert about["image"] == directory_serve.IMAGE and about["fqdn"] == VM["fqdn"]
     assert about["arch"] == "arm64"
-    assert full.bytes == 60 and full.node_id == "node-keep"
+    assert full.bytes == 67 and full.node_id == "node-keep"
+    assert [v.name for v in full.volumes] == ["data", "image"] and about["image_id"] == IMAGE_ID
+    [commit] = [a for _, a in fleet.store if a["op"] == "commit" and "full" in a["workload"]]
+    assert commit["volumes"] == [v.volume for v in full.volumes]
     second = [p for p in fleet.pulled if p[1] == directory_serve.VOLUME][1]
     assert second[3]["idmap"] == ["0:100000:65536"] and second[3]["keep_as"] == full.id
     keys = [a["password"] for _, a in fleet.store]
@@ -545,11 +594,14 @@ async def a_copy(rt, ident, workload, age, image=None, node="node-keep", outside
         directory_serve.BACKUP_VOLUME
     )  # fmt: skip
     record.volumes = [VolumeCopy(volume=name, name="data")]
+    if workload == directory_backup.FULL:
+        record.volumes.append(VolumeCopy(volume=directory_backup.IMAGE_COPY, name="image"))
     record.workload["settings"] = {
         "image": image or directory_serve.IMAGE,
         "fqdn": VM["fqdn"],
         "address": VM["address"],
         "ca_sha256": directory_realm.ca_sha256(PEM),
+        "image_id": IMAGE_ID,
     }
     await rt.write(
         {"op": "put", "kind": backups.KIND, "id": ident, "data": record.model_dump(mode="json")}
@@ -667,17 +719,19 @@ async def test_the_files_are_passed_on_and_the_vm_is_given_no_access(lost, monke
     assert out["data"] == "d" * 12 and selected == [VM["fqdn"]]
     asked = [(n, argv, a) for n, argv, a in fleet.asked if argv[1] == "directory-serve"]
     assert [a["action"] for _, _, a in asked] == [
-        "prepare-restore", "start-restored", "restore-data"
+        "prepare-restore", "load-image", "start-restored", "restore-data"
     ]  # fmt: skip
     assert all(node == VM["node"] for node, _, _ in asked)
     assert all(node == "node-keep" for node, argv, _ in fleet.asked if argv[1] != "directory-serve")
-    whole, data = fleet.pulled
+    image, whole, data = fleet.pulled
+    assert image[1].endswith(directory_backup.IMAGE_COPY)
+    assert image[3] == {"into": directory_serve.IMAGE_VOLUME, "idmap": []}
     assert whole[1].startswith("backup:directory-realm-full/") and whole[2] == "node-keep"
     assert whole[3] == {"into": directory_serve.VOLUME, "idmap": ["0:100000:65536"]}
     assert data[3] == {"into": directory_serve.BACKUP_VOLUME, "idmap": []}
     sent = json.dumps([a for _, _, a in asked])
     assert "the-repository-password" not in sent
-    assert "secrets" not in sent and "password" not in json.dumps([a for _, _, a in asked[:2]])
+    assert "secrets" not in sent and "password" not in json.dumps([a for _, _, a in asked[:3]])
 
 
 async def test_another_certificate_authority_is_never_selected(lost, monkeypatch):
@@ -748,6 +802,20 @@ async def test_newer_data_that_lies_only_outside_is_asked_for_first(lost):
     # brought back: the same moment, now held by a node
     await a_copy(lost, "c" * 12, directory_backup.WORKLOAD, age=0, fetched="b" * 12)
     assert directory_realm.chosen(lost, "f" * 12, True)[1].id == "c" * 12
+
+
+async def test_a_copy_without_its_image_is_refused(lost):
+    record = lost.store.get(backups.KIND, "f" * 12)
+    record["volumes"] = record["volumes"][:1]
+    await lost.write({"op": "put", "kind": backups.KIND, "id": "f" * 12, "data": record})
+    with pytest.raises(JobError, match="image"):
+        directory_vm.job(lost, settings(), "boss")
+
+
+async def test_the_page_says_whether_the_last_whole_copy_holds_the_image(rt, monkeypatch):
+    assert directory_backup.last_whole(rt) is None
+    await run_full(rt, monkeypatch, Whole())
+    assert directory_backup.last_whole(rt)["image"] is True
 
 
 async def test_a_copy_without_its_authority_is_refused_before_anything_is_created(lost):

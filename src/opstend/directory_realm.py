@@ -47,7 +47,7 @@ from opstend import directory, directory_backup
 from opstend.adapters import freeipa
 from opstend.core.jobs import Context, JobError, Step
 from opstend.core.store import Store
-from opstend.directory_serve import BACKUP_VOLUME, PINNED, VOLUME
+from opstend.directory_serve import BACKUP_VOLUME, IMAGE_VOLUME, PINNED, VOLUME
 from opstend.i18n import joined, said, tr
 from opstend.workloads import backups, locations
 from opstend.workloads.backups import Backup
@@ -317,6 +317,8 @@ def chosen(rt: Runtime, full_id: str, with_data: bool) -> tuple[Backup, Backup |
         raise JobError(tr("This copy does not say which certificate authority it has."))
     if not PINNED.fullmatch(str(about(full).get("image") or "")):
         raise JobError(tr("This copy does not say which version of FreeIPA made it."))
+    if not about(full).get("image_id") or not any(v.name == "image" for v in full.volumes):
+        raise JobError(tr("This copy does not hold its image of FreeIPA."))
     data = newer_data(rt, full) if with_data else None
     if with_data:
         _only_outside(rt, (data or full).created_at)
@@ -467,8 +469,12 @@ class Restore:
             "fqdn": doc["fqdn"], "address": doc["address"],
             "forwarders": forwarders(doc),
             "clients": clients(rt, doc["network"]), "image": then["image"],
+            "image_id": then["image_id"],
         }  # fmt: skip
-        made = await command(rt, doc, {"action": "prepare-restore", **request})
+        await command(rt, doc, {"action": "prepare-restore", **request})
+        # The image of the copy first: the registry may no longer have this version.
+        await self._pass_on(full, doc["node"], IMAGE_VOLUME, [], "image")
+        made = await command(rt, doc, {"action": "load-image", **request})
         await self._pass_on(full, doc["node"], VOLUME, made.get("idmap") or [])
         out = await serve(rt, doc, {"action": "start-restored", **request})
         pem = str(out["ca_pem"])
@@ -487,7 +493,9 @@ class Restore:
         await select(rt, doc, pem)
         return {"hostname": doc["fqdn"], "full": full.id, "data": data.id if data else ""}
 
-    async def _pass_on(self, record: Backup, node: str, volume: str, idmap: list[str]) -> None:
+    async def _pass_on(
+        self, record: Backup, node: str, volume: str, idmap: list[str], part: str = ""
+    ) -> None:
         """The files of a backup, from the node that holds it to the VM. The VM gets no
         password and nothing of a storage location."""
         rt = self.rt
@@ -496,7 +504,8 @@ class Restore:
             raise JobError(tr("There is no complete copy of the Directory with this name."))
         ops = live()
         key = await ops.key(record.workload_id)
-        source = record.reference(record.volumes[0].volume)
+        held = next((v for v in record.volumes if v.name == part), record.volumes[0])
+        source = record.reference(held.volume)
         async with backups.opened(record, ops.storage(record), key):
             await rt.pull_volume(node, source, record.node_id, {"idmap": []},
                                  {"into": volume, "idmap": idmap})  # fmt: skip

@@ -92,6 +92,7 @@ type DirectoryVmState = {
   backups: { id: string; created_at: string; node: string; bytes: number }[];
   outside: { data: string | null; full: string | null };
   whole: { id: string; created_at: string }[];
+  last_whole: { at: string; image: boolean } | null;
 };
 
 /** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
@@ -117,6 +118,7 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
         data: data.outside.data ? new Date(data.outside.data).toLocaleString() : t("never"),
         full: data.outside.full ? new Date(data.outside.full).toLocaleString() : t("never"),
       })}</p>
+      {data.last_whole?.image && <p className="small muted" data-testid="directory-image">{t("The last whole copy, of {at}, holds the image of FreeIPA it ran.", { at: new Date(data.last_whole.at).toLocaleString() })}</p>}
       {data.admin_password && <div className="row">
         <Button id="directory/vm/password" name={t("Show the administrator password")} effect="change" by="person" onPress={async () => {
           setMessage("");

@@ -95,6 +95,12 @@
   "fr": "La copie ne contient pas le Directory et a été supprimée.",
   "it": "La copia non contiene il Directory ed è stata rimossa."
  },
+ "The copy does not hold the image of FreeIPA, and was removed.": {
+  "de": "Die Kopie enthält das Image von FreeIPA nicht und wurde entfernt.",
+  "es": "La copia no contiene la imagen de FreeIPA y se ha eliminado.",
+  "fr": "La copie ne contient pas l'image de FreeIPA et a été supprimée.",
+  "it": "La copia non contiene l'immagine di FreeIPA ed è stata rimossa."
+ },
  "The copy of the whole state of {at}": {
   "de": "Die Kopie des vollen Standes vom {at}",
   "es": "La copia del estado completo del {at}",
@@ -106,6 +112,18 @@
   "es": "La copia de datos del {when:%Y-%m-%d %H:%M} se hizo con otra versión de FreeIPA que la copia completa y no puede incorporarse. Recupera una copia completa más reciente o restaura sin los datos más recientes.",
   "fr": "La sauvegarde des données du {when:%Y-%m-%d %H:%M} a été faite par une autre version de FreeIPA que la copie complète et ne peut pas y être reprise. Récupérez une copie complète plus récente ou restaurez sans les données plus récentes.",
   "it": "Il backup dei dati del {when:%Y-%m-%d %H:%M} è stato fatto da una versione di FreeIPA diversa da quella della copia completa e non può esservi ripreso. Recupera una copia completa più recente o ripristina senza i dati più recenti."
+ },
+ "The last complete one, of {when:%Y-%m-%d %H:%M}, holds the image of FreeIPA.": {
+  "de": "Die letzte vollständige, vom {when:%Y-%m-%d %H:%M}, enthält das Image von FreeIPA.",
+  "es": "La última completa, del {when:%Y-%m-%d %H:%M}, contiene la imagen de FreeIPA.",
+  "fr": "La dernière complète, du {when:%Y-%m-%d %H:%M}, contient l'image de FreeIPA.",
+  "it": "L'ultima completa, del {when:%Y-%m-%d %H:%M}, contiene l'immagine di FreeIPA."
+ },
+ "The last whole copy, of {at}, holds the image of FreeIPA it ran.": {
+  "de": "Die letzte volle Kopie, vom {at}, enthält das Image von FreeIPA, das lief.",
+  "es": "La última copia completa, del {at}, contiene la imagen de FreeIPA que se ejecutaba.",
+  "fr": "La dernière copie complète, du {at}, contient l'image de FreeIPA qui s'exécutait.",
+  "it": "L'ultima copia completa, del {at}, contiene l'immagine di FreeIPA in esecuzione."
  },
  "The last {count} tries failed: {reason} It is now tried once a week.": {
   "de": "Die letzten {count} Versuche sind fehlgeschlagen: {reason} Es wird jetzt einmal pro Woche versucht.",
@@ -178,6 +196,18 @@
   "es": "No hay ninguna copia completa del Directory con este nombre.",
   "fr": "Il n'existe aucune copie complète du Directory portant ce nom.",
   "it": "Non esiste una copia completa del Directory con questo nome."
+ },
+ "There is no complete copy of the whole state yet.": {
+  "de": "Es gibt noch keine vollständige Kopie des vollen Standes.",
+  "es": "Aún no hay ninguna copia completa del estado completo.",
+  "fr": "Il n'existe pas encore de copie complète de l'état complet.",
+  "it": "Non esiste ancora una copia completa dello stato completo."
+ },
+ "This copy does not hold its image of FreeIPA.": {
+  "de": "Diese Kopie enthält ihr Image von FreeIPA nicht.",
+  "es": "Esta copia no contiene su imagen de FreeIPA.",
+  "fr": "Cette copie ne contient pas son image de FreeIPA.",
+  "it": "Questa copia non contiene la sua immagine di FreeIPA."
  },
  "This copy does not say which certificate authority it has.": {
   "de": "Diese Kopie sagt nicht, welche Zertifizierungsstelle sie hat.",
