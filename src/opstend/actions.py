@@ -533,6 +533,7 @@ ADMIN_ONLY = frozenset(
         "directory.setup",
         "directory.vm",
         "directory.realm",
+        "directory.restore",
         "proxmox.adopt_on_node",
         "network.unifi_firewall",
         "proxmox.firewall",
@@ -568,6 +569,7 @@ INTERNAL = frozenset(
         "directory.backup",
         "directory.groups",
         "directory.realm",
+        "directory.restore",
         "workload.forwarders",
         "workload.own_data",
         "workload.relocate_resume",  # offered for a cut-off change of the runtime

@@ -232,6 +232,14 @@ jedem, der es versucht; was ein anderes Programm dann dort speichert, kann verlo
 
 ## Außerhalb der Flotte
 
+Auch das Directory, das OpsTend in einer eigenen VM betreibt, geht an die Speicherorte:
+das nächtliche Datenbackup und die wöchentliche Kopie seines vollen Standes (mit den
+Schlüsseln der Zertifizierungsstelle; dafür steht es kurz still). Zurück: erst **Was dort
+liegt → Zurückholen**, dann **Das Directory in einer eigenen VM betreiben** mit der Wahl
+**Ausgangspunkt** unter demselben Namen und derselben Adresse. Ein Directory, das OpsTend
+nicht betreibt, sichert OpsTend nicht.
+Das [Directory in seiner eigenen VM](../managed-directory.md#the-whole-state) (auf Englisch).
+
 Backups auf deinen eigenen Rechnern helfen nicht, wenn alle verloren gehen, abbrennen oder
 gestohlen werden. Unter **Einstellungen → Speicher** führst du eine Liste von
 **Speicherorten**, und das neueste Backup jeder Anwendung wird in jeden der Orte kopiert,

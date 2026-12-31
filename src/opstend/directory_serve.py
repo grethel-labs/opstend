@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -54,12 +55,26 @@ SYSCTL = Path("/etc/sysctl.d/90-opstend-directory.conf")
 INSTALLED = Path(f"/etc/opstend/{NAME}.installed")
 # The backups' volume: OpsTend keeps them as those of the application `directory-realm`.
 BACKUP_VOLUME = "opstend-directory-realm-backup"
+# The running image, saved for the copy of the whole state: a registry removes old ones.
+IMAGE_VOLUME = "opstend-directory-image"
+LOADED = "localhost/opstend-directory:restored"  # keeps a loaded image from being pruned
+IMAGE_ID = re.compile(r"^[0-9a-f]{64}$")
+# A transient timer of systemd that starts the Directory again, should nobody else do it
+# after `stop`: it outlives the agent and the controller.
+WAKE = "opstend-directory-wake"
+WAKE_AFTER = "30min"
 BACKUP_NAME = re.compile(r"^ipa-data-\d{4}(?:-\d{2}){5}$")
 BACKED_UP = re.compile(r"Backed up to /var/lib/ipa/backup/(\S+)")
 TCP = "53, 80, 88, 389, 443, 464, 636"
 UDP = "53, 88, 464"
 HEALTHY_WITHIN_S = 1800
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+# A restore runs the image its copy was made with, and only a pinned one of FreeIPA's:
+# from the Directory project's copy, or from quay.io, where earlier copies got it.
+PINNED = re.compile(
+    r"^(?:quay\.io/freeipa/freeipa-server|ghcr\.io/grethel-labs/directory-freeipa)"
+    r"(?::[\w.-]+)?@sha256:[0-9a-f]{64}$"
+)
 FQDN = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
 PASSWORD = re.compile(r"^[a-zA-Z0-9_+-]{24,128}$")
 
@@ -69,7 +84,12 @@ Run = Callable[..., subprocess.CompletedProcess[str]]
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["install", "status", "backup"]
+    action: Literal[
+        "install", "status", "backup", "ids", "stop", "resume",
+        "save-image", "prepare-restore", "load-image", "start-restored", "restore-data",
+    ]  # fmt: skip
+    image: str = ""
+    image_id: str = ""
     fqdn: str = Field(default="", max_length=253)
     address: str = ""
     forwarders: list[str] = Field(default_factory=list, max_length=3)
@@ -109,6 +129,19 @@ class Request(BaseModel):
         return sorted(set(out))
 
     def checked(self) -> Request:
+        if self.action in ("load-image", "start-restored") and not IMAGE_ID.fullmatch(
+            self.image_id
+        ):
+            raise ValueError("a restore needs the id of the image its copy holds")
+        if self.action in ("prepare-restore", "load-image", "start-restored"):
+            if not (self.fqdn and self.address and self.forwarders and self.clients):
+                raise ValueError("a restore needs fqdn, address, forwarders and clients")
+            if not PINNED.fullmatch(self.image):
+                raise ValueError("the image is not a pinned one of FreeIPA")
+        if self.action == "restore-data" and not PASSWORD.fullmatch(
+            self.manager_password.get_secret_value()
+        ):
+            raise ValueError("restoring the data needs the Directory Manager's password")
         if self.action == "install":
             if not (self.fqdn and self.address and self.forwarders and self.clients):
                 raise ValueError("install needs fqdn, address, forwarders and clients")
@@ -354,6 +387,9 @@ def backup(run: Run) -> dict[str, Any]:
         raise RuntimeError(f"ipa-backup failed: {tail or made.returncode}")
     name = found.group(1)
     try:
+        # Which version its data belongs to: a restore takes it only into the same one.
+        image = run(["podman", "inspect", "--format", "{{.ImageName}}", NAME]).stdout.strip()
+        about = {"image": _registry_name(image)} if image else {}
         data = _mountpoint(run, VOLUME)
         source = data / "var/lib/ipa/backup" / name
         if source.is_symlink() or not source.resolve().is_relative_to(data.resolve()):
@@ -379,7 +415,172 @@ def backup(run: Run) -> dict[str, Any]:
     finally:
         # The data volume keeps no copy: it would grow every night.
         run(["podman", "exec", NAME, "rm", "-rf", f"/var/lib/ipa/backup/{name}"])
-    return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME}
+    return {"backup": name, "bytes": size, "volume": BACKUP_VOLUME, **about}
+
+
+def ids(run: Run) -> dict[str, Any]:
+    """The container's user ids and the image it runs. Asked while it runs: a stopped
+    container is removed."""
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    inspect = ["podman", "inspect", "--format"]
+    mappings = run([*inspect, "{{json .HostConfig.IDMappings}}", NAME], check=True)
+    image = run([*inspect, "{{.ImageName}}", NAME], check=True).stdout.strip()
+    image = _registry_name(image)
+    idmap = [str(x) for x in (json.loads(mappings.stdout or "null") or {}).get("UidMap") or []]
+    return {"idmap": idmap, "image": image}
+
+
+def _registry_name(running: str) -> str:
+    """The pinned name of the image that runs. One loaded from a copy has none of its
+    own: what it was is noted beside the realm."""
+    if PINNED.fullmatch(running) or not INSTALLED.is_file():
+        return running
+    return str(json.loads(INSTALLED.read_text() or "{}").get("image") or running)
+
+
+def save_image(run: Run) -> dict[str, Any]:
+    """The image the Directory runs, as files in a volume of its own: without it a copy
+    of the data cannot be started once the registry no longer has this version."""
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    found = run(["podman", "inspect", "--format", "{{.Image}}", NAME], check=True)
+    image = found.stdout.strip().removeprefix("sha256:")
+    size = run(["podman", "image", "inspect", "--format", "{{.Size}}", image], check=True)
+    run(["podman", "volume", "rm", IMAGE_VOLUME])
+    run(["podman", "volume", "create", IMAGE_VOLUME], check=True)
+    folder = _mountpoint(run, IMAGE_VOLUME)
+    if shutil.disk_usage(folder).free < int(size.stdout.strip()):
+        raise RuntimeError("there is no room to save the Directory's image")
+    run(
+        ["podman", "save", "--format", "oci-dir", "-o", str(folder / "image"), image],
+        check=True, timeout=1200,
+    )  # fmt: skip
+    return {"volume": IMAGE_VOLUME, "image_id": image}
+
+
+def stop(run: Run) -> dict[str, Any]:
+    """Stop the Directory, so that its data volume can be copied whole."""
+    found = ids(run)
+    run(["systemctl", "stop", f"{WAKE}.timer"])  # one left by an earlier run
+    run(["systemctl", "reset-failed", f"{WAKE}.service", f"{WAKE}.timer"])
+    armed = run(
+        ["systemd-run", f"--unit={WAKE}", f"--on-active={WAKE_AFTER}",
+         "/usr/bin/systemctl", "start", UNIT]
+    )  # fmt: skip
+    if armed.returncode != 0:
+        raise RuntimeError("the Directory was not stopped: its wake timer could not be set")
+    run(["systemctl", "stop", UNIT], check=True)
+    if (state := _state(run)) != "inactive":
+        # "failed": it was killed, and what its volume holds then is not a clean state.
+        raise RuntimeError(f"the Directory did not stop cleanly ({state})")
+    return found
+
+
+def resume(run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
+    """Start it again. `held`: it stood still until now. False when the timer or a
+    restart of the VM had started it, or it was killed: then what was copied is not one
+    state."""
+    armed = run(["systemctl", "is-active", f"{WAKE}.timer"]).stdout.strip() == "active"
+    held = armed and _state(run) == "inactive"
+    started = run(["systemctl", "start", UNIT])
+    if started.returncode != 0:
+        raise RuntimeError("the Directory did not start; it is tried again by itself")
+    run(["systemctl", "stop", f"{WAKE}.timer"])
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    return {"held": held}
+
+
+def prepare_restore(req: Request, run: Run) -> dict[str, Any]:
+    """Empty volumes for what the copy holds: the image first, then the data."""
+    if INSTALLED.exists():
+        raise RuntimeError("a Directory is installed here already")
+    _prepare(req, run)
+    run(["systemctl", "stop", UNIT])
+    run(["podman", "rm", "-f", NAME])
+    run(["podman", "volume", "rm", VOLUME])
+    run(["podman", "volume", "create", VOLUME], check=True)
+    run(["podman", "volume", "rm", BACKUP_VOLUME])
+    run(["podman", "volume", "create", BACKUP_VOLUME], check=True)  # for the newer data
+    run(["podman", "volume", "rm", IMAGE_VOLUME])
+    run(["podman", "volume", "create", IMAGE_VOLUME], check=True)
+    return {"volume": IMAGE_VOLUME}
+
+
+def load_image(req: Request, run: Run) -> dict[str, Any]:
+    """Load the image out of the copy and say which user ids the container will have, so
+    that the data is written with them. A container that is made and removed again asks
+    Podman what it would give."""
+    if INSTALLED.exists():
+        raise RuntimeError("a Directory is installed here already")
+    source = _mountpoint(run, IMAGE_VOLUME) / "image"
+    run(["podman", "load", "-q", "-i", str(source)], check=True, timeout=1200)
+    found = run(["podman", "image", "inspect", "--format", "{{.Id}}", req.image_id])
+    if found.returncode != 0 or found.stdout.strip().removeprefix("sha256:") != req.image_id:
+        raise RuntimeError("the image in the copy is not the one it was made with")
+    run(["podman", "tag", req.image_id, LOADED], check=True)
+    run(
+        ["podman", "create", "--name", NAME, "--userns=auto:size=65536",
+         "--volume", f"{VOLUME}:/data:Z", req.image_id],
+        check=True, timeout=1200,
+    )  # fmt: skip
+    try:
+        found = run(
+            ["podman", "inspect", "--format", "{{json .HostConfig.IDMappings}}", NAME], check=True
+        )
+    finally:
+        run(["podman", "rm", "-f", NAME])
+    idmap = [str(x) for x in (json.loads(found.stdout or "null") or {}).get("UidMap") or []]
+    return {"volume": VOLUME, "idmap": idmap}
+
+
+def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
+    _prepare(req, run)
+    if not any(_mountpoint(run, VOLUME).iterdir()):
+        raise RuntimeError("the data volume is empty: nothing is started from it")
+    # From here the realm is the one in the volume, as after an installation.
+    INSTALLED.parent.mkdir(parents=True, exist_ok=True)
+    INSTALLED.write_text(
+        json.dumps({"fqdn": req.fqdn, "at": time.time(), "image": req.image}) + "\n"
+    )
+    _write(QUADLET, quadlet(req, bootstrap=False, image=req.image_id))
+    run(["systemctl", "daemon-reload"], check=True)
+    run(["systemctl", "reset-failed", UNIT])
+    run(["systemctl", "start", "--no-block", UNIT], check=True)
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    return {"state": "healthy", "ca_pem": ca_pem(run)}
+
+
+def restore_data(req: Request, run: Run) -> dict[str, Any]:
+    """`ipa-restore --data` of the data-only backup that lies in the backups' volume."""
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    source = _mountpoint(run, BACKUP_VOLUME)
+    name = str(json.loads((source / "backup.json").read_text()).get("name"))
+    if not BACKUP_NAME.fullmatch(name):
+        raise RuntimeError("this is not a backup of the Directory")
+    ipa = _mountpoint(run, VOLUME) / "var/lib/ipa"
+    folder = ipa / "backup" / name
+    owner = ipa.stat()
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        for item in (source / "ipa-data").iterdir():
+            if item.is_file() and not item.is_symlink():
+                shutil.copyfile(item, folder / item.name)
+        for path in (folder, *folder.iterdir()):
+            os.chown(path, owner.st_uid, owner.st_gid)
+        # With --unattended it wants the password as an argument, which others could read.
+        done = run(
+            ["podman", "exec", "-i", NAME, "ipa-restore", "--data", "--online",
+             f"/var/lib/ipa/backup/{name}"],
+            input=f"{req.manager_password.get_secret_value()}\nyes\n", timeout=1800,
+        )  # fmt: skip
+        if done.returncode != 0:
+            tail = " ".join((done.stderr or done.stdout).split())[-300:]
+            raise RuntimeError(f"ipa-restore failed: {tail or done.returncode}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return {"backup": name}
 
 
 def handle(
@@ -388,6 +589,22 @@ def handle(
     req = req.checked()
     if req.action == "install":
         return install(req, run, sleep)
+    if req.action == "prepare-restore":
+        return prepare_restore(req, run)
+    if req.action == "start-restored":
+        return start_restored(req, run, sleep)
+    if req.action == "restore-data":
+        return restore_data(req, run)
+    if req.action == "ids":
+        return ids(run)
+    if req.action == "save-image":
+        return save_image(run)
+    if req.action == "load-image":
+        return load_image(req, run)
+    if req.action == "stop":
+        return stop(run)
+    if req.action == "resume":
+        return resume(run, sleep)
     return backup(run) if req.action == "backup" else status(run)
 
 

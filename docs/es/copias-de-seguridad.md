@@ -227,6 +227,14 @@ allí, etiquetada `opstend-state`.
 
 ## Fuera de la flota
 
+El Directory que OpsTend ejecuta en su propia VM también va a las ubicaciones de
+almacenamiento: la copia nocturna de datos y la copia semanal de su estado completo (con
+las claves de la autoridad de certificación; para ello se detiene un momento). Para volver:
+primero **Qué hay → Recuperar**, después ejecutar el Directory en su propia VM desde esa
+copia, con el mismo nombre y la misma dirección. OpsTend no hace copias de un Directory que
+no gestiona.
+El [Directory en su propia VM](../managed-directory.md#the-whole-state) (en inglés).
+
 Las copias en tus propias máquinas no sirven cuando se pierden todas, se queman o las
 roban. En **Ajustes → Almacenamiento** llevas una lista de **ubicaciones de
 almacenamiento**, y la copia de seguridad más reciente de cada aplicación se copia a cada

@@ -5,6 +5,7 @@ import { SystemApprovals } from "../components/SystemApprovals";
 import { Loading } from "../components/Loading";
 import { useJobFlow } from "../components/jobFlow";
 import { Button, Choice, Field, Link, List, Section, State, type ActionResult, Waits } from "../elements";
+import { TickBox } from "../elements/controls/native";
 import { useCan, useData, useT } from "../lib";
 import { Flow } from "../look/drawings";
 
@@ -89,6 +90,9 @@ type DirectoryVmState = {
   servers: { node: string; name: string; bridges: { name: string; address: string | null }[] }[];
   admin_password: boolean;
   backups: { id: string; created_at: string; node: string; bytes: number }[];
+  outside: { data: string | null; full: string | null };
+  whole: { id: string; created_at: string }[];
+  last_whole: { at: string; image: boolean } | null;
 };
 
 /** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
@@ -99,6 +103,8 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
   const [shown, setShown] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [bridge, setBridge] = useState("");
+  const [restore, setRestore] = useState("");
+  const [newer, setNewer] = useState(true);
   const [form, setForm] = useState({ fqdn: "ipa01.ipa.home.arpa", address: "", gateway: "", nameservers: "", memory_mb: "6144" });
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
   if (!data) return <Waits on={waiting} />;
@@ -108,6 +114,11 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
       <p className="small muted" data-testid="directory-backups">{data.backups.length
         ? t("Backed up every night while it runs. Backups kept: {count}, the newest from {at}.", { count: data.backups.length, at: new Date(data.backups[0].created_at).toLocaleString() })
         : t("Backed up every night while it runs; no backup yet.")}</p>
+      <p className="small muted" data-testid="directory-outside">{t("Outside the fleet: people, groups and DNS {data}; whole state {full}.", {
+        data: data.outside.data ? new Date(data.outside.data).toLocaleString() : t("never"),
+        full: data.outside.full ? new Date(data.outside.full).toLocaleString() : t("never"),
+      })}</p>
+      {data.last_whole?.image && <p className="small muted" data-testid="directory-image">{t("The last whole copy, of {at}, holds the image of FreeIPA it ran.", { at: new Date(data.last_whole.at).toLocaleString() })}</p>}
       {data.admin_password && <div className="row">
         <Button id="directory/vm/password" name={t("Show the administrator password")} effect="change" by="person" onPress={async () => {
           setMessage("");
@@ -125,13 +136,17 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
       {message && <p role="status">{message}</p>}
     </div>;
   }
-  if (directory.mode !== "disabled" && directory.state === "connected") return null;
+  if (directory.mode !== "disabled" && directory.state === "connected") {
+    return <p className="small muted" data-testid="directory-not-backed-up">{t("OpsTend does not run this Directory and does not back it up.")}</p>;
+  }
   const chosen = data.servers.find((s) => s.node === server) ?? data.servers[0];
   const via = chosen?.bridges.find((b) => b.name === bridge)?.name ?? chosen?.bridges[0]?.name ?? "";
   const memory = Number(form.memory_mb);
   const off = !form.fqdn.trim() || !form.address.trim() || !form.gateway.trim() || !via || !(memory >= 4096 && memory <= 65536)
     ? t("Fill in the fields marked * to go on.") : false;
+  const copy = data.whole.find((c) => c.id === restore);
   const preview = () => start(() => api.post<Job>("/api/directory/vm", {
+    ...(copy ? { restore: copy.id, newer_data: newer } : {}),
     server: chosen.node, bridge: via, address: form.address.trim(), gateway: form.gateway.trim(),
     nameservers: form.nameservers.split(/[\s,]+/).filter(Boolean), fqdn: form.fqdn.trim().toLowerCase(), memory_mb: memory,
   }));
@@ -140,6 +155,8 @@ function DirectoryVm({ directory, start }: { directory: Directory; start: (make:
     {!chosen ? <p className="small">{t("No Proxmox VE server of the fleet can take the Directory's VM yet.")}</p> :
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!off) void preview(); }}>
       <p className="small">{t("OpsTend makes a Rocky Linux VM on the server, adds it as a node that runs nothing else, installs FreeIPA in it and makes its own account there. It keeps the administrator password sealed and shows it here on request.")}</p>
+      {data.whole.length > 0 && <Choice id="directory/vm/restore" name={t("Start from")} field="restore" value={copy?.id ?? ""} onChange={setRestore} options={[{ value: "", name: t("A new, empty Directory") }, ...data.whole.map((c) => ({ value: c.id, name: t("The copy of the whole state of {at}", { at: new Date(c.created_at).toLocaleString() }) }))]} />}
+      {copy && <TickBox checked={newer} onTick={setNewer}>{t("Then take in the newest data backup made after it")}</TickBox>}
       <Choice id="directory/vm/server" name={t("Proxmox VE server")} field="server" value={chosen.node} onChange={setServer} options={data.servers.map((s) => ({ value: s.node, name: s.name }))} />
       <Choice id="directory/vm/bridge" name={t("Bridge")} field="bridge" value={via} onChange={setBridge} options={chosen.bridges.map((b) => ({ value: b.name, name: `${b.name}${b.address ? ` · ${b.address}` : ""}` }))} />
       <Field id="directory/vm/fqdn" name={t("Host name")} field="fqdn" value={form.fqdn} onChange={(v) => set("fqdn", v)} maxLength={253} required />

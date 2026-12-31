@@ -20,7 +20,13 @@ from opstend.core.models import Model
 from opstend.core.policy import Category
 from opstend.i18n import said, tr
 from opstend.workloads import locations, superseded, thinning
-from opstend.workloads.backups import KIND, data_volumes, good_record
+from opstend.workloads.backups import (
+    DIRECTORY_DATA,
+    DIRECTORY_FULL,
+    KIND,
+    data_volumes,
+    good_record,
+)
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
@@ -133,6 +139,21 @@ def routes(
             "created_at": loc.created_at.isoformat(),
         }
 
+    def row(ident: str, name: str, last: dict[str, Any], found: list[Any]) -> dict[str, Any]:
+        copies = {}
+        for loc in found:
+            state = locations.copy_state(last, loc)
+            if state:
+                copies[loc.id] = {
+                    "state": state.get("state"),
+                    "at": state.get("at"),
+                    "error": state.get("error", ""),
+                    "verified": (state.get("verified") or {}).get("at"),
+                    "verify_failed": state.get("verify_failed"),
+                    "damage": state.get("damage"),
+                }
+        return {"workload": ident, "name": name, "backup": last.get("created_at"), "copies": copies}
+
     def overview() -> dict[str, Any]:
         apps = [
             Workload.model_validate(d)
@@ -146,27 +167,13 @@ def routes(
         found = locations.list_locations(rt.store)
         rows = []
         for w in (w for w in apps if data_volumes(w)):
-            last = newest.get(w.id) or {}
-            copies = {}
-            for loc in found:
-                state = locations.copy_state(last, loc)
-                if state:
-                    copies[loc.id] = {
-                        "state": state.get("state"),
-                        "at": state.get("at"),
-                        "error": state.get("error", ""),
-                        "verified": (state.get("verified") or {}).get("at"),
-                        "verify_failed": state.get("verify_failed"),
-                        "damage": state.get("damage"),
-                    }
-            rows.append(
-                {
-                    "workload": w.id,
-                    "name": w.name,
-                    "backup": last.get("created_at"),
-                    "copies": copies,
-                }
-            )
+            rows.append(row(w.id, w.name, newest.get(w.id) or {}, found))
+        for ident, name in (
+            (DIRECTORY_DATA, tr("the Directory: people, groups and DNS")),
+            (DIRECTORY_FULL, tr("the Directory: whole state")),
+        ):
+            if last := newest.get(ident):
+                rows.append(row(ident, name, last, found))
         rules = locations.rules(rt.store)
         return {
             "locations": [shown(loc) for loc in found],

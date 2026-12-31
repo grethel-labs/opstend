@@ -66,7 +66,59 @@ seven are kept. After a failed backup the next try waits six hours; without any 
 or after two days without one, it runs at once and not only at night. An application
 named `directory-realm` stops the job instead of mixing its backups with the Directory's.
 
-To restore, put a backup's `ipa-data/` files back into the data volume as
+### The whole state
+
+The nightly backup holds people, groups and DNS, but not the keys of the certificate
+authority or the configuration. So once a week, and after the image or the authority
+changed, the same job also copies the whole data volume, as `directory-realm-full`; the
+newest two are kept. Most of it is copied while FreeIPA runs, then **the Directory stands
+still** for what changed meanwhile: sign-ins with its accounts and names in its zone fail
+for that moment. Before it stops, the VM sets a timer that starts it again after 30
+minutes should the job not, also when the controller is lost. A copy during which the
+Directory had started again, or had to be killed, is removed, and the last good one stays.
+A VM with an earlier version of OpsTend is refused before anything is stopped, and so is a
+copy that does not hold what a realm cannot be without.
+
+The copy also holds the FreeIPA image the Directory runs, saved before anything stands
+still: a registry removes old versions, and the data alone could then not be started. A
+restore loads that image from the copy, checks that it is the same one and never asks the
+registry. A newer version pinned by OpsTend is for new Directories only; an installed one
+keeps its image.
+
+Because it holds those keys, the whole state is never kept on a machine that is only
+managed, and on a node at another site only when no node here can keep it; the preview of
+the job then says so. The night's data backup counts even when the whole copy fails. That
+one is tried once a night, after three failures only once a week, and a finding names the
+reason.
+
+### Outside the fleet
+
+Both kinds go to the storage locations like the backups of applications
+([Backups](backups.md#outside-the-fleet)), encrypted, with the same rules for how many are
+kept and the same check of the copy. The page of the Directory says when each last got
+there, or *never*. A Directory OpsTend does not run is **not** backed up by OpsTend.
+
+### After losing the VM or every machine
+
+1. If every machine is lost, restore OpsTend first ([recovery](disaster-recovery.md)).
+   Signing in to OpsTend does not need the Directory.
+2. **Settings → Storage → What is there**: **Bring back** the newest copy of *the
+   Directory* with the whole state, and the newest data backup made after it. They go to
+   one of your nodes; the Directory's VM is never given access to a storage location. Only
+   copies a node holds now are offered.
+3. **Run the Directory in its own VM**, choose the copy under **Start from**. It must have
+   the same host name and the same address (FreeIPA holds it in its DNS zones); it starts
+   with the image the copy was made with. A different name or address, or a server with
+   another processor architecture, is refused before anything is created.
+
+The newest data backup made after the whole copy is taken in by default (`ipa-restore
+--data`), so that people deleted or locked since then do not come back; the preview names
+both times. It is refused when another FreeIPA version made it, and while a newer one than
+any node holds lies in a storage location only. OpsTend selects the restored Directory only
+after that data is in.
+
+To put back a data backup into a running Directory by hand, put a backup's `ipa-data/`
+files back into the data volume as
 `/var/lib/ipa/backup/<name>/`, owned like `/var/lib/ipa`, and run `podman exec -i
 directory-ipa ipa-restore --data --online /var/lib/ipa/backup/<name>`. It reads the
 Directory Manager password and then `yes` from standard input; with `--unattended` it

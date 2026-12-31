@@ -201,6 +201,9 @@
   "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hour ago.",
   "hours"
  ],
+ "The last {count} tries failed: {reason} It is now tried once a week.": [
+  "The last {count} try failed: {reason} It is now tried once a week."
+ ],
  "The machine did not come back within {minutes} minutes after the reboot.": [
   "The machine did not come back within {minutes} minute after the reboot.",
   "minutes"

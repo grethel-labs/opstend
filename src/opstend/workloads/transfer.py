@@ -42,7 +42,9 @@ from typing import IO, Any
 from opstend.i18n import tr
 from opstend.workloads import sparse
 
-VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
+# The second name is the data volume of the Directory's VM (`directory_serve.VOLUME`),
+# which is copied whole and brought back.
+VOLUME = re.compile(r"^(?:opstend-[a-z0-9][a-z0-9_.-]{0,120}|directory-ipa-data)$")
 # A data volume of an application's Proxmox container: lxc:<container>/<volume name>. Its
 # folder is on this host while the container is mounted (see `volume_folder`).
 LXC_VOLUME = re.compile(r"^lxc:([a-z0-9][a-z0-9-]{0,62})/([a-z0-9][a-z0-9_.-]{0,60})$")
@@ -468,6 +470,9 @@ def export(
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
             if unchanged and not stat.S_ISDIR(kind):
                 continue
+            # Owner, mode and time only: no extended attributes or ACLs. Do not add ACLs
+            # as they are: they name host user ids, and a container with another id range
+            # cannot use them (FreeIPA's ipa-dnskeysyncd then does not start).
             member = tarfile.TarInfo(path)
             member.mode = stat.S_IMODE(kind)
             member.uid = to_container(info.st_uid, idmap)

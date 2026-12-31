@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from opstend import i18n, vulndata
+from opstend import directory_backup, i18n, vulndata
 from opstend.cluster.consensus import Role
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
@@ -727,6 +727,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     )
 
     notices += entry_service.closed_names(rt.store, dict(rt.adapters()))
+    notices += directory_backup.notices(rt)
 
     if done.release:
         names = {str(n.get("host_id") or n["id"]): str(n.get("name") or n["id"])

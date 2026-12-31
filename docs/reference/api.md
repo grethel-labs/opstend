@@ -978,6 +978,8 @@ Body (`opstend__directory_vm__Settings`):
 | `fqdn` | string | `"ipa01.ipa.home.arpa"` |  |
 | `storage` | string |  |  |
 | `memory_mb` | integer | `6144` |  |
+| `restore` | string |  |  |
+| `newer_data` | boolean | `true` |  |
 
 ### `POST /api/directory/admin-password`
 
