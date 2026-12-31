@@ -17,7 +17,9 @@ import pytest
 from opstend import actions, i18n
 from opstend.adapters.runner import Result
 from opstend.api import containers_api
+from opstend.api import workloads as workloads_api
 from opstend.cluster import follow, guest_probe, moved
+from opstend.core.jobs import Untouched
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec
@@ -28,17 +30,19 @@ from opstend.workloads import (
     backends,
     backups,
     clone_address,
+    comeback,
     gone_data,
     guest_door,
     guest_reach,
     host_ufw,
+    manager,
     plan,
     relocate,
     relocate_job,
     removal,
     update_ops,
 )
-from opstend.workloads.backends import Can, Traits
+from opstend.workloads.backends import Can, Traits, proxmox_lxc
 from opstend.workloads.backup_ops import BackupOps
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress, Workload
@@ -66,9 +70,6 @@ PODMAN = only("podman")  # also what an empty name stands for
 
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
-    ("actions.py", "LiveBackend._reshape"): [LXC],
-    ("api/workloads.py", "made_on"): [PVE, LXC],
-    ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
     ("runtime.py", "Runtime._fit_guest_networks"): [FIREWALL],
     ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
@@ -84,12 +85,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guests.py", "make"): [PVE],
     ("workloads/guests.py", "unmake"): [PVE, PVE],
     ("workloads/lost.py", "asker"): [PVE],
-    ("workloads/manager.py", "address_refusal"): [
-        Can.FIXED_ADDRESS,
-        Can.OWN_GATEWAY,
-        Can.OWN_GATEWAY,
-    ],
-    ("workloads/relocate_job.py", "Relocate.preview"): [PVE],
     ("workloads/removal.py", "_machine"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
 }
@@ -410,6 +405,103 @@ def test_an_entry_that_serves_nothing_is_marked(runtime: str):
     world = World(doc)
     [shown] = service.overview(world.store, CATALOG)["entries"]
     assert shown["never_loads"] is (runtime == "proxmox-lxc")
+
+
+ADDRESSES = ["", "10.0.0.20/24", "10.0.0.5/24", "10.9.0.20/24"]
+GATEWAYS = ["", "10.0.0.1", "10.0.0.20", "10.9.0.1"]
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+def test_an_address_and_a_gateway_are_taken_or_refused(runtime: str):
+    """Every pair of them. The server is 10.0.0.5; what the numbers show is looked at only
+    for a machine on Proxmox, which alone has a gateway."""
+    for address in ADDRESSES:
+        for gateway in GATEWAYS:
+            w = later(runtime=runtime, address=address or None, gateway=gateway)
+            said = manager.address_refusal(w, ["10.0.0.5"])
+            if runtime == "libvirt-vm" and address:
+                expected = "A fixed address is not possible"
+            elif gateway and (runtime != "proxmox-vm" or not address):
+                expected = "A gateway is only used with"
+            elif runtime != "proxmox-vm" or not address:
+                expected = ""
+            elif gateway and address[:5] != gateway[:5]:
+                expected = f"The gateway {gateway} is not in the network"
+            elif address == "10.0.0.5/24" or address == f"{gateway}/24":
+                expected = "is already in use"
+            elif not gateway and address.startswith("10.9."):
+                expected = "is not in the network of this server"
+            else:
+                expected = ""
+            assert expected in said if expected else said == "", (address, gateway, said)
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+def test_what_an_installation_makes_is_said(runtime: str):
+    said = " ".join(workloads_api.made_on(later(runtime=runtime), "alpha"))
+    machine, container = "A virtual machine of its own", "a system container of its own"
+    assert (machine in said) is (runtime == "proxmox-vm")
+    assert (container in said) is (runtime == "proxmox-lxc")
+    assert bool(said) is (runtime in ("proxmox-vm", "proxmox-lxc"))
+    there = later(runtime=runtime, guest={"kind": runtime, "address": "10.0.0.7"})
+    assert workloads_api.made_on(there, "alpha") == []
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "later"])
+@pytest.mark.parametrize("days", [0, 7])
+async def test_a_move_says_when_the_address_comes_by_dhcp(runtime: str, days: int, monkeypatch):
+    async def nothing(*a: object) -> list[str]:
+        return []
+
+    monkeypatch.setattr(relocate_job, "refusal", lambda *a: "")
+    monkeypatch.setattr(relocate_job, "ports_can_be_kept", nothing)
+    monkeypatch.setattr(relocate_job.guest_reach, "notes", nothing)
+    monkeypatch.setattr(relocate_job.Relocate, "_offered", lambda self, w: {})
+    monkeypatch.setattr(relocate_job.Relocate, "_days", lambda self, p: days)
+    store = Store(":memory:")
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    store.put("workload", "notes", app.model_copy(update={"host_id": "linux:a"}))
+    move = relocate_job.Relocate(SimpleNamespace(store=store))
+    for used in (True, False):
+        monkeypatch.setattr(relocate_job, "_port_in_use", lambda w, store, used=used: used)
+        said = await move.preview({"workload": "notes", "runtime": runtime}, None)  # type: ignore[arg-type]
+        assert ("by DHCP" in said) is (runtime == "proxmox-vm" and used)
+
+
+@pytest.mark.parametrize("closing", [False, True])
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+async def test_images_are_loaded_before_a_change_only_in_proxmox_containers(
+    runtime: str, closing: bool, monkeypatch
+):
+    """One that cannot be had changes nothing there. Closing off waits for no registry."""
+    asked: list[str] = []
+
+    async def call(self: object, runner: object, request: dict, **kw: object) -> dict:
+        asked.append(request["action"])
+        raise proxmox_lxc.LxcError("no route to the registry")
+
+    class Began(Exception):
+        """The change itself: the old setup would go now."""
+
+    async def begins(*a: object) -> None:
+        raise Began
+
+    monkeypatch.setattr(proxmox_lxc.ProxmoxLxcBackend, "call", call)
+    monkeypatch.setattr(comeback, "keep_left", begins)
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    old = app.model_copy(update={"runtime": runtime, "host_id": "linux:a", "state": "running"})
+    doc = old.model_dump(mode="json")
+    store = Store(":memory:")
+    store.put("workload", "notes", doc)
+    before = store.get("workload", "notes")
+    live = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=Quiet())})  # type: ignore[dict-item]
+    new = {**doc, "name": "Papers"}
+    first = runtime == "proxmox-lxc" and not closing
+    with pytest.raises(Untouched if first else Began) as told:
+        await live._reshape(doc, new, new if closing else doc, "linux:a", {})
+    assert asked == (["fetch"] if first else [])
+    assert ("no route to the registry" in str(told.value)) is first
+    assert store.get("workload", "notes") == before
 
 
 class Quiet:

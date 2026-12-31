@@ -194,6 +194,15 @@ class PodmanBackend:
 
     # --- create, remove ------------------------------------------------------------
 
+    def makes(self, w: Workload, host: str) -> list[str]:
+        return []
+
+    def isolation_notes(self, w: Workload) -> list[str]:
+        return []
+
+    async def fetch_ahead(self, runner: Runner, w: Workload) -> None:
+        """Not done here: the images come while the new setup is made."""
+
     def host_steps(self, host: Host | None) -> list[Command]:
         """What `host` needs changed before an application can be set up on it; shown
         in the preview and run before the create plan."""

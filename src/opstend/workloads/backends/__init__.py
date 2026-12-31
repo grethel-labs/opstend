@@ -138,6 +138,20 @@ class Backend(Protocol):
         cannot meet, a setting the host lacks. The words are shown to a person."""
         ...
 
+    def makes(self, w: Workload, host: str) -> list[str]:
+        """What installing `w` makes on the server called `host` besides its containers,
+        in sentences shown before a person approves it."""
+        ...
+
+    def isolation_notes(self, w: Workload) -> list[str]:
+        """What is weaker than with Podman, for the preview."""
+        ...
+
+    async def fetch_ahead(self, runner: Runner, w: Workload) -> None:
+        """Load the images of `w` while the old setup still runs, where this backend does
+        that; raises when one cannot be had."""
+        ...
+
     def create_plan(
         self,
         w: Workload,
@@ -330,11 +344,21 @@ def traits_of(runtime: str) -> Traits:
     return load(name).traits if name in RUNTIMES else Traits()
 
 
+def known(runtime: str) -> bool:
+    """Whether this version has the runtime ("" is the default one)."""
+    return (runtime or DEFAULT_RUNTIME) in RUNTIMES
+
+
 def lacks(runtime: str, what: Can) -> bool:
     """Whether no application of this runtime ("" is the default one) can do this. Of one
     this version does not have nothing is known, so nothing is said to be missing."""
-    name = runtime or DEFAULT_RUNTIME
-    return name in RUNTIMES and bool(load(name).why_not(what, ""))
+    return known(runtime) and bool(load(runtime or DEFAULT_RUNTIME).why_not(what, ""))
+
+
+def takes(runtime: str, what: Can) -> bool:
+    """Whether applications of this runtime can do this. Not the opposite of `lacks`: of a
+    runtime this version does not have neither is said."""
+    return known(runtime) and not lacks(runtime, what)
 
 
 def why_not(w: Workload, what: Can) -> str:

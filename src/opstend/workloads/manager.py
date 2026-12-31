@@ -34,7 +34,14 @@ from opstend.workloads import (
     pulling,
     volume_owner,
 )
-from opstend.workloads.backends import backend_for, publishes_on_host
+from opstend.workloads.backends import (
+    Can,
+    backend_for,
+    known,
+    publishes_on_host,
+    takes,
+    why_not,
+)
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import (
@@ -145,19 +152,15 @@ def address_refusal(w: Workload, server: Iterable[str] = ()) -> str:
     """Why the fixed address or gateway asked for would not be used; "" when it will be.
     What a person typed is never dropped in silence, and what can be told from the numbers
     alone (with the `server`'s own addresses) is told before a job is made."""
-    if w.runtime == "libvirt-vm" and w.address:
-        return tr(
-            "A fixed address is not possible for this virtual machine: it is behind "
-            "libvirt's network, where other computers would not reach it. Leave the address "
-            "empty, or run {name} as a container.",
-            name=w.name,
-        )
-    if w.gateway and not (w.runtime == "proxmox-vm" and w.address):
+    if w.address and known(w.runtime) and (why := why_not(w, Can.FIXED_ADDRESS)):
+        return why
+    own_gateway = takes(w.runtime, Can.OWN_GATEWAY)
+    if w.gateway and not (own_gateway and w.address):
         return tr(
             "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
             "Leave the gateway empty."
         )
-    if w.runtime != "proxmox-vm" or not w.address:
+    if not own_gateway or not w.address:
         return ""
     face = ipaddress.IPv4Interface(w.address)
     own = [ipaddress.IPv4Address(a) for a in server if _is_ipv4(a)]
