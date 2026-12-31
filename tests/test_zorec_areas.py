@@ -95,10 +95,13 @@ def test_a_wrong_or_missing_what_says_which_there_are():
         assert isinstance(said, str) and said.endswith("what is one of: follow")
 
 
-def test_an_argument_of_a_neighbour_is_not_dropped_in_silence():
+def test_an_argument_of_a_neighbour_is_dropped_only_where_nothing_changes():
     offered = {s.name: s for s in every()}
-    said = areas.resolve(ToolCall("c", "about_systems", {"what": "list", "id": "nuc"}), offered)
-    assert isinstance(said, str) and "id" in said and "list" in said
+    looked = areas.resolve(ToolCall("c", "about_systems", {"what": "list", "id": "nuc"}), offered)
+    assert (looked.name, looked.arguments) == ("list_systems", {})
+    change = {"what": "action", "id": "kuma", "action": "stop", "settings": {"a": 1}}
+    said = areas.resolve(ToolCall("c", "prepare_application", change), offered)
+    assert isinstance(said, str) and "without settings" in said
 
 
 def test_the_rules_name_the_tools_as_zorec_sees_them():
@@ -258,3 +261,13 @@ def test_what_every_tool_of_an_area_needs_the_area_needs():
     call = ToolCall("c", "prepare_application", {"what": "action", "hosts": ["media"]})
     said = areas.resolve(call, offered)
     assert "without hosts" in said and "needs id, action" in said
+
+
+def test_the_same_refusal_twice_ends_the_trying_and_says_so(client):
+    wrong = ("prepare_application", {"what": "action", "action": "restart", "hosts": ["media"]})
+    model = Model(asks(wrong), asks(wrong), Reply("never asked for", "m"))
+    client.use(model)
+    r = client.post("/api/zorec", json={"question": "Restart the media thing", "mode": "edit"})
+    said = r.json()
+    assert len(model.chats) == 2 and said["actions"] == []
+    assert "refused twice for the same reason" in said["text"]

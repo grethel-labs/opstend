@@ -105,9 +105,15 @@ def resolve(call: ToolCall, offered: dict[str, ToolSpec]) -> ToolCall | str:
         return f"what is one of: {', '.join(values)}"
     name = values[what]
     own = offered[name].schema.get("properties") or {}
-    others = {k for n in values.values() for k in offered[n].schema.get("properties") or {}}
+    others = {
+        k: v
+        for n in values.values()
+        for k, v in (offered[n].schema.get("properties") or {}).items()
+    }
+    changes = call.name.startswith("prepare_")
     for key in [k for k in arguments if k in others and k not in own]:
-        if arguments[key] not in (None, "", [], {}):
+        # Where something changes it might mean something: only what says nothing goes.
+        if changes and arguments[key] not in (None, "", [], {}, others[key].get("default")):
             needs = ", ".join(offered[name].schema.get("required") or [])
             return f"{key} does not belong to what={what}: call it again without {key}" + (
                 f"; it needs {needs}" if needs else ""
