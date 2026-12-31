@@ -40,7 +40,8 @@ class Collected:
     commands: list[dict[str, str]] = field(default_factory=list)
     # Which application or VM a change is for (`which`).
     question: str = ""
-    said: str = ""  # the question and what was said before it
+    # The question and what was said before it, newest first: (by the person, text).
+    said: list[tuple[bool, str]] = field(default_factory=list)
     alone: set[str] = field(default_factory=set)  # ids a search left alone
     choices: list[dict[str, str]] = field(default_factory=list)  # label, question
     unsaid: bool = False  # a change got no button: the person has to say which one
@@ -282,15 +283,16 @@ async def _unnamed(
     chosen = next((e for e in entries if arguments.get("id") in (e.get("id"), e.get("name"))), None)
     if not entries:
         return ""  # its check says what is wrong
+    takes = which.takes_away(tool.name, arguments)
     if chosen is not None and (
-        chosen["id"] in found.alone or which.named(found.said, chosen["id"], entries)
+        chosen["id"] in found.alone or which.named(found.said, chosen["id"], entries, takes)
     ):
         return ""
     # A button for something that is not there could only fail: the person chooses.
-    taken = chosen is None or which.takes_away(tool.name, arguments)
+    taken = chosen is None or takes
     pick = which.choices if taken else which.others
     mine = chosen["id"] if chosen is not None else ""
-    for entry in pick(found.said, mine, entries):
+    for entry in pick("\n".join(text for _, text in found.said), mine, entries):
         name = str(entry.get("name") or entry["id"])
         choice = {"label": name, "question": f"{found.question} ({name})"}
         if choice not in found.choices:

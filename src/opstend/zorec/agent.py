@@ -212,8 +212,8 @@ async def with_tools(
 ) -> Answer:
     """The model looks things up itself, with Zorec's tools over MCP. `known`: what was
     looked up before it was asked."""
-    told = "\n".join([*(str(t.get("content", "")) for t in history), question])
-    found = Collected(question=question, said=told)
+    before = [(t.get("role") == "user", str(t.get("content", ""))) for t in reversed(history)]
+    found = Collected(question=question, said=[(True, question), *before])
     local: list[server.Local] = []
     rules = [AGENT_RULE] if agent else []
     if mode == Mode.EDIT:

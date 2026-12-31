@@ -39,11 +39,53 @@ APPS = [
     ],
 )
 def test_whether_the_person_named_what_was_chosen(said, chosen, named):
-    assert which.named(said, chosen, APPS) is named
+    assert which.named([(True, said)], chosen, APPS) is named
+
+
+SOME = [
+    {"id": "immich", "name": "Immich", "adapter": "immich", "category": "photos"},
+    {"id": "jellyfin", "name": "Jellyfin", "adapter": "jellyfin", "category": "media"},
+    {"id": "wiki", "name": "Wiki", "adapter": "wikijs", "category": "documents"},
+]
+ZOREC, PERSON = False, True
+
+
+@pytest.mark.parametrize(
+    ("turns", "meant"),
+    [
+        # Newest first: the question, then what was said before it.
+        ([(PERSON, "stop it"), (ZOREC, "You have Immich, Jellyfin and Wiki.")], set()),
+        ([(PERSON, "stop the slow one"), (PERSON, "Is Immich or Jellyfin slower?")], set()),
+        ([(PERSON, "stop the photos thing"), (PERSON, "I would not touch Jellyfin.")], {"immich"}),
+        ([(PERSON, "stop jellyfin, not immich")], set()),
+        ([(PERSON, "stop the photos thing, not jellyfin")], set()),
+        ([(PERSON, "stop the media server jellyfin")], {"jellyfin"}),
+        ([(PERSON, "stop the photos thing (Jellyfin)")], {"jellyfin"}),
+        ([(PERSON, "stop it"), (PERSON, "How is Immich?")], {"immich"}),
+        ([(PERSON, "stop it"), (ZOREC, "Fine."), (PERSON, "How is Immich?")], {"immich"}),
+        ([(PERSON, "stop it"), (ZOREC, "Immich is down.")], set()),
+    ],
+)
+def test_the_newest_words_that_name_something_must_name_one(turns, meant):
+    stopped = {e["id"] for e in SOME if which.named(turns, e["id"], SOME, takes=True)}
+    assert stopped == meant
+
+
+def test_what_a_command_printed_is_not_the_person_s_word():
+    """The web app keeps a command's output in the person's turn (`$ command (…)`)."""
+    printed = "Results of the commands:\n\n$ uptime   (Immich, exit 0)\njellyfin restarted"
+    turns = [(PERSON, "stop it"), (PERSON, printed), (PERSON, "check the wiki")]
+    assert [e["id"] for e in SOME if which.named(turns, e["id"], SOME, takes=True)] == ["wiki"]
+
+
+def test_one_that_zorec_named_alone_is_enough_for_what_takes_nothing():
+    turns = [(PERSON, "restart it"), (ZOREC, "Immich is down.")]
+    assert which.named(turns, "immich", SOME)
+    assert not which.named(turns, "jellyfin", SOME)
 
 
 def test_one_that_is_the_only_one_needs_no_name():
-    assert which.named("restart it", "advisories", APPS[:1])
+    assert which.named([(True, "restart it")], "advisories", APPS[:1])
 
 
 def test_others_that_come_into_question_are_the_ones_said_first():
@@ -133,3 +175,16 @@ def test_no_button_for_an_application_that_is_not_there(client):
     assert said["choices"]
     result = next(m for m in model.chats[1]["messages"] if m["role"] == "tool")
     assert "there is no 'photo'" in result["content"]
+
+
+def test_a_list_in_zorec_s_answer_chooses_nothing(client):
+    """Who said what counts: Zorec naming the application is not the person naming it."""
+    model = Model(asks(action("advisories", "stop")), Reply("Here you are.", "m"))
+    client.use(model)
+    history = [
+        {"role": "user", "content": "What runs here?"},
+        {"role": "assistant", "content": "Advisories and Media library run."},
+    ]
+    r = client.post("/api/zorec", json={"question": "stop it", "mode": "edit", "history": history})
+    assert r.status_code == 200, r.text
+    assert r.json()["actions"] == [] and r.json()["choices"]
