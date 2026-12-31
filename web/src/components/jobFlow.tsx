@@ -16,9 +16,10 @@ export function useWholeValues(job: Job | null): string[] {
 }
 
 /** Create a job preview, show its effect, then approve it in the same dialog. `after` names the
- * page to open once a job is approved. `start` answers with the job in preview, as an action
+ * page to open once a job is approved. `holder`: the job that holds what the page changes
+ * just now; a refusal leads to it. `start` answers with the job in preview, as an action
  * with the effect "change" has to. */
-export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`) {
+export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`, holder?: string) {
   const t = useT();
   const lang = useLang();
   // Cut off from the cluster, no job can be made or approved: say so instead of trying.
@@ -88,6 +89,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       )}
     >
       {error && <div className="banner warn">{error}</div>}
+      {error && holder && holder !== job?.id && <div className="row"><Link id="job-preview/holder" name={t("To the job")} to={`/jobs/${holder}`} onOpen={close} /></div>}
       {job && (
         <>
           <p className="muted small">{t("This happens when you approve. OpsTend checks the result afterwards.")}</p>
