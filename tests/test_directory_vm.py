@@ -383,3 +383,24 @@ def test_new_jobs_need_an_administrator():
 def test_job_has_no_secret_fields():
     assert not {"host_key", "setup_key"} & set(directory_vm.Settings.model_fields)
     assert Job  # imported for the runtime's job model
+
+
+STUB = "nameserver 127.0.0.53\nsearch home\n"
+
+
+@pytest.mark.parametrize(
+    ("etc", "resolved", "servers"),
+    [
+        (STUB, "nameserver 192.0.2.53\n", ["192.0.2.53"]),
+        (STUB, None, []),
+        (STUB, "nameserver 127.0.0.1\n", []),
+        ("nameserver 192.0.2.1\n", "nameserver 192.0.2.53\n", ["192.0.2.1"]),
+    ],
+    ids=["behind-the-stub", "no-list", "loopback-only", "resolv-conf-first"],
+)
+def test_behind_the_stub_of_systemd_resolved_its_own_list_counts(tmp_path, etc, resolved, servers):
+    (tmp_path / "resolv.conf").write_text(etc)
+    if resolved:
+        (tmp_path / "resolved").write_text(resolved)
+    text = hostside.resolv_conf(tmp_path, tmp_path / "resolved")
+    assert hostside.host_resolvers(lambda: text) == servers

@@ -173,6 +173,8 @@ class Ctx:
 
     run: Run
     pve: Path = Path("/etc/pve")
+    # What systemd-resolved asks itself, where resolv.conf names only its stub.
+    resolved: Path = Path("/run/systemd/resolve/resolv.conf")
     state: Path = STATE
     core_state: Path = CORE_STATE  # where `core_guest` notes OpsTend's own guest
     settings_file: Path = SETTINGS_FILE
@@ -3442,7 +3444,7 @@ def suggest(ctx: Ctx) -> dict[str, Any]:
     if missing:
         return {"settings": None, "missing": missing}
     try:
-        resolv = (ctx.etc / "resolv.conf").read_text()
+        resolv = directory_vm.resolv_conf(ctx.etc, ctx.resolved)
     except OSError:
         resolv = ""
     settings = Settings(
