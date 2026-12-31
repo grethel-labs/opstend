@@ -492,6 +492,12 @@ class ProxmoxLxcBackend:
 
     def why_not(self, what: Can, name: str) -> str:
         match what:
+            case Can.FIXED_ADDRESS:
+                return tr(
+                    "A fixed address is not possible with Proxmox containers yet. Leave the "
+                    "address empty, or run {name} with Podman.",
+                    name=name,
+                )
             case Can.OWN_GATEWAY:
                 return no_gateway()
             case Can.PUBLISH_UDP:
@@ -529,12 +535,6 @@ class ProxmoxLxcBackend:
                 return tr(
                     "Nothing runs beside a Proxmox container with its data. Start {name}: "
                     "commands run inside it.",
-                    name=name,
-                )
-            case Can.CONSOLE:
-                return tr(
-                    "There is no console in a Proxmox container yet. Look at the log of {name}, "
-                    "or move it to Podman and open one there.",
                     name=name,
                 )
         return ""
@@ -1100,12 +1100,12 @@ class ProxmoxLxcBackend:
         return Result(argv, int(found["code"]), found["stdout"], found["stderr"])
 
     def console_argv(self, name: str, command: str | None) -> list[str]:
-        raise Unsupported(
-            tr(
-                "A console in a Proxmox container is not offered: commands run in it only "
-                "as one-off commands, checks and dumps."
-            )
-        )
+        """Asked on the server itself, by its root agent (`opstend.console`)."""
+        from opstend.proxmox import lxc_console
+
+        if argv := lxc_console.argv(name, command):
+            return argv
+        raise lxc_guest.Refused(f"{name}: there is no container of OpsTend of this name")
 
     # --- backups of a container ------------------------------------------------------------------------
 

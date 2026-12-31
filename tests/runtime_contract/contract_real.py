@@ -169,9 +169,30 @@ async def drop_token(server: Root, api: Proxmox) -> None:
     await server.there(["pveum", "user", "token", "remove", user, name], None, 60)
 
 
+# As root, like the agent: which container the unit is, and what a console in it runs.
+CONSOLE = """
+import json, sys
+from opstend.console import command_for
+from opstend.proxmox import lxc_guest
+unit = sys.argv[1]
+number = str(lxc_guest.guest_of(lxc_guest.real_ctx(), unit)["vmid"])
+print(json.dumps([number, command_for(f"container:{unit}")]))
+"""
+
+
 class ProxmoxLxcStand(RealStand):
     runtime = "proxmox-lxc"
     api: Proxmox | None = None
+    number = ""  # of the container a console was last asked for
+
+    async def console(self, unit: str) -> list[str]:
+        done = await self.server.there([sys.executable, "-c", CONSOLE, unit], None, 60)
+        assert done.code == 0, done.stderr
+        self.number, argv = json.loads(done.stdout)
+        return list(argv)
+
+    def called(self, unit: str) -> str:
+        return self.number
 
     async def set_up(self) -> None:
         self.api, _node = await proxmox_api(self.server)
