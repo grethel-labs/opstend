@@ -135,7 +135,8 @@ def rt_with(probe: dict[str, Any] | None) -> Any:
 def test_the_installation_is_told_what_can_be_set_up(
     probe: dict[str, Any] | None, lacks: dict[str, bool] | None
 ) -> None:
-    assert containers_api.setup_of(rt_with(probe), "h") == lacks
+    found = containers_api.setup_of(rt_with(probe), "h")
+    assert found == (lacks and {"runtime": "proxmox-lxc", **lacks})
 
 
 def test_the_settings_are_set_by_a_job_a_person_approves(client: TestClient) -> None:  # noqa: F811

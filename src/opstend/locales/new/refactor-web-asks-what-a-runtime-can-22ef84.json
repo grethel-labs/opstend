@@ -1,0 +1,8 @@
+{
+ "A fixed address for a virtual machine cannot be chosen right now: a node with an older version of OpsTend answered. Reload this page once all nodes are updated.": {
+  "de": "Eine feste Adresse für eine virtuelle Maschine lässt sich gerade nicht wählen: Geantwortet hat ein Knoten mit einer älteren Version von OpsTend. Lade diese Seite neu, sobald alle Knoten aktualisiert sind.",
+  "es": "Ahora mismo no se puede elegir una dirección fija para una máquina virtual: ha respondido un nodo con una versión anterior de OpsTend. Vuelve a cargar esta página cuando todos los nodos estén actualizados.",
+  "fr": "Impossible de choisir une adresse fixe pour une machine virtuelle pour le moment : un nœud avec une version plus ancienne d'OpsTend a répondu. Rechargez cette page une fois tous les nœuds mis à jour.",
+  "it": "Al momento non è possibile scegliere un indirizzo fisso per una macchina virtuale: ha risposto un nodo con una versione precedente di OpsTend. Ricarica questa pagina quando tutti i nodi sono aggiornati."
+ }
+}

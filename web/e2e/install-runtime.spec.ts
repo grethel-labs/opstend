@@ -125,6 +125,46 @@ test("containers are set up from here only where they cannot be used yet", async
   await expect(page.getByTestId("container-setup")).toHaveCount(0);
 });
 
+test("a proposal to another place is followed as well", async ({ page }) => {
+  await page.route("**/api/relocation", (route) => route.fulfill({ json: { offers: [
+    { workload: "kuma", name: "Kuma", host: "h", to: "elsewhere", order: 1, stateless: true, text: "Moving it is quick." },
+  ] } }));
+  let sent: unknown;
+  await page.route("**/api/workloads/kuma/relocate", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 409, json: { detail: "Not on the demo." } });
+  });
+  await settled(page, "/apps");
+  await page.getByTestId("relocation-offers").getByRole("button", { name: "Create preview" }).click();
+  await expect.poll(() => sent).toEqual({ runtime: "elsewhere" });
+});
+
+test("a node that does not say which way has an address of its own is named as the reason", async ({ page }) => {
+  let older = true;
+  const without = (body: Body) => ({ own_gateway: undefined, containers: { ...(body.containers as Body | null), runtime: undefined, settings: true, firewall: false } });
+  const asked = await offered(page, (_asked, body) => (older ? without(body) : { containers: null }));
+  await toWhere(page, "whoami-older");
+  const reason = page.getByTestId("address-unsaid");
+  await expect(reason).toHaveCount(0); // nobody asked for a machine
+  await expect(page.getByTestId("container-setup")).toHaveCount(1); // not hidden for want of a word
+  await runs(page, "proxmox-vm").check();
+  await expect(reason).toContainText("older version of OpsTend");
+  await expect(address(page)).toHaveCount(0);
+
+  older = false; // the next answer is of an updated node
+  await page.locator('input[name="env"][value="production"]').check();
+  await expect(address(page)).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  await address(page).fill("192.0.2.50/24");
+
+  older = true; // and the one after it is not: what was typed stays and is sent
+  await gateway(page).fill("192.0.2.1");
+  await expect.poll(() => asked.at(-1)).toMatchObject({ address: "192.0.2.50/24", gateway: "192.0.2.1" });
+  await expect(page.getByTestId("container-setup")).toHaveCount(1);
+  await expect(address(page)).toHaveValue("192.0.2.50/24");
+  await expect(reason).toHaveCount(0);
+});
+
 test("with kept data only its own address is asked for", async ({ page }) => {
   await page.route("**/api/kept-data", (route) => route.fulfill({ json: [{
     id: "whoami-old", name: "Whoami", adapter: "whoami", version: "1", host_name: "server", machine: "vm-whoami-old",

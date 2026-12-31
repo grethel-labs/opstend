@@ -11,9 +11,8 @@ runtime.py | Runtime._fit_guest_ports | 1 | stage 1: the backend keeps its own f
 runtime.py | Runtime._heal_guest_images | 1 | stage 1: the backend mends its own records
 runtime.py | Runtime._watch_workloads | 1 | stage 1: the backend mends its own secret files
 web/src/components/RelocateDialog.tsx | - | 1 | stays: shows the name of a runtime to a person
-web/src/components/RelocationOffers.tsx | - | 1 | stage 1: the offer says where it leads
 web/src/pages/public/settings.tsx | - | 1 | stays: a person moves the entry to exactly this runtime
-web/src/shop/InstallWizard.tsx | - | 5 | stage 1: takes a fixed address and a gateway (the names shown stay)
+web/src/shop/InstallWizard.tsx | - | 3 | stays: names shown to a person, and the stored form of the default runtime is empty
 workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewall rules
 workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
 workloads/guest_images.py | heal | 1 | stage 1: the backend mends its own records

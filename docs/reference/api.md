@@ -4194,6 +4194,10 @@ architecture, and what the adapter requires). Each candidate has `checks`: part,
 kind, outcome (`met`, `unmet`, `unknown`, `advice`) and text. If it does not fit,
 `host` is null
 and `problems` says why and what to do, and installing is refused the same way.
+`runtimes` names every way to run it, with "" or why it is not offered there;
+`own_gateway` lists those where `address` is the address of its own machine and
+`gateway` may go with it. `containers` says what a server still lacks for the way
+in `runtime`.
 
 Role: **operator**.
 

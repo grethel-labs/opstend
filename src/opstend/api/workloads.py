@@ -1186,6 +1186,10 @@ def routes(
         kind, outcome (`met`, `unmet`, `unknown`, `advice`) and text. If it does not fit,
         `host` is null
         and `problems` says why and what to do, and installing is refused the same way.
+        `runtimes` names every way to run it, with "" or why it is not offered there;
+        `own_gateway` lists those where `address` is the address of its own machine and
+        `gateway` may go with it. `containers` says what a server still lacks for the way
+        in `runtime`.
         """
         found = chosen(req)
         if by_a_tool(s, request):  # before a button is offered that could never be pressed
@@ -1224,6 +1228,7 @@ def routes(
             await containers_api.fresh(rt, result["host"])
         offered = containers_api.runtimes_for(rt, w, result.get("host"))
         result["runtimes"] = offered
+        result["own_gateway"] = containers_api.own_gateway()
         if result.get("host"):
             result["containers"] = containers_api.setup_of(rt, result["host"])
         try:
