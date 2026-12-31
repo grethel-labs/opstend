@@ -10,7 +10,9 @@ from opstend import agent_rules
 from opstend.cluster import addresses, follow
 from opstend.core.jobs import PERSON, JobError, JobState
 from opstend.core.policy import Autonomy, Category, Governor, Policy
+from opstend.workloads.catalog import load_builtin
 
+CATALOG = load_builtin()
 OLD, NEW = "192.168.122.50", "192.168.122.60"
 
 
@@ -441,3 +443,31 @@ async def test_what_a_person_turned_down_is_not_proposed_again_at_once(monkeypat
     jobs[0][0].state = JobState.REJECTED
     await follow.tick(rt)
     assert len(jobs) == 1
+
+
+@pytest.mark.parametrize(
+    "runtime, forwarded, passes",
+    [
+        pytest.param("proxmox-vm", None, False, id="nothing was ever passed on"),
+        pytest.param("proxmox-vm", {"host": "linux:solo", "ports": [3000]}, True, id="passed on"),
+        pytest.param("libvirt-vm", None, True, id="behind its server"),
+    ],
+)
+async def test_a_new_address_opens_nothing_on_the_server(monkeypatch, runtime, forwarded, passes):
+    from opstend.workloads import guest_reach
+
+    w = CATALOG["gitea"].instantiate("git", "Gitea", {}, {})
+    w.runtime = runtime
+    w.guest = {"kind": runtime, "address": NEW, **({"forwarded": forwarded} if forwarded else {})}
+    asked = []
+
+    async def reach(rt, workload):
+        asked.append(workload.id)
+
+    async def write(op):
+        pass
+
+    monkeypatch.setattr(guest_reach, "reach", reach)
+    store = SimpleNamespace(get=lambda kind, ident: w.model_dump(mode="json"))
+    await follow._reach(SimpleNamespace(store=store, write=write), w.id)
+    assert bool(asked) is passes

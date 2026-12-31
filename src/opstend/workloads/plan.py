@@ -201,6 +201,15 @@ def published(w: Workload) -> list[tuple[int, str]]:
 MOVED_PORTS = range(20000, 21000)
 
 
+def _machine_to_come(w: Workload) -> bool:
+    """Whether `w` gets a machine with an address of its own that is not made yet: nothing
+    of it is then published on the server it will run on. One behind its server is reached
+    through the server's ports, so those count; once the machine is made, its ports are
+    looked at as before."""
+    kind = traits_of(w.runtime)
+    return kind.own_machine and not kind.behind_server and not w.guest
+
+
 def entry_ports(host_id: str, others: list[Workload]) -> set[tuple[int, str]]:
     """The ports the public entry holds on this host."""
     return {
@@ -238,7 +247,9 @@ def host_ports_on(
     """
     if w.listen_all:
         return {}
-    peers = [o for o in others if o.id != w.id]
+    if _machine_to_come(w):
+        return chosen_of(w)
+    peers = [o for o in others if o.id != w.id and not _machine_to_come(o)]
     held = entry_ports(host.id, peers)
     here = w.bind(host.address)
     # As in `port_clashes`. Only Podman publishes on the host, so only there can a port
@@ -301,6 +312,9 @@ def port_clashes(
     application with a fixed address still meets a program on every address, and the
     other way round; two different addresses do not meet.
     """
+    if _machine_to_come(w):
+        return []
+    others = [o for o in others if not _machine_to_come(o)]
     here = w.bind(host.address)
     out: list[Clash] = []
     # Where the entry holds its own port, the application gets another on this host.
