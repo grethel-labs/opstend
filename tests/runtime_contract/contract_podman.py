@@ -120,6 +120,9 @@ class PodmanHost(Runner):
         what, verb = a[0], a[1] if len(a) > 1 else ""
         if what in ("network", "volume", "secret"):
             return self.thing(what, verb, a[2:], stdin)
+        if what == "image":
+            assert verb == "exists", (what, verb)
+            return 1, "", ""  # it keeps no image, so each one is downloaded
         if what == "container":
             if verb == "exists":
                 return (0 if a[2] in self.containers else 1), "", ""

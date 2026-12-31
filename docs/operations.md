@@ -381,6 +381,10 @@ The approval goes with the application. Where it is moved or restored to another
 the job says what opens there; a recovery after a host failed opens the same there, never more,
 and says so. On the host it left, the rules go when its old copy is removed there.
 
+## Images when an application is set up anew
+
+Changing an application's network or connections, closing it off and opening it again replace its containers. OpsTend first downloads the images that are missing, while the old containers still run, with Podman and in virtual machines as in Proxmox containers. If one cannot be had, the job says why and nothing is changed. An image that is already on the server under its digest is not asked for again, so such a change works while the registry cannot be reached. Closing an application off never waits for a registry first.
+
 ## The memory limit of an application
 
 On the application's page, under Settings, each service has its memory limit. A change is a job that says the old and the new value, is first tried on a copy and restarts the application.

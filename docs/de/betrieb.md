@@ -338,6 +338,10 @@ Freigegeben sind die Anwendung und ihre Ports, keine Adresse: Die Regeln folgen 
 
 Die Freigabe wandert mit der Anwendung. Wird sie auf einen anderen Host mit ufw verschoben oder dort wiederhergestellt, sagt der Auftrag, was dort geöffnet wird; eine Wiederherstellung nach dem Ausfall eines Hosts öffnet dort dasselbe, nie mehr, und sagt es. Auf dem verlassenen Host verschwinden die Regeln, wenn die alte Kopie dort entfernt wird.
 
+## Images, wenn eine Anwendung neu eingerichtet wird
+
+Änderst du Netz oder Verbindungen einer Anwendung, schottest du sie ab oder öffnest sie wieder, werden ihre Container ersetzt. OpsTend lädt zuerst die fehlenden Images, während die alten Container noch laufen, bei Podman und in virtuellen Maschinen wie in Proxmox-Containern. Ist eines nicht zu bekommen, nennt der Auftrag den Grund, und nichts ändert sich. Ein Image, das unter seinem Digest schon auf dem Server liegt, wird nicht noch einmal angefragt; eine solche Änderung geht also auch, während die Registry nicht erreichbar ist. Das Abschotten wartet nie zuerst auf eine Registry.
+
 ## Die Speichergrenze einer Anwendung
 
 Auf der Seite der Anwendung steht unter Einstellungen die Speichergrenze jedes Dienstes. Eine Änderung ist ein Auftrag, der alten und neuen Wert nennt, sie zuerst auf einer Kopie probiert und die Anwendung neu startet.

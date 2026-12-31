@@ -210,7 +210,20 @@ class PodmanBackend:
         return []
 
     async def fetch_ahead(self, runner: Runner, w: Workload) -> None:
-        """Not done here: the images come while the new setup is made."""
+        """What the create plan of `w` downloads, and what `podman run` would fetch for its
+        proxy and its forwarders; a VM's backend does it in the guest."""
+        from opstend.workloads import manager
+
+        wanted = [
+            image
+            for s in podman_plans.startup_order(w.services)
+            if not s.image_id and (image := podman_plans.image_of(w, s))
+            if not await pinned_here(runner, image)
+        ]
+        beside = [podman_plans.EGRESS_PROXY_IMAGE] if w.through_proxy() else []
+        beside += [ingress.IMAGE] if ingress.ports(w) else []
+        wanted += [image for image in beside if not await image_exists(runner, image)]
+        await manager.fetch_images(runner, dict.fromkeys(wanted))
 
     def host_steps(self, host: Host | None) -> list[Command]:
         """What `host` needs changed before an application can be set up on it; shown

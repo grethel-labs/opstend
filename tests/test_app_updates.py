@@ -236,6 +236,9 @@ class Updating(Machine):
         self.images: dict[str, str] = {}
 
     async def run(self, argv, **kw):
+        if argv[:3] == ["podman", "image", "exists"]:  # here only once it was downloaded
+            there = any("podman pull" in x and x.endswith(argv[3]) for x in self.log)
+            return Result(argv, 0 if there else 1, "", "")
         if argv[:2] in (["podman", "run"], ["podman", "create"]) and "--name" in argv:
             self.images[argv[argv.index("--name") + 1]] = argv[-1]
         if "--rm" in argv:
