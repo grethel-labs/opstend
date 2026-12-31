@@ -172,6 +172,11 @@ def data_size(manifest: dict[str, Any]) -> int:
     return transfer.data_size(manifest)
 
 
+# The backups of the Directory OpsTend runs: records like an application's, with no
+# application behind them (`opstend.directory_backup`).
+DIRECTORY_DATA, DIRECTORY_FULL = "directory-realm", "directory-realm-full"
+
+
 def key_id(workload_id: str) -> str:
     """The secret that holds the password of an application's backup repositories."""
     return f"backups:{workload_id}"

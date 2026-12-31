@@ -1,20 +1,23 @@
 """The Directory's backups leave the fleet (#1327): backup records without an application,
 and the full state of the Directory's data volume."""
-# ruff: noqa: F811 (the fixture `rt` is imported)
+# ruff: noqa: F811 (the fixtures are imported)
 
 import asyncio
 import json
+import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from opstend import directory, directory_backup, directory_serve
 from opstend.adapters.runner import Result
 from opstend.core.jobs import Job, JobState
-from opstend.workloads import backups
+from opstend.workloads import backups, offsite, transfer
 from opstend.workloads.backups import Backup, BackupKind
 from test_directory_backup import NAME, VM, Fleet, rt, wire  # noqa: F401  (the fixture)
+from test_offsite_verify import repo, state  # noqa: F401
 
 
 def a_record(ident, workload, state="complete"):
@@ -377,3 +380,47 @@ async def test_the_whole_state_is_due_weekly_and_after_a_change(rt, monkeypatch)
          "data": {**settings, "connection": {"ca_sha256": "b" * 64}}}
     )  # fmt: skip
     assert directory_backup.full_due(rt, now + timedelta(days=1)), "another authority"
+
+
+# --- outside the fleet ---------------------------------------------------------------
+
+
+async def test_both_go_to_the_storage_locations_like_an_applications(rt, monkeypatch):
+    from opstend.selfmanage.backups import propose
+
+    await run_full(rt, monkeypatch, Whole())
+    records = rt.store.list("backup")
+    proposals = propose(
+        [], records, datetime.now(UTC), "UTC", str, [("l1", "Outside", {"node-keep"})]
+    )
+    pushed = [p.steps[0] for p in proposals if p.steps]
+    assert {s.action for s in pushed} == {"workload.offsite_push"}
+    assert {s.params["workload"] for s in pushed} == {
+        directory_backup.WORKLOAD,
+        directory_backup.FULL,
+    }
+    rt.store.put("storage_location", "l1", {"id": "l1", "name": "Outside",
+                 "kind": "sftp", "target": {"kind": "sftp", "host": "backup.example",
+                 "user": "u", "path": "/b"}, "secrets": {}})  # fmt: skip
+    for step in pushed:
+        job = await rt.engine.preview(
+            Job(title="t", category="backup", target=f"workload/{step.params['workload']}",
+                steps=[step], requested_by="opstend")
+        )  # fmt: skip
+        assert job.title
+
+
+@pytest.mark.skipif(shutil.which("restic") is None, reason="needs restic")
+def test_thinning_the_nightly_copies_leaves_the_whole_ones(repo):
+    for ident in (directory_backup.WORKLOAD, directory_backup.FULL):
+        for number in range(3):
+            backup = f"{number:012x}"
+            folder = Path(transfer.backup_directory(ident, backup))
+            folder.mkdir(parents=True)
+            (folder / "data").write_text(f"{ident} {number}")
+            record = {"id": backup, "workload_id": ident}
+            offsite.push(repo, {"workload": ident, "backup": backup, "record": record})
+    offsite.forget(repo, {"workload": directory_backup.WORKLOAD, "keep": {"daily": 1}})
+    left = [s["workload"] for s in repo.snapshots()]
+    assert left.count(directory_backup.FULL) == 3
+    assert left.count(directory_backup.WORKLOAD) < 3

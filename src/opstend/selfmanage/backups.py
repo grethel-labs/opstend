@@ -30,7 +30,15 @@ from opstend.secretstore import ADAPTER as SECRETS_ADAPTER
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import locations
 from opstend.workloads.backends import Can, lacks
-from opstend.workloads.backups import Backup, BackupKind, RestoreTest, data_volumes, images
+from opstend.workloads.backups import (
+    DIRECTORY_DATA,
+    DIRECTORY_FULL,
+    Backup,
+    BackupKind,
+    RestoreTest,
+    data_volumes,
+    images,
+)
 from opstend.workloads.models import Egress, Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
@@ -104,8 +112,25 @@ def propose(
                     if found:
                         state_sent.add(location_id)
             out += found
+    for ident in (DIRECTORY_DATA, DIRECTORY_FULL):
+        # Backups without an application: only their copies outside are OpsTend's to
+        # propose here; the Directory's own job makes and thins them.
+        mine = sorted(
+            (b for b in backups if b.workload_id == ident),
+            key=lambda b: b.created_at,
+            reverse=True,
+        )
+        if not mine:
+            continue
+        kept = Workload(id=ident, name=tr("the Directory"))
+        for where in backup_targets or []:
+            out += _outside(kept, mine, now, _named(kept), where, legacy)
     out += _state_alone(backup_targets or [], pending, state_to_verify or {}, state_sent)
     return _once(out)
+
+
+def _named(kept: Workload) -> Callable[[str], str]:
+    return lambda _id: kept.name
 
 
 def _once(proposals: list[Proposal]) -> list[Proposal]:
