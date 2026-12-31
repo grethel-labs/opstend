@@ -223,6 +223,7 @@ test("equal names in one answer get ids of their own, and each button sends its 
   const drawing = { ...step("diagram", ""), value: "@startuml\na->b\n@enduml", label: "Flow" };
   const command = { target: "host:a", command: "uptime", why: "", kind: "look", decision: "confirm" };
   const prepared: unknown[] = [];
+  await tab.emulateMedia({ reducedMotion: "reduce" }); // the view jumps to its end, no glide
   await tab.route("**/api/zorec", (route) => route.fulfill({ json: {
     text: "Twice.", source: "model", model: "m", provider: "p", seconds: 1,
     links: [link, link], actions: [power("one"), power("two"), offer("first"), offer("second")], ui: [drawing, drawing], commands: [command, command] } }));
@@ -233,9 +234,13 @@ test("equal names in one answer get ids of their own, and each button sends its 
   for (const id of ["do/Restart it", "prepare/Same offer", "link/#/jobs", "diagram/Flow", "command/a/uptime/run", "command/a/uptime/skip"])
     await expect.poll(ids).toEqual(expect.arrayContaining([id, id.replace(/(\/run|\/skip)?$/, "~2$1")]));
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
-  for (const id of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"])
+  // Each refusal adds a line above the buttons and the view follows: a click aimed before
+  // that misses its button, so each press waits for the line of the one before it.
+  for (const [at, id] of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"].entries()) {
     await window_(tab).locator(`[data-el$="/${id}"]`).click();
-  await expect.poll(() => prepared.length).toBe(4);
+    await expect(window_(tab).locator(".did li")).toHaveCount(at + 1);
+  }
+  expect(prepared).toHaveLength(4);
   expect(prepared).toEqual([
     expect.objectContaining({ job: expect.objectContaining({ target: "one" }) }),
     expect.objectContaining({ job: expect.objectContaining({ target: "two" }) }),
