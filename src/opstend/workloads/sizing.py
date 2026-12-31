@@ -146,7 +146,7 @@ async def used_now(runner: Runner, w: Workload) -> dict[str, int]:
     if ask is None:
         return {}
     try:
-        return dict(await asyncio.wait_for(ask(runner, w), 5))
+        return dict(await asyncio.wait_for(ask(runner, w), 10))  # two commands of the host
     except Exception as exc:  # a host that does not answer, however it fails
         log.info("could not read what %s uses: %s", w.id, exc)
         return {}

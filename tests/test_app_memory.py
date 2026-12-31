@@ -1,12 +1,13 @@
 """The memory limit a person chose for a service of an application (#1225)."""
 
 import asyncio
+import json
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import agent_rules, diagnosis
+from opstend import agent, agent_rules, diagnosis
 from opstend.adapters.runner import Result
 from opstend.ai_tools import bridge
 from opstend.ai_tools import catalog as catalog_tools
@@ -400,3 +401,50 @@ def test_without_room_a_limit_below_the_suggested_but_above_what_it_uses_is_take
     assert said.status_code == 200, said.text
     assert said.json()["steps"][0]["params"]["no_room"] is True
     assert "memory_used" not in said.json()["steps"][0]["params"]
+
+
+class _SaysBoth:
+    """A host where `podman stats` and OpsTend's own memory command each answer."""
+
+    def __init__(self, stats, facts, refuse=None):
+        self.stats, self.facts, self.refuse, self.asked = stats, facts, refuse, []
+
+    async def run(self, argv, **_kw):
+        self.asked.append(argv)
+        if argv[0] == "podman":
+            return Result(argv, 0, self.stats, "")
+        if self.refuse:
+            raise self.refuse
+        return Result(argv, 0, self.facts, "")
+
+
+def _facts(**own):
+    groups = [{"kind": "container", "name": name, "own_mb": mb} for name, mb in own.items()]
+    groups.append({"kind": "service", "name": "docs-web", "own_mb": 9999})
+    return json.dumps({"format": 1, "groups": groups})
+
+
+def test_shared_memory_counts_to_what_a_service_uses():
+    w, _ = installed()
+    host = _SaysBoth(
+        "docs-web\t200MB / 4GB\ndocs-broker\t49.15kB / 512MB\n",
+        _facts(**{"docs-web": 100, "docs-broker": 301, "other": 5000}),
+    )
+    assert asyncio.run(PODMAN.memory_used(host, w)) == {"web": 191, "broker": 301}
+    agent.check(host.asked[-1])
+
+
+@pytest.mark.parametrize(
+    "facts, refuse",
+    [
+        ("", None),
+        ("no json", None),
+        ('{"format": 1, "groups": [{"kind": "container", "name": "docs-web"}]}', None),
+        ("", PermissionError("opstend is not allowed through the agent")),
+        ("", TimeoutError()),
+    ],
+)
+def test_a_host_that_cannot_say_leaves_what_podman_counts(facts, refuse):
+    w, _ = installed()
+    host = _SaysBoth("docs-web\t200MB / 4GB\n", facts, refuse)
+    assert asyncio.run(PODMAN.memory_used(host, w)) == {"web": 191}

@@ -367,3 +367,32 @@ def test_earlyoom_prints_a_high_user_id_as_negative_too(tmp_path: Path) -> None:
 
     (event,) = collect.collect(host(tmp_path / "host"), said, tmp_path / "no")["events"]
     assert (event["actor"], event["pid"]) == ("earlyoom", 88)
+
+
+def own(root: Path, ident: str, anon: int, shmem: int, rss_kb: int, pid: int) -> None:
+    """A container as Podman runs it: its process sits in a group inside the container's."""
+    scope = f"/machine.slice/libpod-{ident}.scope"
+    process(root, pid, "postgres", rss_kb, 1, 0, f"{scope}/container")
+    for folder, held in ((scope, (anon, shmem)), (f"{scope}/container", (1, 1))):
+        (root / f"sys/fs/cgroup{folder}").mkdir(parents=True, exist_ok=True)
+        (root / f"sys/fs/cgroup{folder}/memory.stat").write_text(
+            f"anon {held[0]}\nfile {900 << 20}\nkernel {50 << 20}\nshmem {held[1]}\n"
+        )
+
+
+def test_what_a_container_holds_itself_is_told_without_the_file_cache(tmp_path: Path) -> None:
+    own(tmp_path, "b" * 64, anon=1, shmem=300 << 20, rss_kb=100, pid=70)
+    groups = collect.collect(tmp_path, lambda argv: f"{'b' * 64} docs-db\n")["groups"]
+    [found] = [g for g in groups if g["kind"] == "container"]
+    assert found["own_mb"] == 301  # a MB begun counts; anon and shared of the whole container
+
+
+def test_a_container_of_shared_memory_is_not_left_out_as_small(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    for n in range(collect.MOST_GROUPS + 30):
+        process(root, 1000 + n, "w", 10_000, 3, 0, f"/system.slice/w{n}.service")
+    own(root, "b" * 64, anon=0, shmem=300 << 20, rss_kb=1, pid=70)
+    found = collect.collect(root, run)
+    assert "b" * 12 in [g["id"] for g in found["groups"]]
+    assert len(found["groups"]) <= collect.MOST_GROUPS
+    assert found["left_out"]["groups"] > 0
