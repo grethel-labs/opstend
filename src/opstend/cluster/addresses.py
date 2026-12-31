@@ -111,12 +111,15 @@ def repointed(
     wanted = {ip: new for old, new in moves.items() if (ip := _ip(old)) and ip not in taken}
     changed = []
     for doc in docs:
-        parts = urlsplit(doc["origin"])
-        ip = _ip(parts.hostname or "")
+        try:
+            parts = urlsplit(doc["origin"])
+            ip, port = _ip(parts.hostname or ""), parts.port
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue  # one unreadable subscription stops neither a recovery nor a follow
         if ip is None or ip not in wanted:
             continue
         host = f"[{wanted[ip]}]" if ":" in wanted[ip] else wanted[ip]
-        if parts.port is not None:
-            host = f"{host}:{parts.port}"
+        if port is not None:
+            host = f"{host}:{port}"
         changed.append({**doc, "origin": f"{parts.scheme}://{host}"})
     return changed

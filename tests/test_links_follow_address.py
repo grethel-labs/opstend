@@ -102,3 +102,37 @@ def test_recovery_under_a_new_address_takes_the_links_along(taken, tmp_path):
     )
     origin = Store(tmp_path / "state.db").get(webpush.KIND, "s")["origin"]
     assert origin == ("https://10.0.0.2:8443" if taken else "https://10.0.0.99:8443")
+
+
+UNREADABLE = {
+    "port": "https://10.0.0.2:notaport",
+    "port-out-of-range": "https://10.0.0.2:99999",
+    "bracket": "https://[10.0.0.2",
+    "missing": None,
+    "not-text": 5,
+}
+
+
+def broken() -> dict[str, dict]:
+    docs = {name: sub(name, str(origin)) for name, origin in UNREADABLE.items()}
+    docs["not-text"]["origin"] = 5
+    del docs["missing"]["origin"]
+    return docs
+
+
+def test_a_subscription_that_cannot_be_read_is_passed_over():
+    docs = [*broken().values(), sub("good", "https://10.0.0.2")]
+    changed = addresses.repointed(docs, {"10.0.0.2": "10.0.0.99"})
+    assert [(d["id"], d["origin"]) for d in changed] == [("good", "https://10.0.0.99")]
+
+
+def test_recovery_is_not_stopped_by_a_subscription_it_cannot_read(tmp_path):
+    payload = a_payload(ClusterCA.create("home"))
+    payload["state"]["docs"][webpush.KIND] = {**broken(), "good": sub("good", "https://10.0.0.2")}
+    rebuild.restore(
+        tmp_path, payload, address="10.0.0.99", cluster_port=47471, take_over="b", network=NOBODY
+    )
+    store = Store(tmp_path / "state.db")
+    assert store.get(webpush.KIND, "good")["origin"] == "https://10.0.0.99"
+    for name, doc in broken().items():
+        assert store.get(webpush.KIND, name) == doc
