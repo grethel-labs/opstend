@@ -703,7 +703,7 @@ def describe(
 _BASIS = {
     "adapter", "adapter_version", "definition", "host_id", "runtime", "address", "services",
     "settings", "secrets", "subscriptions", "files", "resources", "devices", "needs",
-    "network", "connections", "uses", "wiring", "listen_all", "host_ports", "opens",
+    "network", "connections", "uses", "wiring", "listen_all", "host_ports", "chosen_ports", "opens",
 }  # fmt: skip
 
 

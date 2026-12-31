@@ -213,6 +213,12 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
         return why
     if why := callers.move_problem(store, w, runtime):
         return why
+    if w.chosen_ports and not backends.traits_of(runtime).shares_host_ports:
+        return tr(
+            "{name} publishes a port you chose, which cannot be kept there yet. First put it "
+            "back to its default on the application's page.",
+            name=w.name,
+        )
     # Where no port can be passed on to a virtual machine (#921, #926).
     if backends.traits_of(runtime).own_machine and _port_would_stop(w, runtime, store):
         return tr(

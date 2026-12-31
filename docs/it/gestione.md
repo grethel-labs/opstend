@@ -343,7 +343,17 @@ Nella pagina dell'applicazione, sotto Impostazioni, c'è il limite di memoria di
 - Un limite più basso viene applicato solo se l'applicazione supera la prova sulla copia. Con poca memoria un'applicazione spesso non va in crash, si blocca soltanto; se la copia non la supera, quindi, non cambia nulla, anche in un container Proxmox, dove la copia non ha internet. Dove non si può fare una copia, nessun servizio riceve meno di quello che usa adesso, o meno del valore proposto se il suo uso non si può leggere. Se poi l'applicazione resta senza memoria, la sua diagnosi nomina la scelta. Se la copia di un container Proxmox fallisce solo perché non ha internet, sposta l'applicazione in Podman, modificala lì e riportala indietro.
 - Un aggiornamento della descrizione dell'applicazione e un ripristino conservano il limite scelto. «Ripristina il valore proposto» torna al valore che l'applicazione suggerisce.
 - Lo sceglie solo una persona, non un programma di IA. Zorec può compilare il campo; il pulsante lo premi tu.
-- Le applicazioni con una macchina virtuale propria non si possono ancora modificare. Nemmeno la porta.
+- Le applicazioni con una macchina virtuale propria non si possono ancora modificare.
+
+## La porta di un'applicazione
+
+Nella pagina dell'applicazione, sotto Impostazioni, a ogni porta pubblicata si può dare un altro numero sul server, oppure riportarla a quella proposta dall'applicazione. All'interno l'applicazione mantiene la sua porta.
+
+- Una modifica della sola porta è un lavoro che nomina la porta vecchia e quella nuova. Non si prova alcuna copia e i dati non vengono toccati: l'applicazione si ferma per un momento e, se la nuova porta non risponde, torna quella vecchia.
+- I segnalibri e le app su telefoni o televisori che usano la vecchia porta hanno bisogno di quella nuova. Se l'applicazione è pubblicata, lo stesso lavoro aggiorna l'ingresso pubblico; i collegamenti nelle pagine di OpsTend e il monitoraggio si adeguano da soli.
+- Le applicazioni che usano questa vengono ricollegate da passi dello stesso lavoro. Se uno fallisce, la nuova porta resta, il lavoro nomina l'applicazione e OpsTend lo propone di nuovo.
+- Una porta che qualcos'altro occupa sull'host viene rifiutata prima che il lavoro sia creato. La porta la sceglie solo una persona, non un programma di IA.
+- Non ancora modificabili: l'ingresso pubblico, il servizio di accesso, la gestione dei segreti, i dati sulle vulnerabilità, i motori IA e le applicazioni in un contenitore Proxmox o con una macchina virtuale propria. Un'applicazione con una porta scelta può passare lì solo dopo aver ripristinato la porta.
 
 ## Rimuovere un'applicazione e ritrovare i suoi dati
 

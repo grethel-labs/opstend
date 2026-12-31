@@ -78,6 +78,7 @@ from opstend.workloads import (
     kept,
     locations,
     outside,
+    porting,
     relocate,
     requirements,
     set_aside,
@@ -721,6 +722,50 @@ def _lowers(store: Store, p: dict[str, Any]) -> bool:
     return sizing.lowers(now, sizing.sized(now, adapter, sizing.merged(now, p["memory"])))
 
 
+def _ports_said(store: Store, p: dict[str, Any]) -> str:
+    """Old and new host port of each published port the step changes, and what that means."""
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", p["workload"])
+    if not p.get("ports") or doc is None:
+        return ""
+    now = Workload.model_validate(doc)
+    then = porting.chosen(now, porting.merged(now, p["ports"]))
+    parts = [
+        tr(
+            "{service} ({port}): {old} → {new}",
+            service=a["service"],
+            port=a["key"],
+            old=a["current"],
+            new=b["current"],
+        )
+        for a, b in zip(porting.offered(now), porting.offered(then), strict=True)
+        if a["current"] != b["current"]
+    ]
+    idle = [
+        d.get("name", d["id"])
+        for d in store.list("workload")
+        if d.get("state") != "running"
+        and any(u.get("provider") == now.id for u in d.get("wiring") or [])
+    ]
+    said = [
+        tr(
+            "Publish {workload} on another port: {ports}. It is stopped for a moment. "
+            "Bookmarks and apps on phones or televisions that use the old port need the new one.",
+            workload=now.name,
+            ports=joined(parts, ", "),
+        )
+    ]
+    if idle:
+        said.append(
+            tr(
+                "These use it and are not running; they are connected again when they run: {apps}.",
+                apps=", ".join(idle),
+            )
+        )
+    return joined(said, " ")
+
+
 def _sizes_said(store: Store, p: dict[str, Any]) -> str:
     """Old and new memory limit of each service the step changes."""
     from opstend.workloads.models import Workload
@@ -771,18 +816,29 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         )
 
     sizes = _sizes_said(store, p)
+    ports = _ports_said(store, p)
+    if ports and not changed and not sizes:
+        return ports
     if sizes and not changed:
         said = tr(
             "Change the memory of {workload}: {sizes}",
             workload=_name(store, "workload", p["workload"]),
             sizes=sizes,
         )
-        return _without_trial_said(store, p, said)
+        said = _without_trial_said(store, p, said)
+        return joined([tr("{text}.", text=said), ports], " ") if ports else said
+
+    def with_ports(said: str) -> str:
+        return joined([tr("{text}.", text=said), ports], " ") if ports else said
+
     if p.get("failed"):
-        return tr(
-            "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy",
-            workload=_name(store, "workload", p["workload"]),
-            names=called(changed),
+        return with_ports(
+            tr(
+                "Change settings of {workload}: {names}. It has failed, so nothing is tried "
+                "on a copy",
+                workload=_name(store, "workload", p["workload"]),
+                names=called(changed),
+            )
         )
     said = tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data"
@@ -802,7 +858,7 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
             names=called(p["removed"]),
             person=p.get("withdrawn", ""),
         )
-    return _without_trial_said(store, p, said)
+    return with_ports(_without_trial_said(store, p, said))
 
 
 def _apply_effect(store: Store) -> str:
@@ -5954,6 +6010,12 @@ class LiveBackend:
             target = configure.reconfigured(
                 current, adapter, settings, secret_ids, p.get("subscriptions"), p.get("memory")
             )
+            if p.get("ports"):
+                target = await self._repointed(ops, current, target, p["ports"])
+                # A failed one is not started here: the step after this one deploys it.
+                if not (p["settings"] or p["secrets"] or p.get("subscriptions")
+                        or p.get("memory") or p.get("removed") or p.get("failed")):  # fmt: skip
+                    return dict(await ops.repoint(current, target))
             if p.get("failed"):
                 await self._save_workload(target.model_dump(mode="json"))
                 return {}
@@ -6212,6 +6274,30 @@ class LiveBackend:
         await self._save_workload(i18n.with_text({**doc, "state": state}, "message", template))
         return _failed_like(exc, template)
 
+    async def _repointed(
+        self, ops: Any, current: Any, target: Any, wanted: dict[str, int | None]
+    ) -> Any:
+        """`target` on the chosen ports, when the host holds none of them for another."""
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+        from opstend.workloads.plan import port_conflicts
+
+        target = porting.chosen(target, porting.merged(current, wanted))
+        side, _ = ops.side(current.host_id or "")
+        host = Host.model_validate(self.store.get("host", current.host_id or ""))
+        others = [
+            Workload.model_validate(x) for x in self.store.list("workload") if x["id"] != current.id
+        ]
+        target.host_ports = await manager.place_ports(target, host, side.runner, others)
+        clone_address.follow(target, host.address, clone_address.told(current, host.address))
+        held = await manager.held_by_others(current, host, side.runner, others)
+        if reasons := port_conflicts(target, host, others, held):
+            raise RuntimeError(
+                manager.not_there(target, host, reasons, others, {host.id: held or []})
+            )
+        return target
+
     async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
         """Give an application the services it uses as they are now (new address, new
         authority, a service installed since, new keys), on the careful path of every
@@ -6220,6 +6306,18 @@ class LiveBackend:
 
         if self.uses is None:
             raise RuntimeError(tr("This system cannot connect applications to services."))
+        if p.get("after_port"):
+            try:
+                return await self._rewire(ops, {**p, "after_port": ""})
+            except Exception as exc:  # the new port stays; reconciling proposes this again
+                name = _name(self.store, "workload", p["workload"])
+                return {
+                    "note": tr(
+                        "{name} could not be connected again: {reason}. OpsTend proposes it again.",
+                        name=name,
+                        reason=i18n.said(exc, 300),
+                    )
+                }
         current = ops.running(p["workload"])
         made = await self.uses(
             "wire", {"workload": current.id, "rotate": bool(p.get("rotate")), "plan": True}

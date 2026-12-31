@@ -28,6 +28,7 @@ from opstend.workloads import (
     ingress,
     panel,
     pending,
+    porting,
     requirements,
     sizing,
     uses,
@@ -67,6 +68,7 @@ SINCE: dict[str, str] = {
     "name-access": "0.41.0",
     "name-sign-in": "1.50.0",
     sizing.FEATURE: "1.215.0",
+    porting.FEATURE: "1.219.0",
     "caller-unseen": "1.213.6",
 }
 
@@ -83,6 +85,7 @@ CODES = (
     "unreadable",
     "proof",
     "memory",
+    "ports",
 )
 
 
@@ -104,6 +107,7 @@ def what(code: str) -> str:
         "unreadable": tr("that version cannot read it or run it as it is meant"),
         "proof": tr("the waiting change would be approved without the proof it asks for"),
         "memory": tr("the chosen memory limit would be forgotten at its next update"),
+        "ports": tr("the chosen port would be forgotten, and it would be published as before"),
     }[code]
 
 
@@ -175,6 +179,8 @@ def lost(store: Reader, target: str) -> list[tuple[str, str]]:
             found.append((name, "closed-off"))
         if doc.get("memory") and _lacking(target, sizing.FEATURE):
             found.append((name, "memory"))
+        if doc.get("chosen_ports") and _lacking(target, porting.FEATURE):
+            found.append((name, "ports"))
         # Allowed applications keep what they have; the others were never kept away before.
         if not (doc.get("network") or {}).get("lan") and _lacking(target, "local-network"):
             found.append((name, "local-network"))

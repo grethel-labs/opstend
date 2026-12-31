@@ -649,6 +649,45 @@ class UpdateOps(BackupOps):
             unshown=unshown,
         )
 
+    async def repoint(self, current: Workload, target: Workload) -> dict[str, Any]:
+        """Publish it on other host ports: its containers are stopped and made anew, and
+        the ports are asked to answer. No copy and no backup: its data is not touched.
+        Where a port does not answer, the ports of before come back and are asked too."""
+        side, _host = self.side(current.host_id or "")
+        current.pins = {**current.pins, **await updates.pins(current, side.runner)}
+        await self._put(current)
+        target.pins = dict(current.pins)
+        await self._prepared(target, missing=False)
+        await self._mark(current, target, running=True, backup=None)
+        try:
+            await self._state(current.id, WorkloadState.UPDATING)
+            await self._switch(current, target)
+        except asyncio.CancelledError:
+            if inflight.ended():
+                await inflight.to_the_end(self._go_back(target, current, None))
+            raise
+        except Exception as exc:
+            log.warning("changing the ports of %s failed, going back: %s", current.id, exc)
+            await self._go_back(target, current, None)
+            raise TookBack(
+                tr(
+                    "The new port did not work, so it is published as before: {error}",
+                    error=i18n.said(exc, 300),
+                )
+            ) from exc
+        await comeback.clear(self.write, current.id)
+        done = tr("The new ports are in use. The data was not touched.")
+
+        async def keep() -> None:
+            target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
+            target.state = WorkloadState.RUNNING
+            target.message = ""  # the job says it; this would outlast a later way back
+            target.i18n.pop("message", None)
+            await self._put(target)
+
+        await inflight.past_return(keep())
+        return {"note": done}
+
     def running(self, workload_id: str) -> Workload:
         current = self.workload(workload_id)
         if current.state != WorkloadState.RUNNING:

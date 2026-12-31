@@ -389,7 +389,17 @@ On the application's page, under Settings, each service has its memory limit. A 
 - A lower limit is taken only if the application passes on the copy. Too little memory often does not crash an application, it only stalls it, so a copy that does not pass changes nothing, also in a Proxmox container where the copy has no internet. Where no copy can be made, no service is given less than it uses now, or less than suggested where its use cannot be read. An application that runs out of memory afterwards names the choice in its diagnosis. Where a Proxmox container's copy fails only because it has no internet, move the application to Podman, change it there and move it back.
 - An update of the application's description and a restore keep the chosen limit. "Reset to default" goes back to the value the application suggests.
 - Only a person chooses it, not an AI program. Zorec can fill in the field; you press the button.
-- Applications with a virtual machine of their own cannot be changed yet. Nor can the port.
+- Applications with a virtual machine of their own cannot be changed yet.
+
+## The port of an application
+
+On the application's page, under Settings, each published port can be given another number on the server, or be reset to the one the application suggests. Inside, the application keeps its own port.
+
+- A change of the port alone is a job that names old and new port. No copy is tried and the data is not touched: the application is stopped for a moment, and if the new port does not answer, the old one comes back.
+- Bookmarks, and apps on phones or televisions that use the old port, need the new one. Where the application is published, the same job brings the public entry up to date; the links on OpsTend's pages and the monitoring follow by themselves.
+- Applications that use this one are connected again by steps of the same job. If one of them fails, the new port stays, the job names that application, and OpsTend proposes it again.
+- A port that something else on the host holds is refused before the job is made. Only a person chooses a port, not an AI program.
+- Not changeable yet: the public entry, the sign-in service, secrets management, the vulnerability data, AI engines, and applications in a Proxmox container or a virtual machine of their own. An application with a chosen port cannot move into one of those until the port is reset.
 
 ## Remove an application and get back to its data
 

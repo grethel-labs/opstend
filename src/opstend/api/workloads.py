@@ -35,6 +35,7 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
+from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import joined, tr, translate
 from opstend.memory_guard import events as memory_events
 from opstend.security.catalog import approved_images
@@ -64,6 +65,7 @@ from opstend.workloads import (
     manager,
     outside_damage,
     pending,
+    porting,
     redefine,
     requirements,
     set_aside,
@@ -119,6 +121,7 @@ from opstend.workloads.plan import (
     candidates,
     isolation_summary,
     memory_committed,
+    port_conflicts,
     reservations,
 )
 from opstend.workloads.ports import Listener, read_listeners
@@ -201,6 +204,8 @@ class NewSettings(BaseModel):
     subscriptions: dict[str, str] = Field(default_factory=dict)
     # Memory limit per service in MB (`workloads.sizing`); null: the adapter's own again.
     memory: dict[str, int | None] = Field(default_factory=dict)
+    # Host port per published port ("80/tcp", `workloads.porting`); null: its own again.
+    ports: dict[str, int | None] = Field(default_factory=dict)
     # No room to try the change beside the running application: without that trial. Only a
     # person signed in to the web app can approve such a job.
     allow_without_trial: bool = False
@@ -839,6 +844,11 @@ def routes(
             "deploy_blocked": deploy_blocked(w),
             # A machine of its own: its memory cannot be changed yet.
             "memory_fixed": traits_of(w.runtime).own_machine,
+            # The published ports a person can choose, and why none can where that is so.
+            "ports": porting.offered(w),
+            "ports_fixed": dump(porting.fixed(w, known))
+            if (known := rt.adapters().get(w.adapter or ""))
+            else "",
             "ended": ended(w),
             "clone_address": clone_address.offer(
                 w, next((h.address for h in hosts() if h.id == w.host_id), "")
@@ -1429,6 +1439,66 @@ def routes(
                 )  # fmt: skip
             step |= {"untried": True, "no_room": True, PERSON: True}
         return step
+
+    async def ported_by_a_person(
+        w: Workload, adapter: Adapter, body: NewSettings, s: Any, request: Request | None
+    ) -> dict[str, Any]:
+        """What the step says of the chosen ports, when the host can give them."""
+        if by_a_tool(s, request):
+            raise HTTPException(
+                403,
+                tr("A port is chosen by a person on the application's page, never by an AI."),
+            )
+        if why := porting.fixed(w, adapter):
+            raise HTTPException(409, why)
+        if old := holdback.old_nodes(rt, porting.FEATURE):
+            raise HTTPException(
+                409,
+                tr("Update OpsTend on these nodes first: {names}. An older version would not "
+                   "keep the chosen ports.", names=", ".join(old)),
+            )  # fmt: skip
+        try:
+            choice = porting.changed(w, body.ports)
+        except ValueError as exc:
+            status = 409 if exc.args[0] == tr("Nothing would change.") else 422
+            raise HTTPException(status, str(exc)) from exc
+        host = next((h for h in hosts() if h.id == w.host_id), None)
+        if host is not None:
+            target = porting.chosen(w, choice)
+            others = [x for x in workloads() if x.id != w.id]
+            target.host_ports = manager.host_ports_on(target, host, others)
+            runner = rt.host_runner(host.id)
+            held = None
+            if runner is not None:
+                try:
+                    held = await asyncio.wait_for(
+                        manager.held_by_others(w, host, runner, others), 10
+                    )
+                except Exception as exc:  # the job asks again before anything stops
+                    log.info("could not read what %s listens on: %s", host.id, exc)
+            if reasons := port_conflicts(target, host, others, held):
+                raise HTTPException(409, joined(reasons, "; "))
+        return {"ports": dict(body.ports)}
+
+    def consumers(w: Workload) -> list[Workload]:
+        """The applications that were told where `w` is reached."""
+        return [
+            x
+            for x in workloads()
+            if x.state == WorkloadState.RUNNING and any(u.provider == w.id for u in x.wiring)
+        ]
+
+    def behind_the_entry(w: Workload) -> bool:
+        """Whether a public entry leads to `w` and runs, so that the job can bring it along."""
+        entries = entry_service.entries(rt.store, dict(rt.adapters()))
+        return (
+            bool(entries)
+            and all(e.state == WorkloadState.RUNNING for e in entries)
+            and any(
+                end.kind == "workload" and end.workload == w.id
+                for end in map(endpoint_of, rt.store.list("publication"))
+            )
+        )
 
     def typed_by_a_person(
         adapter: Adapter, settings: dict[str, Any], secrets: dict[str, str]
@@ -2248,7 +2318,8 @@ def routes(
                 suggested = {x.name: x.memory_mb for x in adapter.services}
                 if why := sizing.unshown(w, then, suggested, used):
                     raise HTTPException(409, why)
-        if not plain and not secret_names and not rebound and not sizes:
+        moved = await ported_by_a_person(w, adapter, body, s, request) if body.ports else {}
+        if not plain and not secret_names and not rebound and not sizes and not moved:
             raise HTTPException(409, tr("Nothing would change."))
         values: dict[str, str] = {name: secrets_given[name] for name in secret_names}
         composed = configure.recomposed(adapter, {*plain, *secret_names})
@@ -2284,8 +2355,17 @@ def routes(
             params["subscriptions"] = rebound
             record_bindings(s.user, w.id, rebound)
         params.update(sizes)
+        params.update(moved)
         step = Step(action="workload.configure", params=params)
         steps = await corrected(w, step) if w.state == WorkloadState.FAILED else [step]
+        if moved and w.state != WorkloadState.FAILED:
+            if behind_the_entry(w):  # an entry on another host asks at the old number
+                steps += [Step(action="entry.apply", params={})]
+            steps += [
+                Step(action="workload.rewire", params={"workload": x.id, "after_port": w.id})
+                for x in consumers(w)
+            ]
+        only_ports = bool(moved) and not (plain or secret_names or rebound or sizes or removed)
         return await job(
             corrected_title(w, steps) if w.state == WorkloadState.FAILED else "",
             f"workload/{w.id}",
@@ -2293,6 +2373,11 @@ def routes(
             s.user,
             reason=not_tried()
             if w.state == WorkloadState.FAILED
+            else tr(
+                "Only the port changes: no copy is tried and the data is not touched. If the "
+                "new port does not answer, the old one comes back."
+            )
+            if only_ports
             else tr("A backup first. If the change fails, it goes back.")
             if sizes.get("no_room")
             else joined(

@@ -338,7 +338,17 @@ En la página de la aplicación, en Ajustes, está el límite de memoria de cada
 - Un límite más bajo solo se aplica si la aplicación supera la prueba en la copia. Con poca memoria una aplicación a menudo no se cae, solo se atasca; por eso, si la copia no la supera, no se cambia nada, tampoco en un contenedor de Proxmox, donde la copia no tiene internet. Donde no se puede hacer una copia, ningún servicio recibe menos de lo que usa ahora, o menos de lo propuesto si su uso no se puede leer. Si después la aplicación se queda sin memoria, su diagnóstico nombra la elección. Si la copia de un contenedor de Proxmox falla solo porque no tiene internet, mueve la aplicación a Podman, cámbiala allí y devuélvela.
 - Una actualización de la descripción de la aplicación y una restauración conservan el límite elegido. «Restablecer el valor propuesto» vuelve al valor que la aplicación sugiere.
 - Solo lo elige una persona, no un programa de IA. Zorec puede rellenar el campo; el botón lo pulsas tú.
-- Las aplicaciones con máquina virtual propia todavía no se pueden cambiar. El puerto tampoco.
+- Las aplicaciones con máquina virtual propia todavía no se pueden cambiar.
+
+## El puerto de una aplicación
+
+En la página de la aplicación, en Ajustes, puedes dar a cada puerto publicado otro número en el servidor, o devolverlo al que propone la aplicación. Por dentro, la aplicación conserva su propio puerto.
+
+- Un cambio solo del puerto es un trabajo que nombra el puerto anterior y el nuevo. No se prueba ninguna copia y los datos no se tocan: la aplicación se detiene un momento y, si el puerto nuevo no responde, vuelve el anterior.
+- Los marcadores y las aplicaciones de teléfonos o televisores que usan el puerto anterior necesitan el nuevo. Si la aplicación está publicada, el mismo trabajo actualiza la entrada pública; los enlaces de las páginas de OpsTend y la monitorización se adaptan solos.
+- Las aplicaciones que usan esta se vuelven a conectar con pasos del mismo trabajo. Si uno falla, el puerto nuevo se queda, el trabajo nombra la aplicación y OpsTend lo propone de nuevo.
+- Un puerto que otra cosa ocupa en el host se rechaza antes de crear el trabajo. El puerto lo elige solo una persona, no un programa de IA.
+- Todavía no se pueden cambiar: la entrada pública, el servicio de inicio de sesión, la gestión de secretos, los datos de vulnerabilidades, los motores de IA y las aplicaciones en un contenedor de Proxmox o con máquina virtual propia. Una aplicación con un puerto elegido no puede pasar allí hasta que se restablezca el puerto.
 
 ## Quitar una aplicación y recuperar sus datos
 
