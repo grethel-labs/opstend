@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 SETUP_USER = "opstend-setup"
 # After this long without an answer the job says what the common reasons are.
 NOTICE_S = 180.0
+REACH_CHECK_S = 30.0  # how long a failed first start asks who reaches the machine
 # Where Podman keeps images and volumes in the guest: the data disk is mounted here, so a
 # snapshot or backup of the guest holds the application's data too.
 DATA_MOUNT = "/var/lib/containers"
@@ -183,6 +184,10 @@ class Fleet(Protocol):
 
     async def remove_node(self, node_id: str) -> None: ...
 
+    async def cut_off(self, server: str, address: str, name: str) -> str:
+        """Said where the leader has no way to the new machine and `server` has; else ""."""
+        ...
+
 
 @contextlib.asynccontextmanager
 async def _told_after(seconds: float, sentence: str) -> AsyncIterator[None]:
@@ -322,8 +327,13 @@ class GuestBackend(PodmanBackend):
                 "longer on this server.",
                 address=ip,
             )
-            async with _told_after(NOTICE_S, slow):
-                await self.fleet.first_boot(ip, host_public, setup_private)
+            try:
+                async with _told_after(NOTICE_S, slow):
+                    await self.fleet.first_boot(ip, host_public, setup_private)
+            except Exception as exc:
+                if why := await self._cut_off(server, ip, w.name):
+                    raise JobError(why) from exc
+                raise
             await inflight.tell(tr("The virtual machine joins your servers."))
             await self.fleet.on_server(server, {"action": "finish", **_ident(made)}, 120)
             node = await self.fleet.join(name, ip, host_public, setup_private)
@@ -352,6 +362,15 @@ class GuestBackend(PodmanBackend):
                 raise
             raise error from exc
         return Made(name, ip, str(node["node_id"]), str(node["host_id"]), made)
+
+    async def _cut_off(self, server: str, address: str, name: str) -> str:
+        """`Fleet.cut_off`, which only explains a failure: it is not waited for long, and
+        one that fails itself leaves the first error."""
+        try:
+            return await asyncio.wait_for(self.fleet.cut_off(server, address, name), REACH_CHECK_S)
+        except Exception as exc:
+            log.info("asking what %s reaches failed: %s", server, exc)
+            return ""
 
     async def _undo(
         self, server: str, name: str, made: dict[str, Any], node_id: str | None

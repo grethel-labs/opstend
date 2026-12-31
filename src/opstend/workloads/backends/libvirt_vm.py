@@ -134,6 +134,9 @@ class ServerFleet(RuntimeFleet):
     async def first_boot(self, address: str, host_key: str, private: str) -> None:
         await self._set_up("first-boot", address, host_key, private, 900)
 
+    async def cut_off(self, server: str, address: str, name: str) -> str:
+        return ""  # the first start ran on the server itself, whichever node leads
+
     async def join(self, name: str, address: str, host_key: str, private: str) -> dict[str, Any]:
         from opstend.onboarding import linux
         from opstend.workloads import guest_door
