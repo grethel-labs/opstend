@@ -61,12 +61,7 @@ def only(runtime: str) -> str:
     return f"only {runtime}"
 
 
-def part(what: Can, runtime: str) -> str:
-    """One of several comparisons in a row, each for one runtime that cannot do it."""
-    return f"{what} not {runtime}"
-
-
-LXC, PVE, LIBVIRT = only("proxmox-lxc"), only("proxmox-vm"), only("libvirt-vm")
+LXC, PVE = only("proxmox-lxc"), only("proxmox-vm")
 PODMAN = only("podman")  # also what an empty name stands for
 
 # file, function -> the question of each comparison there, in the order of the code.
@@ -75,10 +70,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("api/workloads.py", "made_on"): [PVE, LXC],
     ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
-    ("entry/service.py", "_udp_problem"): [
-        part(Can.PUBLISH_UDP, "libvirt-vm"),
-        part(Can.PUBLISH_UDP, "proxmox-lxc"),
-    ],
     ("runtime.py", "Runtime._fit_guest_networks"): [FIREWALL],
     ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
     ("runtime.py", "Runtime._heal_guest_images"): [LXC],
@@ -110,13 +101,9 @@ OTHERWISE = {
 
 
 def answer(question: str) -> frozenset[str]:
-    """The runtimes that answer yes (for `part`: the one that says no there)."""
+    """The runtimes that answer yes."""
     if question.startswith("only "):
         return frozenset({question.removeprefix("only ")})
-    if " not " in question:
-        what, _, runtime = question.partition(" not ")
-        assert runtime not in answer(what)
-        return frozenset({runtime})
     if question in set(Can):
         return frozenset(r for r in RUNTIMES if not backends.load(r).why_not(Can(question), "x"))
     return frozenset(r for r in RUNTIMES if getattr(backends.traits_of(r), question))
@@ -174,12 +161,6 @@ def test_the_answer_is_what_the_name_says_today(place: tuple[str, str]):
         yes = answer(question)
         # Asked either way round ("has none" or "has one"): the same runtimes on each side.
         assert true_for in (yes, RUNTIMES - yes), f"{code}: {sorted(true_for)}, {sorted(yes)}"
-
-
-def test_every_refusal_of_a_row_is_known():
-    """UDP is refused runtime by runtime: together those are all that cannot."""
-    refused = {true for _, true in compared("entry/service.py", "_udp_problem")}
-    assert frozenset().union(*refused) == RUNTIMES - answer(Can.PUBLISH_UDP)
 
 
 def test_nothing_is_known_of_a_runtime_of_a_later_version():

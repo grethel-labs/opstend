@@ -48,7 +48,7 @@ from opstend.entry.hostside import UDP_GUARD, Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
 from opstend.workloads import comeback, guest_forward, ingress, isolation
-from opstend.workloads.backends import Can, lacks, publishes_on_host
+from opstend.workloads.backends import Can, lacks, publishes_on_host, why_not
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Egress, Workload, WorkloadState
@@ -1354,11 +1354,9 @@ def _udp_problem(store: Store, pub: Publication) -> str | None:
     port = _port(w, pub.endpoint.service, pub.endpoint.port, "udp")
     if port is None:
         return None
-    if w.runtime == "libvirt-vm":
-        return tr("OpsTend cannot pass a UDP port on to a virtual machine on libvirt yet.")
-    if w.runtime == "proxmox-lxc":
-        # The server passes TCP on to its containers, nothing else.
-        return tr("OpsTend cannot pass a UDP port on to an application in Proxmox containers yet.")
+    # A server passes only TCP on to what it runs in a container or machine of its own.
+    if why := why_not(w, Can.PUBLISH_UDP):
+        return why
     if publishes_on_host(w) and Egress(w.network.egress) != Egress.INTERNET:
         return tr(
             "{name} has no internet access, so its UDP port is not open on its server. "
