@@ -32,6 +32,7 @@ from opstend.zorec.toolbox import (
     Collected,
     Toolbox,
     app_tools,
+    changes,
     command_tool,
     offer_lead,
     offers,
@@ -101,6 +102,9 @@ class Answer:
     deeper: bool = False
     # Who else a change could mean, each with the question that says so (`which`).
     choices: list[dict[str, str]] = field(default_factory=list)
+    tried: bool = False  # the model called a tool that changes something
+    # OpsTend's own line: a change was expected and nothing arose (`notice`).
+    notice: str = ""
 
 
 PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"
@@ -269,6 +273,7 @@ async def with_tools(
     per_result = max(3000, min(bridge.MAX_ANSWER, window))
     used: list[str] = []
     seconds = 0.0
+    tried = False
     failure: ProviderError | answering.Left | None = None
     async with toolbox.client(local) as mcp:
         # An error must not leave through the client: its task group would wrap it,
@@ -352,6 +357,7 @@ async def with_tools(
                 seconds += reply.seconds
                 messages.append({"role": "assistant", "content": reply.text, "reply": reply})
                 asked_for = [meant(c) for c in reply.tool_calls]
+                tried = tried or any(changes(c.name) for c in asked_for)
                 results = await looking.step(asked_for, turn == 0, gone)
                 for call, (text, failed) in zip(reply.tool_calls, results, strict=True):
                     messages.append(
@@ -441,6 +447,7 @@ async def with_tools(
         state="limit" if blocked or looking.not_run else "",
         used=used,
         choices=found.choices,
+        tried=tried or any(map(changes, looking.not_run)),
     )
 
 

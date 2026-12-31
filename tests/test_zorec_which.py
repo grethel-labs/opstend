@@ -188,3 +188,13 @@ def test_a_list_in_zorec_s_answer_chooses_nothing(client):
     r = client.post("/api/zorec", json={"question": "stop it", "mode": "edit", "history": history})
     assert r.status_code == 200, r.text
     assert r.json()["actions"] == [] and r.json()["choices"]
+
+
+def test_two_of_the_same_name_are_told_apart_by_their_id():
+    """Their buttons fell together, and pressing it named both again."""
+    twins = [{"id": "vm-101", "name": "web"}, {"id": "vm-102", "name": "web"}]
+    assert which.label(twins[0], twins) == ("web (vm-101)", "vm-101")
+    assert which.label(APPS[0], APPS) == ("Advisories", "Advisories")
+    assert which.named([(True, "stop web (vm-102)")], "vm-102", twins, takes=True)
+    assert not which.named([(True, "stop web (vm-102)")], "vm-101", twins, takes=True)
+    assert not which.named([(True, "stop web")], "vm-101", twins, takes=True)

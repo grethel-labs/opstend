@@ -113,6 +113,9 @@ def _job(found: dict[str, Any], origin: str) -> dict[str, Any]:
     }
 
 
+NO_JOB = "no job came back"
+
+
 async def _call(
     app: ASGIApp, session: Session, call: Tool, arguments: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, str]:
@@ -121,7 +124,7 @@ async def _call(
     except bridge.ToolError as exc:
         return None, bridge.reason(exc)
     if not isinstance(found, dict) or "id" not in found:
-        return None, "no job came back"
+        return None, NO_JOB
     return found, ""
 
 
@@ -178,6 +181,7 @@ class Outcome:
 
     jobs: list[dict[str, Any]] = field(default_factory=list)
     proposals: list[dict[str, Any]] = field(default_factory=list)  # not prepared, with why
+    unsure: bool = False  # a preparation broke off: its job may or may not be there
 
 
 def _facts(outcome: Outcome, look_only: bool, origin: str) -> str:
@@ -189,8 +193,10 @@ def _facts(outcome: Outcome, look_only: bool, origin: str) -> str:
             lines += [f"- {j['title']}: {j['url']}" for j in outcome.jobs]
         else:
             lines += [f"- {j['title']} ({j['state']}): {j['url']}" for j in outcome.jobs]
-    else:
+    elif not outcome.unsure:
         lines.append(tr("Nothing was prepared, and nothing has changed."))
+    if outcome.unsure:
+        lines.append(tr("Whether a job was prepared is not certain: look under Jobs."))
     if outcome.proposals:
         lines.append(tr("Not prepared:"))
         for p in outcome.proposals:
@@ -232,7 +238,12 @@ async def delegate(
     async def prepare_now(tool: Tool, arguments: dict[str, Any], title: str) -> str:
         if len(outcome.jobs) + len(outcome.proposals) >= 5:
             raise bridge.ToolError("five jobs are enough for one answer")
-        found, why = await _call(app, session, tool, arguments)
+        try:
+            found, why = await _call(app, session, tool, arguments)
+        except Exception:
+            outcome.unsure = True
+            raise
+        outcome.unsure = outcome.unsure or why == NO_JOB
         if found is None:
             outcome.proposals.append(
                 {"title": title, "tool": tool.name, "arguments": arguments, "not_prepared": why}
@@ -285,6 +296,8 @@ async def delegate(
         # A model may have said it prepared what failed; the rules' own texts never do.
         claims = allowed and outcome.proposals and answer.source != "rules"
         text = facts if claims else f"{text}\n\n{facts}".strip()
+    elif answer.notice and not outcome.proposals:
+        text = f"{text}\n\n{answer.notice}"
     result: dict[str, Any] = {
         "text": text,
         "source": answer.source,

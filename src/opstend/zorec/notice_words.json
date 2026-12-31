@@ -1,0 +1,33 @@
+{
+  "_about": "By which words OpsTend sees, without a model, that a change was asked for or claimed (notice.py). `ask`: forms of a request; `endings` may follow them. `done`: how a text says that it happened. `yes`: a short consent. A * ends a stem.",
+  "de": {
+    "endings": ["", "e"],
+    "ask": ["stell*", "setz*", "änder*", "ändre", "mach", "start", "stopp", "halt", "lösch", "entfern", "installier", "deinstallier", "aktualisier", "sichere", "veröffentlich", "schalt", "sperr", "blockier", "erlaub", "leg", "erstell", "richt", "nimm", "schmeiß", "bring", "aktivier", "deaktivier", "füg", "fahr"],
+    "done": ["eingestellt", "umgestellt", "geändert", "erledigt", "gestartet", "neugestartet", "gestoppt", "angehalten", "beendet", "gelöscht", "entfernt", "installiert", "deinstalliert", "aktualisiert", "gesichert", "veröffentlicht", "aktiviert", "deaktiviert", "angelegt", "erstellt", "hinzugefügt", "eingerichtet", "gesetzt", "blockiert", "freigegeben", "abgeschaltet", "ausgeschaltet", "eingeschaltet"],
+    "yes": ["ja", "jo", "ok", "okay", "klar", "gern", "gerne", "bitte"]
+  },
+  "en": {
+    "endings": [""],
+    "ask": ["set", "change", "make", "start", "stop", "restart", "reboot", "shut", "turn", "delete", "remove", "install", "uninstall", "update", "upgrade", "back", "publish", "block", "allow", "create", "add", "enable", "disable", "move", "restore", "bring", "put", "rename", "increase", "reduce"],
+    "done": ["set", "changed", "done", "started", "restarted", "rebooted", "stopped", "deleted", "removed", "installed", "uninstalled", "updated", "enabled", "disabled", "created", "added", "switched", "published", "blocked", "saved"],
+    "yes": ["yes", "yeah", "yep", "sure", "ok", "okay", "please"]
+  },
+  "es": {
+    "endings": ["", "lo", "la", "los", "las"],
+    "ask": ["pon", "cambia", "haz", "inicia", "arranca", "reinicia", "reinícia", "detén", "deten", "pára", "apaga", "apága", "enciende", "enciénde", "borra", "bórra", "elimina", "elimína", "quita", "quíta", "instala", "instála", "actualiza", "actualíza", "publica", "bloquea", "permite", "crea", "añade", "activa", "desactiva", "restaura"],
+    "done": ["configurado", "configurada", "cambiado", "cambiada", "hecho", "iniciado", "iniciada", "detenido", "detenida", "reiniciado", "reiniciada", "eliminado", "eliminada", "instalado", "instalada", "actualizado", "actualizada", "activado", "activada", "desactivado", "desactivada", "creado", "creada", "añadido", "añadida", "publicado", "publicada", "bloqueado", "bloqueada", "establecido", "establecida", "listo"],
+    "yes": ["sí", "si", "vale", "claro", "ok"]
+  },
+  "fr": {
+    "endings": ["", "z", "s"],
+    "ask": ["mets", "mettez", "change", "fais", "faites", "démarre", "redémarre", "arrête", "éteins", "éteignez", "allume", "supprime", "enlève", "installe", "sauvegardez", "publie", "bloque", "autorise", "crée", "ajoute", "active", "désactive", "restaure"],
+    "done": ["modifié", "modifiée", "changé", "changée", "fait", "démarré", "démarrée", "arrêté", "arrêtée", "redémarré", "redémarrée", "supprimé", "supprimée", "installé", "installée", "activé", "activée", "désactivé", "désactivée", "créé", "créée", "ajouté", "ajoutée", "publié", "publiée", "bloqué", "bloquée", "configuré", "configurée", "défini", "définie"],
+    "yes": ["oui", "ok", "d", "volontiers"]
+  },
+  "it": {
+    "endings": ["", "lo", "la", "li", "le"],
+    "ask": ["metti", "cambia", "fai", "avvia", "riavvia", "ferma", "spegni", "accendi", "cancella", "elimina", "togli", "installa", "aggiorna", "salva", "pubblica", "blocca", "consenti", "crea", "aggiungi", "attiva", "disattiva", "ripristina"],
+    "done": ["modificato", "modificata", "cambiato", "cambiata", "fatto", "avviato", "avviata", "fermato", "fermata", "riavviato", "riavviata", "eliminato", "eliminata", "installato", "installata", "aggiornato", "aggiornata", "attivato", "attivata", "disattivato", "disattivata", "creato", "creata", "aggiunto", "aggiunta", "pubblicato", "pubblicata", "bloccato", "bloccata", "impostato", "impostata"],
+    "yes": ["sì", "si", "va", "certo", "ok"]
+  }
+}

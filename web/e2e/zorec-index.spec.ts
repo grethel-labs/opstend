@@ -223,6 +223,7 @@ test("equal names in one answer get ids of their own, and each button sends its 
   const drawing = { ...step("diagram", ""), value: "@startuml\na->b\n@enduml", label: "Flow" };
   const command = { target: "host:a", command: "uptime", why: "", kind: "look", decision: "confirm" };
   const prepared: unknown[] = [];
+  await tab.emulateMedia({ reducedMotion: "reduce" }); // the view jumps to its end, no glide
   await tab.route("**/api/zorec", (route) => route.fulfill({ json: {
     text: "Twice.", source: "model", model: "m", provider: "p", seconds: 1,
     links: [link, link], actions: [power("one"), power("two"), offer("first"), offer("second")], ui: [drawing, drawing], commands: [command, command] } }));
@@ -233,9 +234,15 @@ test("equal names in one answer get ids of their own, and each button sends its 
   for (const id of ["do/Restart it", "prepare/Same offer", "link/#/jobs", "diagram/Flow", "command/a/uptime/run", "command/a/uptime/skip"])
     await expect.poll(ids).toEqual(expect.arrayContaining([id, id.replace(/(\/run|\/skip)?$/, "~2$1")]));
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
-  for (const id of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"])
+  // Each refusal adds a line above the buttons and the view follows: a click aimed before
+  // that misses its button, so each press waits for the line of the one before it.
+  const lines = window_(tab).locator(".did li");
+  await expect(lines).toHaveCount(2); // the two drawings it was asked for
+  for (const [at, id] of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"].entries()) {
     await window_(tab).locator(`[data-el$="/${id}"]`).click();
-  await expect.poll(() => prepared.length).toBe(4);
+    await expect(lines).toHaveCount(at + 3);
+  }
+  expect(prepared).toHaveLength(4);
   expect(prepared).toEqual([
     expect.objectContaining({ job: expect.objectContaining({ target: "one" }) }),
     expect.objectContaining({ job: expect.objectContaining({ target: "two" }) }),
@@ -268,4 +275,15 @@ test("who else a change could mean is one press each, and asks with that name", 
   await window_(tab).getByTestId("zorec-choices").getByRole("button", { name: "Media library" }).click();
   await expect.poll(() => asked[1]).toBe("Stop it (Media library)");
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
+});
+
+test("OpsTend's line that nothing changed stands under the answer, on a phone too", async ({ page: tab }) => {
+  const line = "This answer changed nothing: it made neither a button nor a job.";
+  await tab.setViewportSize({ width: 320, height: 640 });
+  await tab.route("**/api/zorec", (route) =>
+    route.fulfill({ json: { text: "The language is set to German.", source: "model", model: "m", provider: "p", seconds: 1, links: [], actions: [], ui: [], commands: [], notice: line } }));
+  await settled(tab, "/network");
+  await ask(tab);
+  await expect(window_(tab).getByTestId("zorec-notice")).toHaveText(line);
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

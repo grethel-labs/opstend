@@ -258,6 +258,12 @@ def offer_lead(toolbox: Toolbox, *, agent: bool = False) -> str:
     )
 
 
+def changes(name: str) -> bool:
+    """Whether a tool of this name changes something."""
+    tool = BY_NAME.get(name)
+    return tool is not None and tool.changes
+
+
 async def targets(toolbox: Toolbox, tool: str) -> list[dict[str, Any]]:
     """The applications or VMs a changing tool can mean, with their catalog words."""
     session = toolbox._now()
@@ -293,8 +299,8 @@ async def _unnamed(
     pick = which.choices if taken else which.others
     mine = chosen["id"] if chosen is not None else ""
     for entry in pick("\n".join(text for _, text in found.said), mine, entries):
-        name = str(entry.get("name") or entry["id"])
-        choice = {"label": name, "question": f"{found.question} ({name})"}
+        shown, said = which.label(entry, entries)
+        choice = {"label": shown, "question": f"{found.question} ({said})"}
         if choice not in found.choices:
             found.choices.append(choice)
     if taken:

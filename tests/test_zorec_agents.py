@@ -597,3 +597,26 @@ def test_an_answer_is_kept_under_its_request_id(client):
     assert not mcp(client, token, "ask_zorec", **ask)[0]
     (kept,) = client.rt.store.list(agents.ASKS)
     assert kept["result"] is not None
+
+
+CHANGED_NOTHING = "This answer changed nothing: it made neither a button nor a job."
+UNSURE = "Whether a job was prepared is not certain: look under Jobs."
+
+
+def test_a_program_that_only_asks_reads_that_nothing_changed(client):
+    token = access(client)
+    client.use(Model(Reply("The language is set to German.", "m")))
+    result = mcp(client, token, "ask_zorec", question="Set the language to German")[2]["result"]
+    assert result["text"] == f"The language is set to German.\n\n{CHANGED_NOTHING}"
+
+
+def test_a_job_that_may_or_may_not_exist_is_said_to_be_unsure(client, monkeypatch):
+    async def breaks(*_args):
+        raise RuntimeError("the connection went")
+
+    monkeypatch.setattr(agents, "_call", breaks)
+    token = access(client)
+    client.use(Model(shutdown(client), Reply("Done.", "m")))
+    result = mcp(client, token, "ask_zorec", question="Shut photos down", prepare=True)[2]["result"]
+    assert UNSURE in result["text"]
+    assert "nothing has changed" not in result["text"]
