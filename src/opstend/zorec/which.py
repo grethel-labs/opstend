@@ -149,6 +149,15 @@ def choices(said: str, chosen: str, entries: Sequence[dict[str, Any]]) -> list[d
     return (_meant(said, first) or first)[:MOST]
 
 
+def label(entry: dict[str, Any], entries: Sequence[dict[str, Any]]) -> tuple[str, str]:
+    """What a choice shows and what it puts at the end of the question: the name, and
+    where another one has it too, the id."""
+    name = str(entry.get("name") or entry["id"])
+    if sum(_words(e.get("name", "")) == _words(name) for e in entries) < 2:
+        return name, name
+    return f"{name} ({entry['id']})", str(entry["id"])
+
+
 def found_alone(arguments: dict[str, Any], result: str, entries: Sequence[dict[str, Any]]) -> str:
     """The id a search left alone, when it searched for something else than a name: "the
     one that failed". A search for a name would only repeat the model's guess."""
