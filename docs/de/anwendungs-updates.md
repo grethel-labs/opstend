@@ -301,9 +301,9 @@ Speicher auf dem Server frei, oder stoppe die Anwendung, aktualisiere sie und st
 wieder. Über die neue Version sagt das nichts; es zählt deshalb nicht dazu, dass OpsTend
 sie irgendwann aufgibt. Änderungen an Einstellungen werden nicht geprüft: Bei einer
 gestoppten Anwendung lassen sie sich nicht vornehmen. Geprüft wird dort, wo Podman die
-Anwendung auf dem Server selbst betreibt; gemeinsam genutzter Speicher und das, was der
-Kernel dafür hält, zählen nicht mit. Lässt sich eine der Zahlen nicht lesen, läuft die
-Probe wie gewohnt.
+Anwendung auf dem Server selbst betreibt; gemeinsam genutzter Speicher zählt mit, wo der
+OpsTend-Agent dort ihn nennen kann, das, was der Kernel für die Anwendung hält, nicht.
+Lässt sich eine der Zahlen nicht lesen, läuft die Probe wie gewohnt.
 
 **Proxmox-Container** werden an einer Kopie erprobt, die das Internet nicht erreicht, und ihre Updates warten auf einen Menschen ([so geht das](backups.md#anwendungen-in-proxmox-containern)).
 

@@ -289,8 +289,9 @@ not fit, nothing is changed and the job says both numbers. Free memory on the se
 stop the application, update it and start it again. This says nothing against the new
 version, so it is not counted towards giving up on it. Changes of settings are not
 checked: they cannot be made to a stopped application. The check is made where Podman
-runs the application on the server itself; shared memory and what the kernel holds for
-it are not counted. Where either number cannot be read, the trial is made as usual.
+runs the application on the server itself; shared memory counts where OpsTend's agent
+there can say it, what the kernel holds for the application does not. Where either number
+cannot be read, the trial is made as usual.
 
 **Proxmox containers** are tried on a copy that cannot reach the internet, and their
 updates wait for a person ([how](backups.md#applications-in-proxmox-containers)).
