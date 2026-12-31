@@ -599,7 +599,7 @@ def test_an_answer_is_kept_under_its_request_id(client):
     assert kept["result"] is not None
 
 
-CHANGED_NOTHING = "OpsTend changed nothing. This answer made neither a button nor a job."
+CHANGED_NOTHING = "This answer changed nothing: it made neither a button nor a job."
 UNSURE = "Whether a job was prepared is not certain: look under Jobs."
 
 

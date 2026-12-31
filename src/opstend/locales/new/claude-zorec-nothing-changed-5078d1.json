@@ -1,14 +1,14 @@
 {
- "OpsTend changed nothing. This answer made neither a button nor a job.": {
-  "de": "OpsTend hat nichts geändert. Zu dieser Antwort gibt es weder einen Knopf noch einen Auftrag.",
-  "es": "OpsTend no ha cambiado nada. Esta respuesta no ha creado ni un botón ni una tarea.",
-  "fr": "OpsTend n’a rien modifié. Cette réponse n’a créé ni bouton ni tâche.",
-  "it": "OpsTend non ha cambiato nulla. Questa risposta non ha creato né un pulsante né un’attività."
+ "This answer changed nothing: it made neither a button nor a job.": {
+  "de": "Mit dieser Antwort wurde nichts geändert: Zu ihr gibt es weder einen Knopf noch einen Auftrag.",
+  "es": "Con esta respuesta no se ha cambiado nada: no ha creado ni un botón ni una tarea.",
+  "fr": "Cette réponse n’a rien modifié : elle n’a créé ni bouton ni tâche.",
+  "it": "Con questa risposta non è cambiato nulla: non ha creato né un pulsante né un’operazione."
  },
  "Whether a job was prepared is not certain: look under Jobs.": {
   "de": "Ob ein Auftrag vorbereitet wurde, ist nicht sicher: Sieh unter Aufträge nach.",
   "es": "No es seguro que se haya preparado una tarea: consulte Tareas.",
   "fr": "Il n’est pas certain qu’une tâche ait été préparée : vérifiez dans Tâches.",
-  "it": "Non è certo che un’attività sia stata preparata: controlla in Attività."
+  "it": "Non è certo che un’operazione sia stata preparata: controlla in Operazioni."
  }
 }

@@ -78,4 +78,4 @@ def nothing(
     """The line where a person would expect that something arose, else ""."""
     if not (tried or wants_change(question, lang, history) or claims(claimed, lang)):
         return ""
-    return tr("OpsTend changed nothing. This answer made neither a button nor a job.")
+    return tr("This answer changed nothing: it made neither a button nor a job.")

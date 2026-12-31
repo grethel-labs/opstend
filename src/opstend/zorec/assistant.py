@@ -1137,7 +1137,9 @@ class Zorec:
                 deeper=deeper,
             )
             answer.text = str(answer.text)  # in this language, whoever reads it later
-            answer.notice = str(notice.line("" if results else question, lang, history, answer))
+            # Under an answer to what commands printed, "nothing changed" would deny
+            # what the person just ran.
+            answer.notice = "" if results else str(notice.line(question, lang, history, answer))
         finally:
             i18n.current.reset(token)
         return answer

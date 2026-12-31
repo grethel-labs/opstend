@@ -12,7 +12,7 @@ from opstend.zorec.providers import Reply
 from test_zorec_tools import Model, asks, client  # noqa: F401
 
 CASES = json.loads((Path(__file__).parent / "data" / "zorec_notice.json").read_text())
-NOTHING = "OpsTend changed nothing. This answer made neither a button nor a job."
+NOTHING = "This answer changed nothing: it made neither a button nor a job."
 
 
 @pytest.mark.parametrize(("question", "lang"), CASES["asks"])
@@ -88,3 +88,18 @@ async def test_the_console_says_it_too_where_no_command_is_offered(reply, line):
 
     a = await console_help(Says(cfg(model="m"), ["m"]), "restart it", "a shell", "", "en")
     assert a.notice == line
+
+
+def test_no_line_under_the_answer_to_what_commands_printed(client):
+    """The person just ran them: "it was restarted" is no claim of something that never was."""
+    client.use(Model(Reply("The service was restarted.", "m")))
+    r = client.post(
+        "/api/zorec",
+        json={
+            "question": "Results of the commands:",
+            "results": ["$ systemctl restart nginx   (web, exit 0)\n"],
+            "mode": "edit",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["notice"] == ""
