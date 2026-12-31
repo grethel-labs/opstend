@@ -299,7 +299,8 @@ Speicher, den die Anwendung gerade belegt, plus 256 MB mit dem, was auf ihrem Se
 ist. Passt es nicht, wird nichts geändert, und der Auftrag nennt beide Zahlen. Gib
 Speicher auf dem Server frei, oder stoppe die Anwendung, aktualisiere sie und starte sie
 wieder. Über die neue Version sagt das nichts; es zählt deshalb nicht dazu, dass OpsTend
-sie irgendwann aufgibt. Geprüft wird dort, wo Podman die Anwendung auf dem Server selbst
+sie irgendwann aufgibt. Änderungen an Einstellungen werden nicht geprüft: Bei einer
+gestoppten Anwendung lassen sie sich nicht vornehmen. Geprüft wird dort, wo Podman die Anwendung auf dem Server selbst
 betreibt; gemeinsam genutzter Speicher und das, was der Kernel dafür hält, zählen nicht
 mit. Lässt sich eine der Zahlen nicht lesen, läuft die Probe wie gewohnt.
 

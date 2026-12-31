@@ -3,8 +3,7 @@
 import pytest
 
 from opstend.adapters.runner import Result
-from opstend.core.jobs import Untouched
-from opstend.workloads.update_ops import NotTried, NoVerdict
+from opstend.workloads.update_ops import NoVerdict
 from test_app_updates import NEW, Updating, setup
 
 
@@ -51,13 +50,12 @@ async def test_without_room_nothing_is_copied_or_counted_against_the_version(mon
     assert store.get("workload", "notes")["state"] == "running"
 
 
-async def test_a_settings_change_without_room_does_not_say_to_stop_it(monkeypatch):
-    log, _store, ops = tight(monkeypatch, free=500)
+async def test_a_settings_change_is_not_held_back(monkeypatch):
+    """It has no way through for a stopped application, so it goes on as before."""
+    _log, _store, ops = tight(monkeypatch, free=500)
     current = ops.running("notes")
-    with pytest.raises(NotTried) as told:
-        await ops.configure(current, current.model_copy(deep=True))
-    assert "500 MB" in str(told.value) and "stop " not in str(told.value)
-    assert untouched(log) and not ops.store.list("backup")
+    done = await ops.configure(current, current.model_copy(deep=True))
+    assert done["tried"]
 
 
 @pytest.mark.parametrize(
@@ -72,16 +70,17 @@ async def test_room_or_no_reading_goes_on_as_today(monkeypatch, more):
 
 
 async def test_limits_beyond_what_is_free_are_only_said(monkeypatch):
-    _log, _store, ops = tight(monkeypatch, free=1200)
+    _log, store, ops = tight(monkeypatch, free=1200)
+    doc = store.get("workload", "notes")
+    doc["resources"]["memory_mb"] = 4000
+    store.put("workload", "notes", doc)
     said = []
 
     async def say(text, share):
         said.append(str(text))
 
     ops.say = say
-    current = ops.running("notes")
-    current.resources.memory_mb = 4000
-    await ops.configure(current, current.model_copy(deep=True))
+    assert (await ops.update("notes", {"web": NEW}))["tried"]
     assert any("tried all the same" in x for x in said)
 
 
@@ -92,17 +91,8 @@ async def test_a_yes_to_no_trial_goes_on_with_a_backup(monkeypatch):
     assert not any("vfy-" in x or "upd-" in x for x in log), "no copy ran"
 
 
-async def test_less_memory_without_proof_still_stops(monkeypatch):
-    _log, _store, ops = tight(monkeypatch, free=500)
-    current = ops.running("notes")
-    with pytest.raises(Untouched, match="not proven"):
-        await ops.configure(
-            current, current.model_copy(deep=True), untried=True, lowers=True, unshown="not proven"
-        )
-
-
 async def test_with_a_machine_of_its_own_the_copy_takes_nothing_from_it(monkeypatch):
     _log, _store, ops = tight(monkeypatch, free=500)
     current = ops.running("notes")
     current.runtime = "libvirt-vm"
-    assert await ops._memory_short(current, stoppable=True) == ""
+    assert await ops._memory_short(current) == ""
