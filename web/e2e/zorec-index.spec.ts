@@ -236,9 +236,11 @@ test("equal names in one answer get ids of their own, and each button sends its 
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
   // Each refusal adds a line above the buttons and the view follows: a click aimed before
   // that misses its button, so each press waits for the line of the one before it.
+  const lines = window_(tab).locator(".did li");
+  await expect(lines).toHaveCount(2); // the two drawings it was asked for
   for (const [at, id] of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"].entries()) {
     await window_(tab).locator(`[data-el$="/${id}"]`).click();
-    await expect(window_(tab).locator(".did li")).toHaveCount(at + 1);
+    await expect(lines).toHaveCount(at + 3);
   }
   expect(prepared).toHaveLength(4);
   expect(prepared).toEqual([
