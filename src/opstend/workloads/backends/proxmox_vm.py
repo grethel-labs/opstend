@@ -519,6 +519,21 @@ class TooOld(JobError):
     asked for less then: it would go by the number alone."""
 
 
+REACH_S = 20.0  # one try of the server to connect to the new machine
+
+
+async def _answers(address: str, port: int) -> bool:
+    """Whether a try to connect from this node gets to the machine; a refusal does too."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 5)
+    except ConnectionRefusedError:
+        return True
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
 class RuntimeFleet:
     """`Fleet` on the running OpsTend node: the fixed command on the server, the SSH join
     and the node's removal, as the Directory's VM does them."""
@@ -562,6 +577,27 @@ class RuntimeFleet:
         from opstend import directory_vm
 
         await directory_vm.first_boot(address, host_key, private)
+
+    async def cut_off(self, server: str, address: str, name: str) -> str:
+        """Said only of what was seen: this node's own try to connect goes nowhere, and
+        the server's opens. A server that cannot be asked raises."""
+        from opstend import directory_vm
+
+        leader = self.rt.config.node.id
+        if server == leader or await _answers(address, 22):
+            return ""
+        wanted = {"targets": [{"address": address, "port": 22}]}
+        there = await directory_vm.on_server(self.rt, server, wanted, REACH_S, "reach-probe")
+        key = f"{address}:22"  # `reach.answer`: why none opened, "" where one did
+        if there.get(key) != "":
+            return ""
+        return tr(
+            "{leader} cannot reach the virtual machine of {name}: only {server}, the server it "
+            "runs on, does. Give {leader} a way into the machine's network, then try again.",
+            leader=str((self.rt.store.get("node", leader) or {}).get("name") or leader),
+            name=name,
+            server=str((self.rt.store.get("node", server) or {}).get("name") or server),
+        )
 
     async def join(self, name: str, address: str, host_key: str, private: str) -> dict[str, Any]:
         from opstend.onboarding import linux
