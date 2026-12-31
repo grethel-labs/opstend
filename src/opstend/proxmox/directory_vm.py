@@ -300,8 +300,20 @@ def host_resolvers(read: Callable[[], str]) -> list[str]:
     return found[:3]
 
 
+def resolv_conf(etc: Path, resolved: Path) -> str:
+    """This server's resolv.conf. Where it names no server another machine can use (the
+    stub of systemd-resolved), the list systemd-resolved asks itself, if it has one."""
+    text = (etc / "resolv.conf").read_text()
+    if host_resolvers(lambda: text):
+        return text
+    try:
+        return resolved.read_text()
+    except OSError:
+        return text
+
+
 def _resolv_conf() -> str:
-    return Path("/etc/resolv.conf").read_text()
+    return resolv_conf(Path("/etc"), Path("/run/systemd/resolve/resolv.conf"))
 
 
 def snippet_path(folder: Path, vmid: int) -> Path:

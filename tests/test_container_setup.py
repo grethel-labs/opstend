@@ -44,6 +44,7 @@ class Server:
             audit=tmp / "audit.log", now=lambda: 0.0, sleep=lambda _s: None,
             connect=lambda *_: True, http=lambda *_: (200, "ok"), node="pve1", arch="amd64",
             etc=tmp / "etc",
+            resolved=tmp / "resolved",
         )  # fmt: skip
 
     def run(
@@ -87,6 +88,14 @@ def test_the_suggestion_is_the_upper_end_of_the_network_and_nothing_is_changed(
     assert found["settings"]["template_storage"] == "local"
     assert found["settings"]["host_address"] == "192.0.2.2" and found["missing"] == []
     assert not server.ctx.settings_file.exists()
+
+
+def test_behind_the_stub_of_systemd_resolved_containers_get_its_servers(tmp_path: Path) -> None:
+    server = Server(tmp_path)
+    (tmp_path / "etc" / "resolv.conf").write_text("nameserver 127.0.0.53\n")
+    (tmp_path / "resolved").write_text("nameserver 192.0.2.54\n")
+    found = g.handle(g.Request(action="suggest"), server.ctx)
+    assert found["settings"]["net"]["nameservers"] == ["192.0.2.54"]
 
 
 def test_an_address_somebody_has_is_not_suggested(tmp_path: Path) -> None:
