@@ -55,6 +55,7 @@ from opstend.workloads.plan import (
     Command,
     Reserved,
     candidates,
+    chosen_of,
     cpu_need,
     forwarder_command,
     holds_room,
@@ -804,16 +805,18 @@ async def place_ports(
 ) -> dict[str, int]:
     """`plan.host_ports_on` for a deployment on `host`: when a port must be chosen there,
     with what the host reports as listening."""
-    if not publishes_on_host(w) or not host_ports_on(w, host, others):
+    if not publishes_on_host(w):
+        return chosen_of(w)  # its forwarders hold them on the host
+    if not host_ports_on(w, host, others):
         return {}
-    return host_ports_on(w, host, others, await _held_by_others(w, host, runner, others))
+    return host_ports_on(w, host, others, await held_by_others(w, host, runner, others))
 
 
 # What `ss` names as the holder of a port that Podman publishes (rootful and rootless).
 PODMAN_HOLDERS = ("conmon", "rootlessport")
 
 
-async def _held_by_others(
+async def held_by_others(
     w: Workload, host: Host, runner: Runner, others: list[Workload]
 ) -> list[Listener] | None:
     """What listens on the host, without the ports the application's own containers hold:
@@ -837,7 +840,7 @@ async def port_refusal(
     be asked."""
     if not publishes_on_host(w):
         return None  # its units have addresses of their own: no port of the host is taken
-    found = await _held_by_others(w, host, runner, others)
+    found = await held_by_others(w, host, runner, others)
     if found is None:
         return None
     reasons = port_conflicts(w, host, others, found)

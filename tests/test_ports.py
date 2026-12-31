@@ -901,7 +901,7 @@ async def test_every_port_of_a_range_is_the_containers_own(protocol):
     )
     machine = LeftRunning([("git", [held])])
     machine.listening = listening
-    left = await manager._held_by_others(fresh_gitea(), host(), machine, [])
+    left = await manager.held_by_others(fresh_gitea(), host(), machine, [])
     assert [x.port for x in left] == [5003]
 
 

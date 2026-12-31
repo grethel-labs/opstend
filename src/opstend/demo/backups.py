@@ -9,7 +9,7 @@ from typing import Any
 from opstend.core.models import NodeState, utcnow
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.workloads import configure, locations, updates
+from opstend.workloads import configure, locations, porting, updates
 from opstend.workloads.backups import (
     KIND,
     Backup,
@@ -111,6 +111,8 @@ def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
         p.get("subscriptions"),
         p.get("memory"),
     )
+    if p.get("ports"):
+        new = porting.chosen(new, porting.merged(w, p["ports"]))
     if p.get("failed"):
         store.put("workload", w.id, new.model_dump(mode="json"))
         return {}

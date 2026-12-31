@@ -32,6 +32,7 @@ import { shopPath } from "./routes";
 import "./shop.css";
 
 type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean; memory_fixed?: boolean;
+  ports?: { key: string; service: string; default: number; current: number; chosen: number | null }[]; ports_fixed?: string;
   /** Something of it was ended for lack of memory in the past week. */
   ended?: { at: number; host: string; name: string; limit: boolean } | null;
   /** Installed before OpsTend told it where its SSH clones come from: what can be filled in. */
@@ -206,7 +207,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       )}
       {sick && <Diagnosis id={`${base}/why`} title={t("What is wrong?")} path={`${diagnose}?live=0`} live={w.host_down ? undefined : diagnose} lines={`${diagnose}?lines=1`} host={w.host_id ? `/object/${encodeURIComponent(w.host_id)}` : undefined} />}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && (w.state === "running" || (w.state === "failed" && !data.deploy_blocked)) && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} services={w.services} chosen={w.memory ?? {}} suggested={data.adapter.services} ownMachine={data.memory_fixed} />}
+      {!sandbox && canAct && (w.state === "running" || (w.state === "failed" && !data.deploy_blocked)) && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} services={w.services} chosen={w.memory ?? {}} suggested={data.adapter.services} ownMachine={data.memory_fixed} ports={data.ports} portsFixed={data.ports_fixed} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
 
       <NetworkFlow base={base} workload={w} lines={data.isolation} hostAddress={data.host?.address ?? null} onChange={canAct ? () => { setNet(w.network); setConns(w.connections); setEditNet(true); } : undefined} />

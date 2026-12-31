@@ -125,12 +125,6 @@
   "fr": "Voir les lignes du journal",
   "it": "Mostra le righe del registro"
  },
- "Stop what holds the port or let it use a different port, or choose another host for the application": {
-  "de": "Beende, was den Port belegt, oder gib ihm einen anderen Port, oder wähle für die Anwendung einen anderen Host",
-  "es": "Detén lo que ocupa el puerto o ponlo en otro, o elige otro host para la aplicación",
-  "fr": "Arrêtez ce qui occupe le port ou déplacez-le sur un autre, ou choisissez un autre hôte pour l'application",
-  "it": "Ferma ciò che occupa la porta o spostalo su un'altra, oppure scegli un altro host per l'applicazione"
- },
  "Unseal the secret store under Settings, Secrets, then try again": {
   "de": "Entsiegle den Geheimnisspeicher unter Einstellungen, Geheimnisse, und versuche es dann erneut",
   "es": "Abre el sello del almacén de secretos en Ajustes, Secretos, y vuelve a intentarlo",

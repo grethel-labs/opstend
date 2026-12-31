@@ -30,6 +30,7 @@ from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
+    TAKEN_PORTS,
     Connection,
     DeviceKind,
     DeviceRequest,
@@ -37,6 +38,7 @@ from opstend.workloads.models import (
     Environment,
     Workload,
     WorkloadState,
+    own_ports,
     scope_text,
 )
 from opstend.workloads.ports import EVERY_ADDRESS, Listener
@@ -188,20 +190,6 @@ class Candidate:
     checks: list[dict[str, Any]] = field(default_factory=list)
 
 
-# What every managed host already listens on: SSH, OpsTend's web app and cluster port.
-TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
-
-
-def own_ports(w: Workload) -> list[tuple[int, str]]:
-    """The application's own ports it publishes, as its containers know them."""
-    return [
-        (p.container, p.protocol)
-        for s in w.services
-        for p in s.ports
-        if p.exposure in (Exposure.LAN, Exposure.PUBLIC)
-    ]
-
-
 def published(w: Workload) -> list[tuple[int, str]]:
     """The ports the application holds on its host (`Workload.host_ports`)."""
     return [(w.host_port(port, protocol), protocol) for port, protocol in own_ports(w)]
@@ -223,6 +211,15 @@ def entry_ports(host_id: str, others: list[Workload]) -> set[tuple[int, str]]:
     }
 
 
+def chosen_of(w: Workload) -> dict[str, int]:
+    """The host ports a person chose, of the ports `w` publishes. A sandbox runs beside
+    its original and takes none of them."""
+    if w.environment == Environment.SANDBOX:
+        return {}
+    own = {f"{port}/{protocol}" for port, protocol in own_ports(w)}
+    return {name: number for name, number in w.chosen_ports.items() if name in own}
+
+
 def host_ports_on(
     w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
 ) -> dict[str, int]:
@@ -235,6 +232,9 @@ def host_ports_on(
     A sandbox runs beside the application it is a copy of, so it gives way to every
     application on the host, not only to the entry: to its original even while that one
     holds no room (removed, to be installed again), and to OpsTend and SSH.
+
+    A port a person chose (`chosen_of`) is that one, on every host: where it is taken,
+    `port_clashes` says so.
     """
     if w.listen_all:
         return {}
@@ -254,10 +254,16 @@ def host_ports_on(
                 and (o.bind(host.address) == here or EVERY_ADDRESS in (o.bind(host.address), here))
             ):
                 held.update(published(o))
-    wanted = [(port, protocol) for port, protocol in own_ports(w) if (port, protocol) in held]
+    chosen = chosen_of(w)
+    wanted = [
+        (port, protocol)
+        for port, protocol in own_ports(w)
+        if (port, protocol) in held and f"{port}/{protocol}" not in chosen
+    ]
     if not wanted:
-        return {}
+        return chosen
     taken = set(TAKEN_PORTS) | {(port, protocol) for port, protocol in own_ports(w)}
+    taken |= {(number, name.partition("/")[2]) for name, number in chosen.items()}
     for o in peers:
         if o.host_id == host.id and holds_room(o):
             taken.update(published(o))
@@ -274,7 +280,7 @@ def host_ports_on(
             continue  # nothing free: the port stays as it is, and the check names it
         taken.add((choice, protocol))
         out[key] = choice
-    return out
+    return out | chosen
 
 
 @dataclass(frozen=True)

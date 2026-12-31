@@ -3159,6 +3159,7 @@ def restored(current: Workload, record: Backup) -> Workload:
         "listen_all",
     ):
         data[key] = current.model_dump()[key]
+    data["chosen_ports"] = dict(current.chosen_ports)  # not in the dump while empty
     # Where it runs now belongs to its place too, not to the backup.
     data.update(runtime=current.runtime, guest=current.guest)
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)

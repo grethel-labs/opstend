@@ -346,7 +346,17 @@ Auf der Seite der Anwendung steht unter Einstellungen die Speichergrenze jedes D
 - Eine niedrigere Grenze gilt nur, wenn die Anwendung auf der Kopie besteht. Zu wenig Speicher bringt eine Anwendung oft nicht zum Absturz, sie kommt nur nicht mehr voran; besteht die Kopie nicht, ändert sich deshalb nichts, auch in einem Proxmox-Container, wo die Kopie kein Internet hat. Wo keine Kopie möglich ist, bekommt kein Dienst weniger, als er gerade braucht, oder weniger als vorgeschlagen, wo sich das nicht lesen lässt. Geht der Anwendung danach der Speicher aus, nennt ihre Diagnose die Wahl. Scheitert die Kopie eines Proxmox-Containers nur daran, dass sie kein Internet hat, verschiebe die Anwendung nach Podman, ändere sie dort und verschiebe sie zurück.
 - Ein Update der Anwendungsbeschreibung und eine Wiederherstellung behalten die gewählte Grenze. „Auf Vorgabe zurücksetzen“ geht zum vorgeschlagenen Wert der Anwendung zurück.
 - Das wählt nur ein Mensch, kein KI-Programm. Zorec kann das Feld ausfüllen; den Knopf drückst du.
-- Anwendungen mit eigener virtueller Maschine lassen sich noch nicht ändern. Der Port ebenfalls noch nicht.
+- Anwendungen mit eigener virtueller Maschine lassen sich noch nicht ändern.
+
+## Der Port einer Anwendung
+
+Auf der Seite der Anwendung lässt sich unter „Einstellungen“ jedem veröffentlichten Port eine andere Nummer auf dem Server geben, oder er wird auf den Vorschlag der Anwendung zurückgesetzt. Innen behält die Anwendung ihren eigenen Port.
+
+- Ändert sich nur der Port, nennt der Auftrag alten und neuen Port. Es wird keine Kopie probiert und die Daten werden nicht angerührt: Die Anwendung wird kurz angehalten, und antwortet der neue Port nicht, kommt der alte zurück.
+- Lesezeichen und Apps auf Telefonen oder Fernsehern, die den alten Port nutzen, brauchen den neuen. Der öffentliche Eingang, die Links auf den Seiten von OpsTend und die Überwachung folgen von selbst.
+- Anwendungen, die diese nutzen, werden durch Schritte desselben Auftrags neu verbunden. Scheitert einer, bleibt der neue Port, der Auftrag nennt die Anwendung, und OpsTend schlägt es wieder vor.
+- Ein Port, den etwas anderes auf dem Host belegt, wird abgelehnt, bevor der Auftrag entsteht. Den Port wählt nur ein Mensch, kein KI-Programm.
+- Noch nicht änderbar: der öffentliche Eingang, die Geheimnisverwaltung, die Schwachstellendaten, KI-Engines und Anwendungen mit eigener virtueller Maschine. Eine Anwendung mit gewähltem Port kann erst in eine virtuelle Maschine umziehen, wenn der Port zurückgesetzt ist.
 
 ## Eine Anwendung entfernen und wieder an ihre Daten kommen
 

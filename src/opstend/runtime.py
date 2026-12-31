@@ -231,6 +231,7 @@ from opstend.workloads import (
     outside_damage,
     panel,
     panel_run,
+    porting,
     proxmox_repos,
     redefine,
     refile,
@@ -306,6 +307,7 @@ FEATURES = [
     engines.FEATURE,
     selfupdate.RUNTIME_FEATURE,
     sizing.FEATURE,
+    porting.FEATURE,
     secretstore.FEATURE,
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions

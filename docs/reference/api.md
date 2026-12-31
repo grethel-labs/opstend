@@ -4323,6 +4323,7 @@ Body (`NewSettings`):
 | `secrets` | map to string |  |  |
 | `subscriptions` | map to string |  |  |
 | `memory` | map to integer |  |  |
+| `ports` | map to integer |  |  |
 | `allow_without_trial` | boolean | `false` |  |
 
 ### `GET /api/workloads/{workload_id}/recovery`

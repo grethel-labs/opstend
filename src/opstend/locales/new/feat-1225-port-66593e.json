@@ -1,0 +1,128 @@
+{
+ "A port is a number from 1 to 65535.": {
+  "de": "Ein Port ist eine Zahl von 1 bis 65535.",
+  "es": "Un puerto es un número del 1 al 65535.",
+  "fr": "Un port est un nombre de 1 à 65535.",
+  "it": "Una porta è un numero da 1 a 65535."
+ },
+ "A port is chosen by a person on the application's page, never by an AI.": {
+  "de": "Einen Port wählt ein Mensch auf der Seite der Anwendung, nie eine KI.",
+  "es": "Un puerto lo elige una persona en la página de la aplicación, nunca una IA.",
+  "fr": "Un port est choisi par une personne sur la page de l’application, jamais par une IA.",
+  "it": "Una porta la sceglie una persona nella pagina dell’applicazione, mai un’IA."
+ },
+ "Only the port changes: no copy is tried and the data is not touched. If the new port does not answer, the old one comes back.": {
+  "de": "Nur der Port ändert sich: Es wird keine Kopie probiert und die Daten werden nicht angerührt. Antwortet der neue Port nicht, kommt der alte zurück.",
+  "es": "Solo cambia el puerto: no se prueba ninguna copia y los datos no se tocan. Si el puerto nuevo no responde, vuelve el anterior.",
+  "fr": "Seul le port change : aucune copie n’est essayée et les données ne sont pas touchées. Si le nouveau port ne répond pas, l’ancien revient.",
+  "it": "Cambia solo la porta: non si prova alcuna copia e i dati non vengono toccati. Se la nuova porta non risponde, torna quella vecchia."
+ },
+ "OpsTend and other applications reach {name} at this port. It cannot be changed yet.": {
+  "de": "OpsTend und andere Anwendungen erreichen {name} über diesen Port. Er lässt sich noch nicht ändern.",
+  "es": "OpsTend y otras aplicaciones llegan a {name} por este puerto. Todavía no se puede cambiar.",
+  "fr": "OpsTend et d’autres applications joignent {name} par ce port. Il ne peut pas encore être changé.",
+  "it": "OpsTend e altre applicazioni raggiungono {name} a questa porta. Non si può ancora cambiare."
+ },
+ "Port of {service} on the server ({port})": {
+  "de": "Port von {service} auf dem Server ({port})",
+  "es": "Puerto de {service} en el servidor ({port})",
+  "fr": "Port de {service} sur le serveur ({port})",
+  "it": "Porta di {service} sul server ({port})"
+ },
+ "Port {port} is used by {name}.": {
+  "de": "Port {port} wird von {name} benutzt.",
+  "es": "El puerto {port} lo usa {name}.",
+  "fr": "Le port {port} est utilisé par {name}.",
+  "it": "La porta {port} è usata da {name}."
+ },
+ "Publish {workload} on another port: {ports}. It is stopped for a moment. Bookmarks and apps on phones or televisions that use the old port need the new one.": {
+  "de": "{workload} auf einem anderen Port veröffentlichen: {ports}. Die Anwendung wird kurz angehalten. Lesezeichen und Apps auf Telefonen oder Fernsehern, die den alten Port nutzen, brauchen den neuen.",
+  "es": "Publicar {workload} en otro puerto: {ports}. Se detiene un momento. Los marcadores y las aplicaciones de teléfonos o televisores que usan el puerto anterior necesitan el nuevo.",
+  "fr": "Publier {workload} sur un autre port : {ports}. Elle est arrêtée un instant. Les favoris et les applications de téléphones ou de téléviseurs qui utilisent l’ancien port ont besoin du nouveau.",
+  "it": "Pubblicare {workload} su un’altra porta: {ports}. Si ferma per un momento. I segnalibri e le app su telefoni o televisori che usano la vecchia porta hanno bisogno di quella nuova."
+ },
+ "Stop what holds the port, choose another port in the application's settings, or choose another host for the application": {
+  "de": "Stoppe, was den Port belegt, wähle in den Einstellungen der Anwendung einen anderen Port oder wähle für die Anwendung einen anderen Host",
+  "es": "Detén lo que ocupa el puerto, elige otro puerto en los ajustes de la aplicación o elige otro host para la aplicación",
+  "fr": "Arrêtez ce qui occupe le port, choisissez un autre port dans les réglages de l’application ou choisissez un autre hôte pour l’application",
+  "it": "Ferma ciò che occupa la porta, scegli un’altra porta nelle impostazioni dell’applicazione oppure scegli un altro host per l’applicazione"
+ },
+ "The application publishes no port “{port}”.": {
+  "de": "Die Anwendung veröffentlicht keinen Port „{port}“.",
+  "es": "La aplicación no publica ningún puerto «{port}».",
+  "fr": "L’application ne publie aucun port « {port} ».",
+  "it": "L’applicazione non pubblica alcuna porta «{port}»."
+ },
+ "The application suggests {port}. A change stops it for a moment; bookmarks and apps that use the old port need the new one.": {
+  "de": "Die Anwendung schlägt {port} vor. Eine Änderung hält sie kurz an; Lesezeichen und Apps, die den alten Port nutzen, brauchen den neuen.",
+  "es": "La aplicación propone {port}. Un cambio la detiene un momento; los marcadores y las aplicaciones que usan el puerto anterior necesitan el nuevo.",
+  "fr": "L’application propose {port}. Un changement l’arrête un instant ; les favoris et les applications qui utilisent l’ancien port ont besoin du nouveau.",
+  "it": "L’applicazione propone {port}. Un cambiamento la ferma per un momento; segnalibri e app che usano la vecchia porta hanno bisogno di quella nuova."
+ },
+ "The new port did not work, so it is published as before: {error}": {
+  "de": "Der neue Port hat nicht funktioniert, daher wird wie vorher veröffentlicht: {error}",
+  "es": "El puerto nuevo no funcionó, así que se publica como antes: {error}",
+  "fr": "Le nouveau port n’a pas fonctionné, la publication reste donc comme avant : {error}",
+  "it": "La nuova porta non ha funzionato, quindi viene pubblicata come prima: {error}"
+ },
+ "The new ports are in use. The data was not touched.": {
+  "de": "Die neuen Ports sind in Benutzung. Die Daten wurden nicht angerührt.",
+  "es": "Los puertos nuevos están en uso. Los datos no se han tocado.",
+  "fr": "Les nouveaux ports sont en service. Les données n’ont pas été touchées.",
+  "it": "Le nuove porte sono in uso. I dati non sono stati toccati."
+ },
+ "These use it and are not running; they are connected again when they run: {apps}.": {
+  "de": "Diese nutzen sie und laufen nicht; sie werden neu verbunden, sobald sie laufen: {apps}.",
+  "es": "Estas la usan y no están en marcha; se vuelven a conectar cuando lo estén: {apps}.",
+  "fr": "Celles-ci l’utilisent et ne tournent pas ; elles seront reconnectées quand elles tourneront : {apps}.",
+  "it": "Queste la usano e non sono in esecuzione; verranno ricollegate quando lo saranno: {apps}."
+ },
+ "Two ports of the application cannot use the same number.": {
+  "de": "Zwei Ports der Anwendung können nicht dieselbe Nummer haben.",
+  "es": "Dos puertos de la aplicación no pueden usar el mismo número.",
+  "fr": "Deux ports de l’application ne peuvent pas utiliser le même numéro.",
+  "it": "Due porte dell’applicazione non possono usare lo stesso numero."
+ },
+ "Update OpsTend on these nodes first: {names}. An older version would not keep the chosen ports.": {
+  "de": "Aktualisiere zuerst OpsTend auf diesen Knoten: {names}. Eine ältere Version würde die gewählten Ports nicht behalten.",
+  "es": "Actualiza primero OpsTend en estos nodos: {names}. Una versión anterior no conservaría los puertos elegidos.",
+  "fr": "Mettez d’abord OpsTend à jour sur ces nœuds : {names}. Une version plus ancienne ne garderait pas les ports choisis.",
+  "it": "Aggiorna prima OpsTend su questi nodi: {names}. Una versione più vecchia non manterrebbe le porte scelte."
+ },
+ "the chosen port would be forgotten, and it would be published as before": {
+  "de": "der gewählte Port würde vergessen und wie vorher veröffentlicht",
+  "es": "se olvidaría el puerto elegido y se publicaría como antes",
+  "fr": "le port choisi serait oublié et la publication redeviendrait comme avant",
+  "it": "la porta scelta andrebbe dimenticata e verrebbe pubblicata come prima"
+ },
+ "{name} could not be connected again: {reason}. OpsTend proposes it again.": {
+  "de": "{name} konnte nicht neu verbunden werden: {reason}. OpsTend schlägt es wieder vor.",
+  "es": "No se pudo volver a conectar {name}: {reason}. OpsTend lo propondrá de nuevo.",
+  "fr": "{name} n’a pas pu être reconnectée : {reason}. OpsTend le proposera de nouveau.",
+  "it": "Non è stato possibile ricollegare {name}: {reason}. OpsTend lo propone di nuovo."
+ },
+ "{name} has a machine of its own. Its ports cannot be changed yet.": {
+  "de": "{name} hat eine eigene Maschine. Ihre Ports lassen sich noch nicht ändern.",
+  "es": "{name} tiene una máquina propia. Sus puertos todavía no se pueden cambiar.",
+  "fr": "{name} a sa propre machine. Ses ports ne peuvent pas encore être changés.",
+  "it": "{name} ha una macchina propria. Le sue porte non si possono ancora cambiare."
+ },
+ "{name} is the public entry: browsers expect it at ports 80 and 443.": {
+  "de": "{name} ist der öffentliche Eingang: Browser erwarten ihn an den Ports 80 und 443.",
+  "es": "{name} es la entrada pública: los navegadores la esperan en los puertos 80 y 443.",
+  "fr": "{name} est l’entrée publique : les navigateurs l’attendent aux ports 80 et 443.",
+  "it": "{name} è l’ingresso pubblico: i browser se lo aspettano alle porte 80 e 443."
+ },
+ "{name} publishes a port you chose, and a virtual machine cannot keep it yet. First put it back to its default on the application's page.": {
+  "de": "{name} veröffentlicht einen Port, den du gewählt hast, und eine virtuelle Maschine kann ihn noch nicht behalten. Setze ihn zuerst auf der Seite der Anwendung auf die Vorgabe zurück.",
+  "es": "{name} publica un puerto que elegiste, y una máquina virtual todavía no puede conservarlo. Primero devuélvelo a su valor por defecto en la página de la aplicación.",
+  "fr": "{name} publie un port que vous avez choisi, et une machine virtuelle ne peut pas encore le garder. Remettez-le d’abord à sa valeur par défaut sur la page de l’application.",
+  "it": "{name} pubblica una porta che hai scelto, e una macchina virtuale non può ancora mantenerla. Prima riportala al valore predefinito nella pagina dell’applicazione."
+ },
+ "{old} → {new}": {
+  "de": "{old} → {new}",
+  "es": "{old} → {new}",
+  "fr": "{old} → {new}",
+  "it": "{old} → {new}"
+ }
+}

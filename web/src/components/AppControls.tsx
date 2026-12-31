@@ -69,19 +69,22 @@ export function GeneratedSecrets({ workload, specs }: { workload: string; specs:
 }
 
 /** Change what a person set when installing. Generated and composed secrets are not shown. */
-export function AppSettings({ workload, specs, values, onStart, engine = false, services, chosen, suggested, ownMachine = false }: {
+export function AppSettings({ workload, specs, values, onStart, engine = false, services, chosen, suggested, ownMachine = false, ports = [], portsFixed = "" }: {
   workload: string; specs: SettingSpec[]; values: Record<string, unknown>; onStart: (create: () => Promise<Job>) => Promise<ActionResult>;
   engine?: boolean; // an AI engine: its model changes through the job Replace the model
   services: { name: string; memory_mb: number }[];
   chosen: Record<string, number>; // memory limits a person chose
   suggested: { name: string; memory_mb: number }[]; // the adapter's own
   ownMachine?: boolean; // a VM of its own: its memory cannot be changed yet
+  ports?: { key: string; service: string; default: number; current: number; chosen: number | null }[];
+  portsFixed?: string; // why none of them can be chosen
 }) {
   const t = useT();
   const editable = specs.filter((s) => !s.template && !(s.type === "secret" && s.generate) && !(engine && s.name === "model"));
   const [changed, setChanged] = useState<Record<string, unknown>>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [memory, setMemory] = useState<Record<string, string | null>>({}); // null: the adapter's own again
+  const [numbers, setNumbers] = useState<Record<string, string | null>>({}); // ports; null: its own again
   const [untried, setUntried] = useState(false);
   const [noRoom, setNoRoom] = useState(false); // the server said a copy does not fit
   const value = (s: SettingSpec) => (s.name in changed ? changed[s.name] : (values[s.name] ?? s.default ?? ""));
@@ -89,11 +92,14 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
   const sizes = Object.fromEntries(Object.entries(memory)
     .filter(([name, v]) => v === null || (v !== "" && Number(v) !== services.find((s) => s.name === name)?.memory_mb))
     .map(([name, v]) => [name, v === null ? null : Number(v)]));
-  const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length + Object.keys(sizes).length;
+  const moved = Object.fromEntries(Object.entries(numbers)
+    .filter(([key, v]) => v === null || (v !== "" && Number(v) !== ports.find((p) => p.key === key)?.current))
+    .map(([key, v]) => [key, v === null ? null : Number(v)]));
+  const count = Object.keys(changed).length + Object.values(secrets).filter(Boolean).length + Object.keys(sizes).length + Object.keys(moved).length;
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
   const apply = () => onStart(async () => {
     try {
-      return await api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)), memory: sizes, allow_without_trial: noRoom && untried });
+      return await api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)), memory: sizes, ports: moved, allow_without_trial: noRoom && untried });
     } catch (e) {
       if (e instanceof ApiError && e.body?.no_room) setNoRoom(true);
       throw e;
@@ -147,6 +153,23 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
           )}
         </div>
       )}
+      {ports.length > 0 && (portsFixed ? (
+        <Text id="app/settings/ports" name={t("Ports")}><p className="small muted">{portsFixed}</p></Text>
+      ) : (
+        <div className="app-settings">
+          {ports.map((p) => {
+            const draft = numbers[p.key];
+            return (
+              <Setting key={p.key} id={`app/settings/ports/${p.key.replace("/", "-")}`} name={t("Port of {service} on the server ({port})", { service: p.service, port: p.key })} field={`port-${p.key.replace("/", "-")}`}
+                type="number" edited={p.key in moved} value={draft === null ? String(p.default) : (draft ?? String(p.current))}
+                onChange={(v: string) => setNumbers({ ...numbers, [p.key]: v })}
+                origin={t("The application suggests {port}. A change stops it for a moment; bookmarks and apps that use the old port need the new one.", { port: p.default })}>
+                {p.chosen !== null && draft !== null && <Button id={`app/settings/ports/${p.key.replace("/", "-")}/reset`} name={t("Reset to default")} effect="look" look="quiet" small onPress={() => setNumbers({ ...numbers, [p.key]: null })} />}
+              </Setting>
+            );
+          })}
+        </div>
+      ))}
       <div className="row"><Button id="app/settings/apply" name={t("Apply changes")} effect="change" disabled={count === 0 && t("Nothing is changed.")} onPress={apply} /></div>
     </Section>
   );

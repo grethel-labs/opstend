@@ -310,6 +310,7 @@ class ProductionNetwork(Stored):
     # Also of the application and not of its test copy: back on promotion (#900). Left
     # out while empty; a sandbox saved by an earlier version has none of them.
     host_ports: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    chosen_ports: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     listen_all: bool = Field(default=False, exclude_if=lambda v: not v)
     emergency: list[Emergency] = Field(default_factory=list, exclude_if=lambda v: not v)
     closed_off: dict[str, dict[str, dict[str, Any]]] | None = Field(
@@ -320,7 +321,7 @@ class ProductionNetwork(Stored):
 # What `promote` gives back from `ProductionNetwork`, and what an application removed
 # with its data kept says itself (`api.workloads`).
 KEPT_FOR_PRODUCTION = (
-    "network", "connections", "host_ports", "listen_all", "emergency", "closed_off",
+    "network", "connections", "host_ports", "chosen_ports", "listen_all", "emergency", "closed_off",
 )  # fmt: skip
 
 
@@ -413,6 +414,8 @@ class Workload(Localized):
     # 20000): on the host of the public entry, which holds 80 and 443 itself. Chosen once
     # and kept (see `plan.host_ports_on`); inside, the application keeps its own port.
     host_ports: dict[str, int] = Field(default_factory=dict)
+    # Those of them a person chose (`workloads.porting`): never replaced by another one.
+    chosen_ports: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     # Memory limits a person chose, by service (`workloads.sizing`).
     memory: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     # Sandboxes only. A draft is cleaned up then; a sandbox that started runs until then.
@@ -584,6 +587,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         guest=None,
         # What belongs to the running application, not to a copy made for a test.
         host_ports={},
+        chosen_ports={},
         listen_all=False,
         emergency=[],
         abandoned_on=[],
@@ -634,3 +638,17 @@ def promote(sandbox: Workload) -> Workload:
     if sandbox.production_network is not None:
         data.update(sandbox.production_network.model_dump())
     return Workload.model_validate(data)
+
+
+# What every managed host already listens on: SSH, OpsTend's web app and cluster port.
+TAKEN_PORTS = {(22, "tcp"): "SSH", (8443, "tcp"): "OpsTend", (47471, "tcp"): "OpsTend"}
+
+
+def own_ports(w: Workload) -> list[tuple[int, str]]:
+    """The application's own ports it publishes, as its containers know them."""
+    return [
+        (p.container, p.protocol)
+        for s in w.services
+        for p in s.ports
+        if p.exposure in (Exposure.LAN, Exposure.PUBLIC)
+    ]
