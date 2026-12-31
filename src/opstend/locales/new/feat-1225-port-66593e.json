@@ -113,12 +113,6 @@
   "fr": "{name} a sa propre machine. Ses ports ne peuvent pas encore être changés.",
   "it": "{name} ha una macchina propria. Le sue porte non si possono ancora cambiare."
  },
- "{name} has an address of its own and is reached at its own ports, which cannot be changed yet.": {
-  "de": "{name} hat eine eigene Adresse und wird über seine eigenen Ports erreicht, die sich noch nicht ändern lassen.",
-  "es": "{name} tiene una dirección propia y se llega a ella por sus propios puertos, que todavía no se pueden cambiar.",
-  "fr": "{name} a sa propre adresse et est jointe par ses propres ports, qui ne peuvent pas encore être changés.",
-  "it": "{name} ha un indirizzo proprio e si raggiunge alle sue porte, che non si possono ancora cambiare."
- },
  "{name} is the public entry: browsers expect it at ports 80 and 443.": {
   "de": "{name} ist der öffentliche Eingang: Browser erwarten ihn an den Ports 80 und 443.",
   "es": "{name} es la entrada pública: los navegadores la esperan en los puertos 80 y 443.",
@@ -130,6 +124,12 @@
   "es": "{name} publica un puerto que elegiste y que allí todavía no se puede conservar. Primero devuélvelo a su valor por defecto en la página de la aplicación.",
   "fr": "{name} publie un port que vous avez choisi et qui ne peut pas encore être gardé là-bas. Remettez-le d’abord à sa valeur par défaut sur la page de l’application.",
   "it": "{name} pubblica una porta che hai scelto e che lì non si può ancora mantenere. Prima riportala al valore predefinito nella pagina dell’applicazione."
+ },
+ "{name} runs in a container of its own on Proxmox. Its ports cannot be changed yet.": {
+  "de": "{name} läuft in einem eigenen Container auf Proxmox. Die Ports lassen sich dort noch nicht ändern.",
+  "es": "{name} se ejecuta en un contenedor propio en Proxmox. Sus puertos todavía no se pueden cambiar.",
+  "fr": "{name} tourne dans son propre conteneur sur Proxmox. Ses ports ne peuvent pas encore être changés.",
+  "it": "{name} gira in un contenitore proprio su Proxmox. Le sue porte non si possono ancora cambiare."
  },
  "{old} → {new}": {
   "de": "{old} → {new}",

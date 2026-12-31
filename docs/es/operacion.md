@@ -348,7 +348,7 @@ En la página de la aplicación, en Ajustes, puedes dar a cada puerto publicado 
 - Los marcadores y las aplicaciones de teléfonos o televisores que usan el puerto anterior necesitan el nuevo. Si la aplicación está publicada, el mismo trabajo actualiza la entrada pública; los enlaces de las páginas de OpsTend y la monitorización se adaptan solos.
 - Las aplicaciones que usan esta se vuelven a conectar con pasos del mismo trabajo. Si uno falla, el puerto nuevo se queda, el trabajo nombra la aplicación y OpsTend lo propone de nuevo.
 - Un puerto que otra cosa ocupa en el host se rechaza antes de crear el trabajo. El puerto lo elige solo una persona, no un programa de IA.
-- Todavía no se pueden cambiar: la entrada pública, el servicio de inicio de sesión, la gestión de secretos, los datos de vulnerabilidades, los motores de IA y las aplicaciones en un contenedor de Proxmox o con máquina virtual propia, a las que se llega por su propia dirección. Una aplicación con un puerto elegido no puede pasar allí hasta que se restablezca el puerto.
+- Todavía no se pueden cambiar: la entrada pública, el servicio de inicio de sesión, la gestión de secretos, los datos de vulnerabilidades, los motores de IA y las aplicaciones en un contenedor de Proxmox o con máquina virtual propia. Una aplicación con un puerto elegido no puede pasar allí hasta que se restablezca el puerto.
 
 ## Quitar una aplicación y recuperar sus datos
 

@@ -35,10 +35,9 @@ def fixed(w: Workload, adapter: Adapter) -> str:
     kind = traits_of(w.runtime)
     if kind.own_machine:
         return tr("{name} has a machine of its own. Its ports cannot be changed yet.", name=w.name)
-    if not kind.shares_host_ports:  # a container with its own address publishes nothing
+    if not kind.shares_host_ports:  # a container on Proxmox: nothing is published for it
         return tr(
-            "{name} has an address of its own and is reached at its own ports, which cannot "
-            "be changed yet.",
+            "{name} runs in a container of its own on Proxmox. Its ports cannot be changed yet.",
             name=w.name,
         )
     provides = {str(slot) for slot in adapter.provides}

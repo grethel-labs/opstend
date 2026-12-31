@@ -215,10 +215,10 @@ def test_a_restore_keeps_the_port_chosen_today_and_a_reset_stays_a_reset():
 
 
 def test_a_container_with_an_address_of_its_own_is_reached_at_its_own_port():
-    """A Proxmox container publishes nothing on the host: another number would lead nowhere."""
+    """With the internet it publishes nothing on the host: another number would lead nowhere."""
     w, adapter, *_ = app()
     lxc = w.model_copy(update={"runtime": "proxmox-lxc"})
-    assert "address of its own" in str(porting.fixed(lxc, adapter))
+    assert "on Proxmox" in str(porting.fixed(lxc, adapter))
     assert not porting.fixed(w, adapter)
 
 
