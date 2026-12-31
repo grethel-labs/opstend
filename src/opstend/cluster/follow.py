@@ -563,6 +563,8 @@ async def _reach(rt: Runtime, workload: str) -> None:
     from opstend.workloads.models import Workload
 
     w = Workload.model_validate(rt.store.get("workload", workload))
+    if not guest_reach.server_passes_on(w):
+        return  # nothing was opened on the server: a new address is no reason to start
     await guest_reach.reach(rt, w)
     await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
 

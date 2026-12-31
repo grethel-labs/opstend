@@ -9,6 +9,7 @@ from opstend import i18n
 from opstend.core.models import Host, Platform, Resources, Usage
 from opstend.workloads import manager
 from opstend.workloads.catalog import load_builtin
+from opstend.workloads.plan import host_ports_on, port_conflicts
 from opstend.workloads.ports import Listener, parse_listeners, read_listeners
 from wired import followed
 
@@ -989,3 +990,59 @@ def test_an_installation_from_before_is_offered_its_clone_address():
     del w.settings["ssh_port"]
     w.state = "stopped"
     assert clone_address.offer(w, "10.0.0.5") is None
+
+
+def on(runtime, *, guest=None, ident="git"):
+    w = gitea()
+    w.id, w.runtime, w.guest, w.host_id = ident, runtime, guest, "linux:solo"
+    return w
+
+
+MACHINE = {"kind": "proxmox-vm", "host": "linux:git", "address": "10.0.0.9"}
+
+
+@pytest.mark.parametrize(
+    "runtime, guest, refused",
+    [
+        pytest.param("proxmox-vm", None, False, id="a new Proxmox VM has ports of its own"),
+        pytest.param("libvirt-vm", None, True, id="behind its server it is reached there"),
+        pytest.param("proxmox-vm", MACHINE, True, id="with a machine made: as before"),
+        pytest.param("", None, True, id="Podman on the server"),
+        pytest.param("something-new", None, True, id="an unknown runtime: as before"),
+    ],
+)
+def test_a_port_of_the_server_counts_only_where_the_application_would_hold_it(
+    runtime, guest, refused
+):
+    listening = parse_listeners(SS)  # node holds 3000 on every address
+    found = port_conflicts(on(runtime, guest=guest), host(), [], listening)
+    assert bool(found) is refused, found
+
+
+@pytest.mark.parametrize(
+    "guest, refused",
+    [
+        pytest.param(None, False, id="its machine is not made"),
+        pytest.param(MACHINE, True, id="made"),
+    ],
+)
+def test_an_application_waiting_for_its_machine_holds_no_port_of_the_server(guest, refused):
+    vm = on("proxmox-vm", guest=guest, ident="vm")
+    vm.state = "deploying"
+    assert bool(port_conflicts(on(""), host(), [vm], [])) is refused
+
+
+def test_a_port_the_server_passes_on_is_taken_by_what_listens_there():
+    passed = [Listener("10.0.0.5", 3000, "tcp", "conmon")]
+    assert port_conflicts(on(""), host(), [], passed)
+
+
+def test_a_new_virtual_machine_keeps_its_port_beside_the_public_entry():
+    entry = on("", ident="entry")
+    entry.listen_all = True
+    entry.state = "running"
+    for service in entry.services:
+        for port in service.ports:
+            port.container = 3000
+    assert host_ports_on(on("proxmox-vm"), host(), [entry]) == {}
+    assert host_ports_on(on(""), host(), [entry])
