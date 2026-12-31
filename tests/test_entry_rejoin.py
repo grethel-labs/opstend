@@ -106,3 +106,20 @@ async def test_only_so_many_hosts_are_noted(monkeypatch):
     for name in ("a", "b", "c"):
         await service._note_left(world.ctx, f"linux:{name}", "rules")
     assert list(service.left(world.store)) == ["linux:b", "linux:c"]
+
+
+async def test_a_note_left_beside_a_host_still_in_the_fleet_empties_nothing():
+    """A stop between noting and forgetting can leave both."""
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    joined(world, HOME)
+    await service._note_left(world.ctx, HOME, "rules")
+    world.hosts.calls.clear()
+    await service.run(world.ctx, "entry.apply", {})
+    assert given(world) and all(rules.guards for rules in given(world))
+    # Removed after all: it is noted again, as what it holds is now newer than the note.
+    world.store.delete("workload", "media")
+    world.store.delete("publication", "pub-media-example-org")
+    world.store.delete("host", HOME)
+    await service.run(world.ctx, "entry.apply", {})
+    assert service.left(world.store) == {HOME: ["rules"]}
