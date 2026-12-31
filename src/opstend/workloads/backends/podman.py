@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
@@ -657,7 +658,8 @@ class PodmanBackend:
 
     async def memory_used(self, runner: Runner, w: Workload) -> dict[str, int]:
         """What each service's container holds just now, in MB, as `podman stats` counts it
-        (which may include part of the file cache); a service it does not say is left out."""
+        (which may include part of the file cache), a MB begun counting as one. A service it
+        does not say, or says 0 of, is left out: that is no reading, not nothing used."""
         names = {f"{w.id}-{s.name}": s.name for s in w.services}
         show = "{{.Name}}\t{{.MemUsage}}"
         seen = await runner.run(
@@ -669,8 +671,8 @@ class PodmanBackend:
         for line in seen.stdout.splitlines():
             name, _, said = line.partition("\t")
             found = re.match(r"\s*([\d.]+)\s*([A-Za-z]+)", said)
-            if name in names and found and found[2] in units:
-                out[names[name]] = round(float(found[1]) * units[found[2]] / 1024**2)
+            if name in names and found and found[2] in units and float(found[1]):
+                out[names[name]] = math.ceil(float(found[1]) * units[found[2]] / 1024**2)
         return out
 
 

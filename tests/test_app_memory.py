@@ -192,9 +192,16 @@ def test_what_a_service_uses_now_is_read_from_its_host():
     )
     w, _ = installed()
     used = asyncio.run(PODMAN.memory_used(host, w))
-    assert used["web"] == 1431 and used["broker"] == 50 and set(used) == {"web", "broker"}
+    # A MB begun counts: 52.43 MB is a little over 50.
+    assert used["web"] == 1431 and used["broker"] == 51 and set(used) == {"web", "broker"}
     agent_rules.check(host.asked[0][0], host.asked[0][1:])
     assert asyncio.run(PODMAN.memory_used(_Says("", code=125), w)) == {}
+
+
+def test_very_little_is_not_nothing_and_a_reading_of_nothing_is_no_reading():
+    w, _ = installed()
+    host = _Says("docs-web\t196.6kB / 4GB\ndocs-broker\t0B / 512MB\n")
+    assert asyncio.run(PODMAN.memory_used(host, w)) == {"web": 1}
 
 
 def test_lowering_below_what_is_used_is_warned_with_the_number(client, monkeypatch):
