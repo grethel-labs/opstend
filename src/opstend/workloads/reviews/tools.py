@@ -17,7 +17,7 @@ from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import adapt, probes
 from opstend.workloads.reviews.model import UpdateReview
 from opstend.workloads.reviews.probes import ProbeRun, ProbeSpec
-from opstend.workloads.reviews.steps import NotNow, TrialResult
+from opstend.workloads.reviews.steps import NoRoom, NotNow, TrialResult
 from opstend.workloads.updates import moved
 
 if TYPE_CHECKING:
@@ -74,8 +74,19 @@ class LiveTools:
             return None
         return vulndata.connection_action(self.draft or self._adapter())
 
+    async def no_room(self) -> str:
+        from opstend.workloads.update_ops import NoMemoryVerdict
+
+        backend: Any = self.rt.backend
+        try:
+            short = await backend.backup_ops().memory_short(self.w)
+        except Exception as exc:  # not to be told: the trial itself says what is wrong
+            log.info("could not ask for the free memory of %s: %s", self.w.id, exc)
+            return ""
+        return said(NoMemoryVerdict(short)) if short else ""
+
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult:
-        from opstend.workloads.update_ops import NoVerdict
+        from opstend.workloads.update_ops import NoMemoryVerdict, NoVerdict
 
         backend: Any = self.rt.backend
         ops = backend.backup_ops()
@@ -107,6 +118,8 @@ class LiveTools:
         except NoVerdict as exc:
             # Another node stayed away. Counted, so that it is not reviewed without end.
             adapter = self.review.to_version if self.review.kind == "adapter" else ""
+            if isinstance(exc, NoMemoryVerdict):
+                raise NoRoom(said(exc)) from exc
             await ops.interrupted(self.w.id, self.review.images, exc.reason, adapter)
             raise NotNow(said(exc)) from exc
         except Exception as exc:

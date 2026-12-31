@@ -45,6 +45,11 @@ class NotNow(RuntimeError):
     """The trial could not be made now; the review is made again later."""
 
 
+class NoRoom(NotNow):
+    """The server has no memory for the copy. The review job fails with this, so that the
+    pause between failed jobs holds the next one back."""
+
+
 @dataclass
 class TrialResult:
     outcome: Outcome | None
@@ -64,6 +69,11 @@ class Tools(Protocol):
 
     async def adapt(self, adapter: Adapter, key: str) -> None:
         """Keep the draft under `key` and try, scan and compare with it from now on."""
+
+    async def no_room(self) -> str:
+        """Why the server has no memory for a copy just now, "" where it has or that
+        cannot be told. Asked before anything is read or asked."""
+        ...
 
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult: ...
     async def probe_running(self, specs: list[ProbeSpec]) -> list[ProbeRun]: ...

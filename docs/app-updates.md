@@ -282,6 +282,16 @@ token or by a link in a message: only a person signed in to OpsTend can approve 
 backups before the update (step 1 and step 3) and going back on failure (step 5) stay as
 they are. Where the downloads fit by the time it runs, the trial runs all the same.
 
+**When the server has no memory for the copy.** The copy runs beside the application.
+Before anything is built, loaded or backed up, OpsTend compares the memory the
+application holds just now, plus 256 MB, with what its server has free. Where it does
+not fit, nothing is changed and the job says both numbers. Free memory on the server, or
+stop the application, update it and start it again. This says nothing against the new
+version, so it is not counted towards giving up on it. Changes of settings are not
+checked: they cannot be made to a stopped application. The check is made where Podman
+runs the application on the server itself; shared memory and what the kernel holds for
+it are not counted. Where either number cannot be read, the trial is made as usual.
+
 **Proxmox containers** are tried on a copy that cannot reach the internet, and their
 updates wait for a person ([how](backups.md#applications-in-proxmox-containers)).
 
