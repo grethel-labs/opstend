@@ -125,8 +125,19 @@ def test_a_port_that_is_not_open_on_its_server_is_not_published():
 
 
 @pytest.mark.parametrize("egress", ["internet", "none"])
-def test_a_udp_port_of_a_proxmox_container_is_not_published(egress):
+@pytest.mark.parametrize(
+    "runtime, instead",
+    [
+        ("proxmox-lxc", "To publish one, move Game to Podman."),
+        (
+            "libvirt-vm",
+            "To publish one, install Game with Podman or in a virtual machine on Proxmox VE.",
+        ),
+    ],
+)
+def test_where_a_udp_port_is_not_passed_on_it_says_what_to_do(runtime, instead, egress):
     w = world(egress=egress)
-    w.store.put("workload", "game", {**w.store.get("workload", "game"), "runtime": "proxmox-lxc"})
+    w.store.put("workload", "game", {**w.store.get("workload", "game"), "runtime": runtime})
     said = service.plan_problem(w.store, w.ctx.adapters(), publication(w))
-    assert said == "OpsTend cannot pass a UDP port on to an application in Proxmox containers yet."
+    assert said and said.startswith("OpsTend cannot pass a UDP port on to ")
+    assert said.endswith(instead)
