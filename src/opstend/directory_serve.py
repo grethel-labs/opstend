@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -64,6 +65,8 @@ TCP = "53, 80, 88, 389, 443, 464, 636"
 UDP = "53, 88, 464"
 HEALTHY_WITHIN_S = 1800
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+# A restore runs the image its copy was made with, and only one of FreeIPA's, pinned.
+PINNED = re.compile(r"^quay\.io/freeipa/freeipa-server(?::[\w.-]+)?@sha256:[0-9a-f]{64}$")
 FQDN = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
 PASSWORD = re.compile(r"^[a-zA-Z0-9_+-]{24,128}$")
 
@@ -73,7 +76,11 @@ Run = Callable[..., subprocess.CompletedProcess[str]]
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["install", "status", "backup", "stop", "resume"]
+    action: Literal[
+        "install", "status", "backup", "stop", "resume",
+        "prepare-restore", "start-restored", "restore-data",
+    ]  # fmt: skip
+    image: str = ""
     fqdn: str = Field(default="", max_length=253)
     address: str = ""
     forwarders: list[str] = Field(default_factory=list, max_length=3)
@@ -113,6 +120,15 @@ class Request(BaseModel):
         return sorted(set(out))
 
     def checked(self) -> Request:
+        if self.action in ("prepare-restore", "start-restored"):
+            if not (self.fqdn and self.address and self.forwarders and self.clients):
+                raise ValueError("a restore needs fqdn, address, forwarders and clients")
+            if not PINNED.fullmatch(self.image):
+                raise ValueError("the image is not a pinned one of FreeIPA")
+        if self.action == "restore-data" and not PASSWORD.fullmatch(
+            self.manager_password.get_secret_value()
+        ):
+            raise ValueError("restoring the data needs the Directory Manager's password")
         if self.action == "install":
             if not (self.fqdn and self.address and self.forwarders and self.clients):
                 raise ValueError("install needs fqdn, address, forwarders and clients")
@@ -422,12 +438,91 @@ def resume(run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
     return {"held": held}
 
 
+def prepare_restore(req: Request, run: Run) -> dict[str, Any]:
+    """Make the data volume empty and say which user ids the container will have, so that
+    the copy is written with them. A container that is made and removed again asks Podman
+    what it would give."""
+    if INSTALLED.exists():
+        raise RuntimeError("a Directory is installed here already")
+    _prepare(req, run)
+    run(["systemctl", "stop", UNIT])
+    run(["podman", "rm", "-f", NAME])
+    run(["podman", "volume", "rm", VOLUME])
+    run(["podman", "volume", "create", VOLUME], check=True)
+    run(
+        ["podman", "create", "--name", NAME, "--userns=auto:size=65536",
+         "--volume", f"{VOLUME}:/data:Z", req.image],
+        check=True, timeout=1200,
+    )  # fmt: skip
+    try:
+        found = run(
+            ["podman", "inspect", "--format", "{{json .HostConfig.IDMappings}}", NAME], check=True
+        )
+    finally:
+        run(["podman", "rm", "-f", NAME])
+    idmap = [str(x) for x in (json.loads(found.stdout or "null") or {}).get("UidMap") or []]
+    return {"volume": VOLUME, "idmap": idmap}
+
+
+def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
+    _prepare(req, run)
+    if not any(_mountpoint(run, VOLUME).iterdir()):
+        raise RuntimeError("the data volume is empty: nothing is started from it")
+    # From here the realm is the one in the volume, as after an installation.
+    INSTALLED.parent.mkdir(parents=True, exist_ok=True)
+    INSTALLED.write_text(json.dumps({"fqdn": req.fqdn, "at": time.time()}) + "\n")
+    _write(QUADLET, quadlet(req, bootstrap=False, image=req.image))
+    run(["systemctl", "daemon-reload"], check=True)
+    run(["systemctl", "reset-failed", UNIT])
+    run(["systemctl", "start", "--no-block", UNIT], check=True)
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    return {"state": "healthy", "ca_pem": ca_pem(run)}
+
+
+def restore_data(req: Request, run: Run) -> dict[str, Any]:
+    """`ipa-restore --data` of the data-only backup that lies in the backups' volume."""
+    if not INSTALLED.exists() or not healthy(run):
+        raise RuntimeError("the Directory is not installed and healthy here")
+    source = _mountpoint(run, BACKUP_VOLUME)
+    name = str(json.loads((source / "backup.json").read_text()).get("name"))
+    if not BACKUP_NAME.fullmatch(name):
+        raise RuntimeError("this is not a backup of the Directory")
+    ipa = _mountpoint(run, VOLUME) / "var/lib/ipa"
+    folder = ipa / "backup" / name
+    owner = ipa.stat()
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        for item in (source / "ipa-data").iterdir():
+            if item.is_file() and not item.is_symlink():
+                shutil.copyfile(item, folder / item.name)
+        for path in (folder, *folder.iterdir()):
+            os.chown(path, owner.st_uid, owner.st_gid)
+        # With --unattended it wants the password as an argument, which others could read.
+        done = run(
+            ["podman", "exec", "-i", NAME, "ipa-restore", "--data", "--online",
+             f"/var/lib/ipa/backup/{name}"],
+            input=f"{req.manager_password.get_secret_value()}\nyes\n", timeout=1800,
+        )  # fmt: skip
+        if done.returncode != 0:
+            tail = " ".join((done.stderr or done.stdout).split())[-300:]
+            raise RuntimeError(f"ipa-restore failed: {tail or done.returncode}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return {"backup": name}
+
+
 def handle(
     req: Request, run: Run = _run, sleep: Callable[[float], None] = time.sleep
 ) -> dict[str, Any]:
     req = req.checked()
     if req.action == "install":
         return install(req, run, sleep)
+    if req.action == "prepare-restore":
+        return prepare_restore(req, run)
+    if req.action == "start-restored":
+        return start_restored(req, run, sleep)
+    if req.action == "restore-data":
+        return restore_data(req, run)
     if req.action == "stop":
         return stop(run)
     if req.action == "resume":
