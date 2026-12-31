@@ -1,0 +1,20 @@
+{
+ "A copy that used all it may would not fit in the free memory of {host}. It is tried all the same.": {
+  "de": "Eine Kopie, die alles belegt, was sie darf, würde nicht in den freien Speicher von {host} passen. Sie wird trotzdem ausprobiert.",
+  "es": "Una copia que usara todo lo que puede no cabría en la memoria libre de {host}. Se prueba de todos modos.",
+  "fr": "Une copie qui utiliserait tout ce qui lui est permis ne tiendrait pas dans la mémoire libre de {host}. Elle est essayée quand même.",
+  "it": "Una copia che usasse tutto ciò che può non starebbe nella memoria libera di {host}. Viene provata comunque."
+ },
+ "{host} has {free} MB of memory free and {name} holds {used} MB, so there is no room for a copy to try it on. Free memory on {host} and try again.": {
+  "de": "{host} hat {free} MB Speicher frei, und {name} belegt {used} MB. Für eine Probekopie ist kein Platz. Gib Speicher auf {host} frei und versuche es erneut.",
+  "es": "{host} tiene {free} MB de memoria libre y {name} ocupa {used} MB, así que no hay sitio para una copia de prueba. Libera memoria en {host} e inténtalo de nuevo.",
+  "fr": "{host} a {free} Mo de mémoire libre et {name} en occupe {used} Mo : il n’y a pas de place pour une copie d’essai. Libérez de la mémoire sur {host} et réessayez.",
+  "it": "{host} ha {free} MB di memoria libera e {name} ne occupa {used} MB, quindi non c’è posto per una copia di prova. Libera memoria su {host} e riprova."
+ },
+ "{host} has {free} MB of memory free and {name} holds {used} MB, so there is no room for a copy to try it on. Free memory on {host}, or stop {name}, update it and start it again.": {
+  "de": "{host} hat {free} MB Speicher frei, und {name} belegt {used} MB. Für eine Probekopie ist kein Platz. Gib Speicher auf {host} frei, oder stoppe {name}, aktualisiere die App und starte sie wieder.",
+  "es": "{host} tiene {free} MB de memoria libre y {name} ocupa {used} MB, así que no hay sitio para una copia de prueba. Libera memoria en {host}, o detén {name}, actualízala y vuelve a iniciarla.",
+  "fr": "{host} a {free} Mo de mémoire libre et {name} en occupe {used} Mo : il n’y a pas de place pour une copie d’essai. Libérez de la mémoire sur {host}, ou arrêtez {name}, mettez-la à jour puis redémarrez-la.",
+  "it": "{host} ha {free} MB di memoria libera e {name} ne occupa {used} MB, quindi non c’è posto per una copia di prova. Libera memoria su {host}, oppure ferma {name}, aggiornala e avviala di nuovo."
+ }
+}

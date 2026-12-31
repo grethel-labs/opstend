@@ -75,7 +75,7 @@ class LiveTools:
         return vulndata.connection_action(self.draft or self._adapter())
 
     async def try_copy(self, specs: list[ProbeSpec]) -> TrialResult:
-        from opstend.workloads.update_ops import NoVerdict
+        from opstend.workloads.update_ops import NoMemoryVerdict, NoVerdict
 
         backend: Any = self.rt.backend
         ops = backend.backup_ops()
@@ -107,7 +107,8 @@ class LiveTools:
         except NoVerdict as exc:
             # Another node stayed away. Counted, so that it is not reviewed without end.
             adapter = self.review.to_version if self.review.kind == "adapter" else ""
-            await ops.interrupted(self.w.id, self.review.images, exc.reason, adapter)
+            if not isinstance(exc, NoMemoryVerdict):
+                await ops.interrupted(self.w.id, self.review.images, exc.reason, adapter)
             raise NotNow(said(exc)) from exc
         except Exception as exc:
             # The new version did not fail: the trial could not be made now (the

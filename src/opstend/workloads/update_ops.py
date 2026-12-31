@@ -27,7 +27,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend import i18n
-from opstend.adapters.runner import CommandError
+from opstend.adapters.runner import CommandError, Runner
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
@@ -45,6 +45,7 @@ from opstend.workloads import (
     redefine,
     requirements,
     runtime_resume,
+    sizing,
     stored_adapters,
     updates,
 )
@@ -72,6 +73,17 @@ _TMPFS_NOTE = re.compile(
 )
 
 
+async def _available_mb(runner: Runner) -> int | None:
+    """The memory a host has free right now, as its kernel counts it; None when unread."""
+    try:
+        res = await asyncio.wait_for(runner.run(["cat", "/proc/meminfo"], check=False), 5)
+    except Exception as exc:  # a host that does not answer, however it fails
+        log.info("could not read the free memory: %s", exc)
+        return None
+    found = re.search(r"^MemAvailable:\s+(\d+) kB$", res.stdout, re.M)
+    return int(found[1]) // 1024 if res.code == 0 and found else None
+
+
 class NotTried(Untouched):
     """The data could not be copied, because another node stayed away: nothing was tried,
     nothing changed, and nothing is known about the change. `reason` is for people."""
@@ -87,6 +99,16 @@ class NotTried(Untouched):
         self.reason = reason
 
 
+class NoMemoryNow(NotTried):
+    """The server has no memory for a copy beside the running application just now. That
+    passes: it is not counted against the version or towards giving up (`updates.TRIES`)."""
+
+
+# What a copy takes beyond what the application holds at rest: its helpers and a first
+# start. Free memory as the host counts it already includes what its cache gives back.
+MEMORY_RESERVE_MB = 256
+
+
 class NoVerdict(Untouched):
     """The same for an update: it says nothing against the new version."""
 
@@ -99,6 +121,10 @@ class NoVerdict(Untouched):
             )
         )
         self.reason = reason
+
+
+class NoMemoryVerdict(NoVerdict):
+    """`NoMemoryNow` of an update."""
 
 
 def _with(first: str, then: str) -> str:
@@ -277,11 +303,6 @@ class UpdateOps(BackupOps):
         """Update to `images`, tried on a copy first. `untried`, `without_trial`: see `change`. `only_try`:
         a review (`workloads.reviews`): only the copy, see `change`."""
         current = self.updatable(workload_id)
-        built, pulled = await self._from_source(current, images)
-        try:
-            target = updates.updated(built, pulled)
-        except ValueError as exc:
-            raise RuntimeError(i18n.said(exc)) from exc
         # The preview named exact images; a tag that moved since means another version.
         if moved := await updates.moved(images, self.registry or Registry()):
             raise RuntimeError(
@@ -292,6 +313,13 @@ class UpdateOps(BackupOps):
                     versions=", ".join(moved),
                 )
             )
+
+        await self._room_for_a_copy(current, untried)
+        built, pulled = await self._from_source(current, images)
+        try:
+            target = updates.updated(built, pulled)
+        except ValueError as exc:
+            raise RuntimeError(i18n.said(exc)) from exc
 
         async def failed(reason: str, no_trial: bool) -> None:
             await self._failed(current.id, images, reason, no_trial=no_trial)
@@ -383,6 +411,7 @@ class UpdateOps(BackupOps):
                     "Nothing was changed."
                 )
             )
+        await self._room_for_a_copy(current, untried)
         base = redefine.stored(current)
         # What the new version requires is asked of the host itself before anything is made.
         side, host = self.side(current.host_id or "")
@@ -706,6 +735,56 @@ class UpdateOps(BackupOps):
         current = self.workload(workload_id)
         return current if current.state == WorkloadState.STOPPED else self.running(workload_id)
 
+    async def _memory_short(self, current: Workload, stoppable: bool) -> str:
+        """Why a copy does not fit beside the running application just now, "" where it
+        does or that cannot be told: only Podman says what its containers hold. Both
+        numbers are read now. `stoppable`: the change can also be made while it is stopped."""
+        # With a machine of its own, the copy gets another one: what that leaves is not read.
+        if current.state != WorkloadState.RUNNING or traits_of(current.runtime).own_machine:
+            return ""
+        side, host = self.side(current.host_id or "")
+        used = await sizing.used_now(side.runner, current)
+        free = await _available_mb(side.runner)
+        if free is None or set(used) != {s.name for s in current.services}:
+            return ""
+        holds = sum(used.values())
+        if free >= holds + MEMORY_RESERVE_MB:
+            return ""
+        said = {"host": host.name, "free": free, "name": current.name, "used": holds}
+        if stoppable:
+            return tr(
+                "{host} has {free} MB of memory free and {name} holds {used} MB, so there is "
+                "no room for a copy to try it on. Free memory on {host}, or stop {name}, "
+                "update it and start it again.",
+                **said,
+            )
+        return tr(
+            "{host} has {free} MB of memory free and {name} holds {used} MB, so there is no "
+            "room for a copy to try it on. Free memory on {host} and try again.",
+            **said,
+        )
+
+    async def _room_for_a_copy(self, current: Workload, untried: bool) -> None:
+        """Asked before an update builds or loads anything."""
+        if not untried and (short := await self._memory_short(current, stoppable=True)):
+            raise NoMemoryVerdict(short)
+
+    async def _say_if_limits_exceed(
+        self, current: Workload, target: Workload, side: Side, host: str
+    ) -> None:
+        if self.say is None or current.state != WorkloadState.RUNNING:
+            return
+        free = await _available_mb(side.runner)
+        if free is not None and target.resources.memory_mb > free:
+            await self.say(
+                tr(
+                    "A copy that used all it may would not fit in the free memory of {host}. "
+                    "It is tried all the same.",
+                    host=host,
+                ),
+                None,
+            )
+
     async def _judged(
         self,
         current: Workload,
@@ -719,6 +798,8 @@ class UpdateOps(BackupOps):
         may be a draft for the version offered."""
         try:
             return await self.change(current, target, **how)
+        except NoMemoryNow as exc:
+            raise NoMemoryVerdict(exc.reason) from exc
         except NotTried as exc:
             if not how.get("only_try"):
                 await self.interrupted(current.id, images, exc.reason, adapter)
@@ -771,8 +852,16 @@ class UpdateOps(BackupOps):
         Returns `{"outcome", "no_trial"}`; `failed` is not
         called, since nothing was attempted on the application.
         """
-        side, _host = self.side(current.host_id or "")
+        side, host = self.side(current.host_id or "")
         stopped = current.state == WorkloadState.STOPPED
+        # Asked first, so that nothing is touched where the answer is no.
+        gap = (skip if untried else "") or backups.no_sandbox(current)
+        if not gap and (short := await self._memory_short(current, stoppable=False)):
+            if not untried:
+                raise NoMemoryNow(short)
+            gap = short  # a person said yes to a change without its trial
+        elif not gap:
+            await self._say_if_limits_exceed(current, target, side, host.name)
         # Going back means these exact images, not whatever their tags point to later.
         current.pins = {**current.pins, **await updates.pins(current, side.runner)}
         await self._put(current)
@@ -792,7 +881,6 @@ class UpdateOps(BackupOps):
         target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
-        gap = (skip if untried else "") or backups.no_sandbox(current)
         sealed = backups.sealed_copy(current)
         if sealed and without_trial and untried and not only_try:
             gap = tr("It was asked for without a trial.")

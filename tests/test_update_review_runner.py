@@ -384,6 +384,27 @@ async def test_a_review_cut_off_by_another_node_is_not_made_without_end(rt, monk
     assert counted == [("kuma", {"app": NEW}, "b stayed away.", "2.1" if kind == "adapter" else "")]
 
 
+async def test_a_review_without_memory_for_a_copy_is_not_counted(rt, monkeypatch):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.steps import NotNow
+    from opstend.workloads.reviews.tools import LiveTools
+    from opstend.workloads.update_ops import NoMemoryVerdict
+
+    class Ops:
+        async def update(self, *_a, **_k):
+            raise NoMemoryVerdict("a has 1 MB free.")
+
+        async def interrupted(self, *what):
+            raise AssertionError("short memory passes; it must not use up the reviews")
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW}), w)
+    with pytest.raises(NotNow, match="1 MB free"):
+        await tools.try_copy([])
+
+
 async def test_a_takeover_that_could_not_be_tried_is_reviewed_again(rt):
     reviews, rid = await _passed(rt)
     _job(rt, "failed", f"app-update-review:{rid}")
