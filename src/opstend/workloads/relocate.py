@@ -152,6 +152,9 @@ class Target:
     unreach: Callable[[], Awaitable[None]] | None = None
     devices: list[HostDevice] = field(default_factory=list)
     peers: dict[str, Workload] = field(default_factory=dict)
+    # The machine that could not be taken away again (`Relocation.guest`), and why.
+    left: dict[str, Any] = field(default_factory=dict)
+    left_why: str = ""
 
 
 # --- the preview -----------------------------------------------------------------------
@@ -509,7 +512,13 @@ async def relocate(
                 left.append("units")
                 log.warning("removing the new units of %s failed: %s", current.id, exc)
         if made and target.discard is not None:
-            await target.discard(True)
+            try:
+                await target.discard(True)
+            except Exception as exc:  # the old place comes back in any case
+                left.append("machine")
+                target.left = dict(target.workload.guest or {})
+                target.left_why = said(exc, 300)
+                log.warning("the machine made for %s stays: %s", current.id, said(exc, 200))
 
     async def still_reached() -> None:
         """After the new place went: on the same host its forwarders have the names of the

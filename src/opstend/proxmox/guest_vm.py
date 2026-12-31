@@ -66,7 +66,8 @@ class Request(BaseModel):
     host_key_public: str = ""
     setup_key: str = ""
     mac: str = ""  # remove: the network card of the VM that is meant
-    # create: which application of which fleet the VM is made for, kept in its description.
+    # create: which application of which fleet the VM is made for, kept in its description;
+    # remove_unfinished: whose it has to be.
     app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
     fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
     # create: the job that asks, noted on the VM so that a later leader knows its own (#966)
@@ -166,12 +167,14 @@ def snippet_path(folder: Path, vmid: int) -> Path:
     return folder / "snippets" / f"opstend-vm-{vmid}.yaml"
 
 
+def _tagged(run: Run) -> list[dict[str, Any]]:
+    """The VMs OpsTend made, anywhere in the Proxmox cluster."""
+    found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+    return [r for r in found if TAG in str(r.get("tags") or "").split(";")]
+
+
 def ours(run: Run) -> set[int]:
-    return {
-        int(r["vmid"])
-        for r in shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
-        if TAG in str(r.get("tags") or "").split(";")
-    }
+    return {int(r["vmid"]) for r in _tagged(run)}
 
 
 def next_id(req: Request, run: Run) -> int:
@@ -265,6 +268,14 @@ def finish(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid}
 
 
+def _marks(config: dict[str, Any]) -> dict[str, str]:
+    """Which application of which fleet the VM's description names (an older VM: neither)."""
+    first = unquote(str(config.get("description") or "")).split("\n")[0]
+    said = dict(part.strip().split(" ", 1) for part in first.split(";")[1:] if " " in part.strip())
+    named = (("application", "app"), ("fleet", "fleet"))
+    return {key: said[word] for word, key in named if word in said}
+
+
 def _holder(run: Run, vmid: int) -> dict[str, Any] | None:
     """The VM or container that has this number now."""
     found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
@@ -288,19 +299,10 @@ def look(req: Request, run: Run) -> dict[str, Any]:
         return {"exists": False}
     node = str(held.get("node") or "")
     config = _config(run, vmid, node) if held.get("type") != "lxc" else {}
-    said = dict(
-        part.strip().split(" ", 1)
-        for part in unquote(str(config.get("description") or "")).split("\n")[0].split(";")[1:]
-        if " " in part.strip()
-    )
     return {
         "exists": True,
         **({"vmid": vmid, "pve_node": node} if by_name else {}),
-        **{
-            key: said[word]
-            for word, key in (("application", "app"), ("fleet", "fleet"))
-            if word in said
-        },
+        **_marks(config),
         "ours": TAG in str(held.get("tags") or "").split(";"),
         "name": str(held.get("name") or ""),
         "mac": _mac(config),
@@ -349,10 +351,7 @@ def _one_of(name: str) -> Iterator[None]:
 
 def _same_name(name: str, run: Run) -> list[dict[str, Any]]:
     """The VMs OpsTend made that carry this name, anywhere in the Proxmox cluster."""
-    found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
-    return [
-        r for r in found if r.get("name") == name and TAG in str(r.get("tags") or "").split(";")
-    ]
+    return [r for r in _tagged(run) if r.get("name") == name]
 
 
 def _unfinished(run: Run, held: dict[str, Any]) -> bool:
@@ -380,6 +379,15 @@ def create_one(req: Request, run: Run, read_meminfo: Callable[[], str],
         return create(req, run, read_meminfo, read_resolv, second)
 
 
+def _is_whose(req: Request, marks: dict[str, str]) -> bool:
+    """Not another application's or another fleet's. An older VM names neither, and an older
+    leader asks for neither."""
+    return all(
+        not wanted or marks.get(key, wanted) == wanted
+        for key, wanted in (("app", req.app), ("fleet", req.fleet))
+    )
+
+
 def remove_unfinished(req: Request, run: Run) -> dict[str, Any]:
     vmid = int(req.vmid or 0)
     with _one_of(req.name):
@@ -390,6 +398,7 @@ def remove_unfinished(req: Request, run: Run) -> dict[str, Any]:
             held is None
             or held.get("node") != run(["hostname"]).strip()
             or not _unfinished(run, held)
+            or not _is_whose(req, _marks(_config(run, vmid)))
         ):
             raise RuntimeError(f"VM {vmid} is not an unfinished VM of {req.name}: not removed")
         return remove(req.model_copy(update={"mac": ""}), run)
@@ -450,6 +459,12 @@ def handle(
         return finish(req, run)
     if req.action == "look":
         return look(req, run)
+    if not req.name and not req.mac:
+        # An older leader takes back what it has just made and names only the number: that
+        # is enough while the VM was never through its first start.
+        held = next((r for r in _tagged(run) if int(r["vmid"]) == req.vmid), None)
+        if held is not None and not _unfinished(run, held):
+            raise RuntimeError(f"which VM is meant by number {req.vmid} was not said: not removed")
     return remove(req, run)
 
 

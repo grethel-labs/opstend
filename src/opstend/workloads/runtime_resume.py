@@ -148,10 +148,24 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
             elif after.guest:  # no data in it: it goes, or its name is taken for good
                 discard = True
         else:
-            await _remove_new(ops, after)
+            try:
+                await _remove_new(ops, after)
+            except Exception as exc:
+                if isinstance(exc, StillRuns) or not after.guest:
+                    raise
+                # Nothing ever ran in that machine: it waits, the application does not.
+                log.warning("the machine made for %s stays: %s", mark.id, said(exc, 200))
+                left = tr(
+                    "The virtual machine made for the move is still there on {host}. "
+                    "“Clean up” removes it.",
+                    host=name_of(ops.store, before.host_id or ""),
+                )
+                notes += [left, said(exc, 300)]
+                record = _relocation(mark, relocate.State.LEFT, left)
+                record.never_used = True
     elif traits_of(after.runtime).own_machine:
-        said, record = await _begun(ops, mark, before, after)
-        notes.append(said)
+        text, record = await _begun(ops, mark, before, after)
+        notes.append(text)
     await _start(ops, before, running=mark.was_running)
     state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
     cut = tr("A move was cut off.")

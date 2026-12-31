@@ -31,5 +31,4 @@ workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the def
 workloads/relocate_offers.py | - | 1 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/relocate_offers.py | Answer | 1 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/relocate_offers.py | offers | 3 | stays: the offer is this one move, from Podman to Proxmox containers
-workloads/removal.py | _machine | 1 | stage 1: one contract for making and running a machine
 workloads/silent_machine.py | _move | 1 | stage 1: one contract for making and running a machine

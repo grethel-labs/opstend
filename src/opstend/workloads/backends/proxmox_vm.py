@@ -51,17 +51,6 @@ class PveApi(Protocol):
     async def wait_task(self, node: str, upid: str) -> None: ...
 
 
-async def remove_on_server(fleet: Any, server: str, request: dict[str, Any]) -> None:
-    """Have the server destroy a machine. A server not yet updated refuses the network
-    card it does not know; it is then asked without, and decides as it did before."""
-    try:
-        await fleet.on_server(server, request, 300)
-    except JobError as exc:
-        if "invalid request: mac" not in str(exc):
-            raise
-        await fleet.on_server(server, {k: v for k, v in request.items() if k != "mac"}, 300)
-
-
 @dataclass(frozen=True)
 class Guest:
     """The guest of one application."""
@@ -151,11 +140,20 @@ def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
 # The tag OpsTend gives its VMs (`proxmox.guest_vm.TAG`) and their two disks.
 TAG = "opstend-vm"
 DISKS = ("scsi0", "scsi1")
+CARD = r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"  # in the settings of its network card
 
 
 def job_line(job_id: str) -> str:
     """The line in a VM's notes that says which job made it (`proxmox.guest_vm`)."""
     return f"Job: {job_id}"
+
+
+def _is_for(described: str, app: str, fleet: str) -> bool:
+    """Whether the description names no other application and no other fleet. A machine of an
+    older version names neither."""
+    said = [p.strip().partition(" ") for p in described.split(";")[1:]]
+    wanted = {"application": app, "fleet": fleet}
+    return all(value == wanted[word] for word, _, value in said if wanted.get(word))
 
 
 class ProxmoxVmBackend(vm.GuestBackend):
@@ -169,11 +167,13 @@ class ProxmoxVmBackend(vm.GuestBackend):
         fleet: vm.Fleet | None,
         *,
         rt: Any = None,
+        fleet_id: str = "",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(fleet)
         self._api, self.rt, self._sleep, self._clock = api, rt, sleep, clock
+        self.fleet_id = fleet_id  # what the machines of this fleet say they belong to
 
     @property
     def api(self) -> PveApi:
@@ -289,9 +289,11 @@ class ProxmoxVmBackend(vm.GuestBackend):
                     where = f"/nodes/{r.get('node')}/qemu/{vmid}/config"
                     config = await adapter.get(where) or {}
                 made = re.search(r"ctime=(\d+)", str(config.get("meta") or ""))
-                card = re.search(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", str(config.get("net0")))
+                card = re.search(CARD, str(config.get("net0")))
                 sizes = (re.search(r"size=(\d+)G", str(config.get(d) or "")) for d in DISKS)
                 notes = str(config.get("description") or "").splitlines()
+                # Made by another fleet, or for another application: not one of `w`.
+                ours = ours and _is_for(notes[0] if notes else "", w.id, self.fleet_id)
                 start = job_line("")
                 job = next((n[len(start) :] for n in notes if n.startswith(start)), "")
                 found.append(
@@ -311,7 +313,10 @@ class ProxmoxVmBackend(vm.GuestBackend):
         return str(guest.get("vmid") or "")
 
     async def remove_unfinished(self, w: Workload, server: str, ref: int | str) -> None:
-        request = {"action": "remove_unfinished", "vmid": int(ref), "name": vm.guest_name(w)}
+        request = {
+            "action": "remove_unfinished", "vmid": int(ref), "name": vm.guest_name(w),
+            "app": w.id, "fleet": self.fleet_id,
+        }  # fmt: skip
         await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
 
     async def wait_address(
@@ -375,6 +380,8 @@ class ProxmoxVmBackend(vm.GuestBackend):
         that itself, so a VM that does not answer goes too."""
         if not purge:
             try:
+                if await self._is_another(guest):
+                    return False  # its own is gone, and nothing of that can run or start
                 await self.shutdown(guest)
                 state = await self.state(guest)
             except Exception as exc:
@@ -392,8 +399,14 @@ class ProxmoxVmBackend(vm.GuestBackend):
             return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
-        await remove_on_server(self.fleet, guest.server, request)
+        await self.fleet.on_server(guest.server, request, 300)
         return False
+
+    async def _is_another(self, guest: Guest) -> bool:
+        """Whether the number was given to another machine since: that one is left alone."""
+        config = await self.api.get(f"{self._path(guest)}/config")
+        card = re.search(CARD, str((config or {}).get("net0") or ""))
+        return bool(guest.mac and card) and card.group(0).lower() != guest.mac.lower()  # type: ignore[union-attr]
 
     async def _is_gone(self, exc: Exception, guest: Guest) -> bool:
         """Whether the machine is nowhere any more: the server has no such number and
@@ -474,6 +487,16 @@ class ProxmoxVmBackend(vm.GuestBackend):
         await self.boot(guest)
 
 
+# What names a machine by more than its number. A server that does not know the action, or
+# one of the fields, refuses the request before it does anything.
+IDENTIFIED = ("look", "remove", "remove_unfinished")
+
+
+class TooOld(JobError):
+    """A server's OpsTend does not know how to make sure which machine is meant. It is not
+    asked for less then: it would go by the number alone."""
+
+
 class RuntimeFleet:
     """`Fleet` on the running OpsTend node: the fixed command on the server, the SSH join
     and the node's removal, as the Directory's VM does them."""
@@ -497,6 +520,15 @@ class RuntimeFleet:
         try:
             return await directory_vm.on_server(self.rt, server, request, timeout, self.command)
         except JobError as exc:
+            if request["action"] in IDENTIFIED and "invalid request: " in str(exc):
+                node = self.rt.store.get("node", server) or {}
+                raise TooOld(
+                    tr(
+                        "Update OpsTend on {server} first, then try again: its version cannot "
+                        "make sure which virtual machine is meant.",
+                        server=str(node.get("name") or server),
+                    )
+                ) from exc
             # An OpsTend there that does not know the job yet refuses the whole request
             # before it does anything: ask again without it.
             if "job" not in request or "invalid request: job" not in str(exc):
@@ -540,5 +572,6 @@ def backend(context: dict[str, Any]) -> ProxmoxVmBackend:
     """For the runtime registry. `context["rt"]` (the running `Runtime`) gives it the
     Proxmox API of a host and the fleet; without it the backend can still run the units of
     a guest that exists (they are Podman's) but offers no new VM."""
-    rt = context.get("rt")
-    return ProxmoxVmBackend(None, RuntimeFleet(rt) if rt is not None else None, rt=rt)
+    rt, fleet_id = context.get("rt"), str(context.get("fleet_id") or "")
+    fleet = RuntimeFleet(rt) if rt is not None else None
+    return ProxmoxVmBackend(None, fleet, rt=rt, fleet_id=fleet_id)

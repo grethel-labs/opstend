@@ -16,11 +16,11 @@ from urllib.parse import urlencode
 
 from opstend.cluster import follow
 from opstend.core import inflight
-from opstend.core.jobs import JobError
+from opstend.core.jobs import JobError, Untouched
 from opstend.i18n import tr
 from opstend.proxmox import on_node
 from opstend.workloads import lost
-from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
+from opstend.workloads.backends import known, libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.guests")
@@ -47,10 +47,26 @@ def _bridge(rt: Runtime, host_id: str) -> str:
     return str(found[0]["name"])
 
 
+def refuse_unknown(w: Workload, guest: dict[str, Any] | None = None) -> None:
+    """Of what a newer version made, this one cannot tell what the machine is, so it neither
+    starts, stops nor deletes it."""
+    for runtime in (w.runtime, str((guest or {}).get("kind") or "")):
+        if not known(runtime):
+            raise Untouched(
+                tr(
+                    "Nothing was changed: {name} runs in “{runtime}”, which this version of "
+                    "OpsTend does not know. Update OpsTend on every node, then try again.",
+                    name=w.name,
+                    runtime=runtime,
+                )
+            )
+
+
 def backend_of(rt: Runtime, w: Workload) -> Any:
     """The backend of the application's kind of virtual machine."""
+    refuse_unknown(w)
     build = proxmox_vm.backend if w.runtime == "proxmox-vm" else libvirt_vm.backend
-    return build({"rt": rt})
+    return build({"rt": rt, "fleet_id": lost.fleet_id(rt)})
 
 
 def size_of(w: Workload) -> vm.Size:
@@ -106,32 +122,43 @@ async def make(
     With `static` (a first installation) the machine gets the application's fixed address
     as its own; a move keeps passing it on as an additional one. `replaces`: the number of
     an unfinished VM of this application that the server removes first."""
+    refuse_unknown(w)
     server = _server_node(rt, host_id)
     mark = lost.mark_for(rt, server, w.id)
     guest: proxmox_vm.Guest | libvirt_vm.Guest
-    if w.runtime == "proxmox-vm":
-        adapter = rt.proxmox_adapter_for(host_id)
-        if adapter is None:
-            raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
-        await check_role(adapter)
-        pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
-        guest = await pve.provision(
-            w,
-            server=server,
-            **proxmox_place(rt, host_id),
-            bridge=_bridge(rt, host_id),
-            address=(w.address or "") if static else "",
-            gateway=w.gateway if static else "",
-            replaces=replaces,
-            log=log,
-            mark=mark,
-            moving=not static,
-        )
-    else:
-        name = str((rt.store.get("node", server) or {}).get("name") or server)
-        await libvirt_vm.containers_ready(rt.runner_for(server), name)
-        lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for, rt=rt)
-        guest = await lv.provision(w, server=server, log=log, mark=mark)
+    try:
+        if w.runtime == "proxmox-vm":
+            adapter = rt.proxmox_adapter_for(host_id)
+            if adapter is None:
+                raise JobError(
+                    tr("OpsTend has no access to the Proxmox VE API of this server yet.")
+                )
+            await check_role(adapter)
+            pve = proxmox_vm.ProxmoxVmBackend(
+                adapter, proxmox_vm.RuntimeFleet(rt), rt=rt, fleet_id=lost.fleet_id(rt)
+            )
+            guest = await pve.provision(
+                w,
+                server=server,
+                **proxmox_place(rt, host_id),
+                bridge=_bridge(rt, host_id),
+                address=(w.address or "") if static else "",
+                gateway=w.gateway if static else "",
+                replaces=replaces,
+                log=log,
+                mark=mark,
+                moving=not static,
+            )
+        else:
+            name = str((rt.store.get("node", server) or {}).get("name") or server)
+            await libvirt_vm.containers_ready(rt.runner_for(server), name)
+            lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for, rt=rt)
+            guest = await lv.provision(w, server=server, log=log, mark=mark)
+    except BaseException as exc:
+        if left := getattr(exc, "left", None):
+            it = _begun(rt, w, host_id, left.get("vmid") or 0, str(left.get("mac") or ""))
+            exc.left_guest = it  # type: ignore[attr-defined]
+        raise
     try:
         await _machine_ready(rt, guest.host)
     except BaseException as exc:
@@ -140,6 +167,7 @@ async def make(
         except Exception as inner:
             log.warning("removing the guest of %s failed: %s", w.id, inner)
             exc.left_behind = True  # type: ignore[attr-defined]
+            exc.left_guest = {**guest.doc(), "kind": w.runtime}  # type: ignore[attr-defined]
         raise
     await inflight.tell("")
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
@@ -156,15 +184,20 @@ async def begun_by(rt: Runtime, w: Workload, host_id: str, job: str) -> dict[str
     its = [m for m in found if m.ours and m.here and m.job == job]
     if len(its) != 1 or not its[0].mac:
         return None
+    return _begun(rt, w, host_id, its[0].ref, its[0].mac)
+
+
+def _begun(rt: Runtime, w: Workload, host_id: str, ref: int | str, mac: str) -> dict[str, Any]:
+    """The record of a machine that was made for `w` and never handed over."""
     name = vm.guest_name(w)
     guest = {
-        "server": _server_node(rt, host_id), "name": name, "mac": its[0].mac, "address": "",
+        "server": _server_node(rt, host_id), "name": name, "mac": mac, "address": "",
         "node": f"node-{name}", "host": f"linux:{name}", "kind": w.runtime,
     }  # fmt: skip
     if not backend_of(rt, w).numbered:
         return {**guest, "domain": name}
     place = proxmox_place(rt, host_id)
-    return {**guest, "vmid": int(its[0].ref), "pve_node": place["pve_node"], "storage": ""}
+    return {**guest, "vmid": int(ref), "pve_node": place["pve_node"], "storage": ""}
 
 
 def server_host(rt: Runtime, guest: dict[str, Any]) -> str:
@@ -201,8 +234,13 @@ async def unmake(
     returns those applications' names (none when it was done). With `leaving`,
     `w` is being removed and does not keep the machine's node in the fleet; every other
     caller is refused while `w` is recorded on it."""
+    refuse_unknown(w, guest)
     if others := also_on(rt, w, guest):
         return others
+    if purge:  # before its node leaves the fleet
+        from opstend.workloads import removal
+
+        await removal.on_its_server(rt, w, guest)
     if guest.get("kind") == "proxmox-vm" or w.runtime == "proxmox-vm":
         # Deleting goes through the server itself, so it needs no API access.
         adapter = None if purge else _any_adapter(rt, guest)
@@ -273,6 +311,8 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
     if doc is None:
         raise JobError(tr("There is no application {id}.", id=params["workload"]))
     w = Workload.model_validate(params.get("definition") or doc)
+    if op in ("make", "boot", "unmake", "discard_machine", "removal", "drop_old"):
+        refuse_unknown(w, w.guest)
     if op == "forward":  # the host passes its ports on to the machine as they are now
         from opstend.workloads import guest_reach
 
@@ -331,10 +371,12 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         return {}
     if op == "unmake":
         if w.guest:
-            from opstend.workloads import guest_reach
+            from opstend.workloads import guest_reach, removal
 
-            await guest_reach.unreach(rt, w)
             purge = bool(params.get("purge"))
+            if purge and not also_on(rt, w, w.guest):  # before its ports are closed
+                await removal.on_its_server(rt, w, w.guest)
+            await guest_reach.unreach(rt, w)
             on: list[str] = []
             keep = {} if purge else {"still_starts": on}  # only a kept machine can
             shared = await unmake(rt, w, w.guest, purge=purge, leaving=purge, **keep)

@@ -14,7 +14,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Endpoint, Publication
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.workloads import backends, guest_forward, guest_reach
+from opstend.workloads import backends, guest_forward, guest_reach, removal
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
 from test_move import Host, position, workload
@@ -188,8 +188,13 @@ async def test_removing_the_application_closes_the_ports_on_the_host(monkeypatch
         log.append("unmake")
         return []
 
+    async def on_its_server(rt, w, guest):
+        log.append("look")
+
+    monkeypatch.setattr(removal, "on_its_server", on_its_server)
     monkeypatch.setattr(guest_reach.guests, "unmake", unmake)
     await guest_reach.guests.action(rt, "unmake", {"workload": w.id, "purge": True})
+    assert log.index("look") < position(log, "podman rm -f --time 0 mqtt-in-1883")
     assert position(log, "podman rm -f --time 0 mqtt-in-1883") < position(log, "unmake")
 
 
