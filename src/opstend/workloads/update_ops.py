@@ -48,7 +48,7 @@ from opstend.workloads import (
     stored_adapters,
     updates,
 )
-from opstend.workloads.backends import DEFAULT_RUNTIME, Unsupported, backend_for, runtime_of
+from opstend.workloads.backends import Unsupported, backend_for, traits_of
 from opstend.workloads.backends.proxmox_lxc import LxcError
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
@@ -1481,7 +1481,7 @@ class UpdateOps(BackupOps):
             raise RuntimeError(explain(outcome))
         # Running is not enough: the data must still be the application's to write. First,
         # so that unwritable data fails with its own sentence, not as a setting.
-        if runtime_of(target) == DEFAULT_RUNTIME:  # Podman: its own range per container
+        if traits_of(target.runtime).volumes_on_host:  # a user range of its own per container
             await manager.data_writable(target, side.runner)
         # Every start: also going back passes the values it had on again.
         await apply_settings.apply_all(target, side.runner, self.vault)

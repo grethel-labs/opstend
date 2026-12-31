@@ -219,8 +219,25 @@ def here(**changes):
         ({}, None, False),  # nobody to believe
         ({"host_id": "linux:b"}, [], False),
         ({"state": "stopped"}, [], False),
+        ({"runtime": "podman"}, [], True),
+        # Nothing of these is held back; "later" is one this version does not know.
+        ({"runtime": "proxmox-lxc"}, [], False),
+        ({"runtime": "proxmox-vm"}, [], False),
+        ({"runtime": "libvirt-vm"}, [], False),
+        ({"runtime": "later"}, [], False),
     ],
-    ids=["belongs here", "moved away", "no answer", "runs elsewhere", "stopped"],
+    ids=[
+        "belongs here",
+        "moved away",
+        "no answer",
+        "runs elsewhere",
+        "stopped",
+        "podman",
+        "proxmox-lxc",
+        "proxmox-vm",
+        "libvirt-vm",
+        "later",
+    ],
 )
 async def test_what_was_held_back_starts_once_it_belongs_here_after_all(
     tmp_path, monkeypatch, doc, answer, starts

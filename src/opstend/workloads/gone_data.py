@@ -22,7 +22,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import stored_adapters
-from opstend.workloads.backends import DEFAULT_RUNTIME, Unknown, backend_for, runtime_of
+from opstend.workloads.backends import Unknown, backend_for, traits_of
 from opstend.workloads.backups import KIND as BACKUPS
 from opstend.workloads.backups import OPSTEND, data_volumes, good_record, missing_data
 from opstend.workloads.models import Workload
@@ -173,7 +173,7 @@ async def survey(
             not w.has_data
             or not w.host_id
             or w.guest
-            or runtime_of(w) != DEFAULT_RUNTIME
+            or not traits_of(w.runtime).volumes_on_host
             or w.state not in ("running", "stopped", "failed")
             or w.id in busy
             or (runner := runner_of(w.host_id)) is None

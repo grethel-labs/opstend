@@ -424,7 +424,7 @@ async def _set_policies(
             unset.append(name)
     if not unset:
         return
-    if backend.name != "podman":
+    if not backend.traits.volumes_on_host:  # nothing is made anew beside its data
         raise RuntimeError(
             tr("It could not be set whether {name} starts with the machine.", name=unset[0])
         )

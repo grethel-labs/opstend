@@ -15,7 +15,7 @@ from typing import Any
 from opstend.adapters.runner import Runner
 from opstend.core.store import Store
 from opstend.workloads import bootgate
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import backend_for, traits_of
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.fence")
@@ -69,7 +69,7 @@ async def release(store: Store, host_id: str, runner: Runner, moved: Moved) -> N
         if doc["id"] in held - _released
         and doc.get("host_id") == host_id
         and doc.get("state") == "running"
-        and doc.get("runtime", "") in ("", "podman")  # nothing else was held back
+        and traits_of(str(doc.get("runtime") or "")).held_at_boot
     ]
     if not pending:
         return

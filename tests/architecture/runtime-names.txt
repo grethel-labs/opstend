@@ -3,8 +3,7 @@
 # Only gets shorter: strike with `python3 scripts/architecture.py --prune`.
 actions.py | LiveBackend._reshape | 1 | stage 1: images can be fetched ahead
 agent.py | - | 1 | stays: the name of a root command, not a runtime
-api/containers_api.py | chosen_runtime | 3 | stage 1: which runtime is preferred for a new application
-api/containers_api.py | runtimes_for | 1 | stage 1: offered before a host is chosen
+api/containers_api.py | chosen_runtime | 1 | stays: the stored form of the default runtime is empty
 api/workloads.py | made_on | 2 | stage 1: the backend says what an installation makes
 api/workloads.py | routes.preview | 1 | stage 1: the backend says what its isolation lacks
 api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished machine
@@ -12,12 +11,10 @@ cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
 cli.py | main | 1 | stays: the name of a root command, not a runtime
 directory_vm.py | _on_server | 1 | stays: the name of a root command, not a runtime
 entry/service.py | _udp_problem | 2 | stage 1: publishes UDP ports
-entry/service.py | overview | 1 | stage 1: the entry can load its configuration
 runtime.py | Runtime._fit_guest_networks | 1 | stage 1: the backend keeps its own firewall rules
 runtime.py | Runtime._fit_guest_ports | 1 | stage 1: the backend keeps its own firewall rules
 runtime.py | Runtime._heal_guest_images | 1 | stage 1: the backend mends its own records
 runtime.py | Runtime._watch_workloads | 1 | stage 1: the backend mends its own secret files
-selfmanage/workloads.py | lost_data | 1 | stage 1: user ranges of volumes can be checked
 web/src/components/RelocateDialog.tsx | - | 1 | stays: shows the name of a runtime to a person
 web/src/components/RelocationOffers.tsx | - | 1 | stage 1: the offer says where it leads
 web/src/pages/public/settings.tsx | - | 1 | stays: a person moves the entry to exactly this runtime
@@ -25,8 +22,6 @@ web/src/shop/InstallWizard.tsx | - | 5 | stage 1: takes a fixed address and a ga
 workloads/declined.py | failed_machine | 1 | stage 1: finds and replaces an unfinished machine
 workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewall rules
 workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
-workloads/fence.py | release | 1 | stage 1: held back at the start of the host
-workloads/gone_data.py | survey | 1 | stage 1: missing data can be seen from the host
 workloads/guest_images.py | heal | 1 | stage 1: the backend mends its own records
 workloads/guest_network.py | apply | 1 | stage 1: the backend keeps its own firewall rules
 workloads/guests.py | action | 1 | stage 1: one contract for making and running a machine
@@ -36,7 +31,6 @@ workloads/guests.py | unmake | 1 | stage 1: one contract for making and running 
 workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
 workloads/manager.py | address_refusal | 3 | stage 1: takes a fixed address and a gateway
 workloads/redefine.py | describe | 1 | stays: what an earlier version of one adapter did there; no backend knows
-workloads/relocate.py | _set_policies | 1 | stage 1: restart policies can be changed
 workloads/relocate_job.py | Relocate._target | 1 | stays: the stored form of the default runtime is empty
 workloads/relocate_job.py | Relocate.preview | 1 | stage 1: which address the machine gets
 workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the default runtime is empty
@@ -45,4 +39,3 @@ workloads/relocate_offers.py | Answer | 1 | stays: the offer is this one move, f
 workloads/relocate_offers.py | offers | 3 | stays: the offer is this one move, from Podman to Proxmox containers
 workloads/removal.py | _machine | 1 | stage 1: one contract for making and running a machine
 workloads/silent_machine.py | _move | 1 | stage 1: one contract for making and running a machine
-workloads/update_ops.py | UpdateOps._switch | 1 | stage 1: user ranges of volumes can be checked
