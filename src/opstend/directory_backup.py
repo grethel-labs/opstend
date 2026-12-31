@@ -50,7 +50,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME, IMAGE_VOLUME, VOLUME
-from opstend.i18n import joined, said, tr
+from opstend.i18n import joined, said, tr, trn
 from opstend.workloads import backups
 from opstend.workloads.backups import Backup, BackupKind, Format, VolumeCopy
 
@@ -64,8 +64,9 @@ TARGET = "system/directory-backup"
 DOC = "backups"  # directory/backups
 WORKLOAD = backups.DIRECTORY_DATA  # the backups are kept as those of this application
 FULL = backups.DIRECTORY_FULL  # and the copies of the whole state as those of this one
+# Their names inside the backups: of the data volume, and of the image it runs.
 FULL_VOLUME = "opstend-directory-realm-full-data"
-IMAGE_COPY = "opstend-directory-realm-full-image"  # the image it runs, in the same copy  # its name inside a backup
+IMAGE_COPY = "opstend-directory-realm-full-image"
 KEEP = 7
 KEEP_FULL = 2
 FULL_EVERY = timedelta(days=7)
@@ -198,7 +199,8 @@ def notices(rt: Runtime) -> list[Finding]:
             when=full.created_at,
         )
     )
-    failed = tr(
+    failed = trn(
+        "The last {count} try failed: {reason} It is now tried once a week.",
         "The last {count} tries failed: {reason} It is now tried once a week.",
         count=int(tried["failures"]),
         reason=str(tried.get("error") or ""),

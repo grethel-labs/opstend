@@ -131,6 +131,12 @@
   "fr": "Les {count} derniers essais ont échoué : {reason} L'essai a désormais lieu une fois par semaine.",
   "it": "Gli ultimi {count} tentativi sono falliti: {reason} Ora si riprova una volta alla settimana."
  },
+ "The last {count} try failed: {reason} It is now tried once a week.": {
+  "de": "Der letzte {count} Versuch ist fehlgeschlagen: {reason} Es wird jetzt einmal pro Woche versucht.",
+  "es": "El último {count} intento falló: {reason} Ahora se intenta una vez por semana.",
+  "fr": "Le dernier essai ({count}) a échoué : {reason} L'essai a désormais lieu une fois par semaine.",
+  "it": "L'ultimo {count} tentativo è fallito: {reason} Ora si riprova una volta alla settimana."
+ },
  "The newest data backup, of {when:%Y-%m-%d %H:%M}, lies only in {places}. Bring it back first (Settings, Storage, What is there), or restore without the newer data.": {
   "de": "Das neueste Datenbackup vom {when:%Y-%m-%d %H:%M} liegt nur in {places}. Hole es zuerst zurück (Einstellungen, Speicher, Was dort liegt) oder stelle ohne die neueren Daten wieder her.",
   "es": "La copia de datos más reciente, del {when:%Y-%m-%d %H:%M}, solo está en {places}. Recupérala primero (Ajustes, Almacenamiento, Qué hay) o restaura sin los datos más nuevos.",

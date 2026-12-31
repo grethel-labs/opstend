@@ -470,6 +470,9 @@ def export(
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
             if unchanged and not stat.S_ISDIR(kind):
                 continue
+            # Owner, mode and time only: no extended attributes or ACLs. Do not add ACLs
+            # as they are: they name host user ids, and a container with another id range
+            # cannot use them (FreeIPA's ipa-dnskeysyncd then does not start).
             member = tarfile.TarInfo(path)
             member.mode = stat.S_IMODE(kind)
             member.uid = to_container(info.st_uid, idmap)
