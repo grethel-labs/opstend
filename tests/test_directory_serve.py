@@ -153,3 +153,21 @@ def test_the_command_never_shows_a_password(vm, monkeypatch, capsys):
 
 def test_the_agent_runs_it_as_root():
     assert "directory-serve" in agent.OPSTEND_COMMANDS
+
+
+def test_a_newer_pinned_image_never_moves_an_installed_directory_by_itself(vm):
+    older = "quay.io/freeipa/freeipa-server:almalinux-9@sha256:" + "a" * 64
+    directory_serve.INSTALLED.write_text("{}\n")
+    req = Request.model_validate({**INSTALL, "admin_password": "", "manager_password": ""})
+    directory_serve.QUADLET.write_text(
+        directory_serve.quadlet(req.checked(), bootstrap=False, image=older)
+    )
+    host = Host()
+    directory_serve.handle(req, host, lambda s: None)
+    assert f"Image={older}\n" in directory_serve.QUADLET.read_text()
+    assert not any(c[:2] == ["systemctl", "restart"] for c in host.calls)
+
+
+def test_a_new_directory_gets_the_mirrored_image_that_stays(vm):
+    """quay.io removes a digest once its tag is rebuilt; the Directory project's copy stays."""
+    assert directory_serve.IMAGE.startswith("ghcr.io/grethel-labs/directory-freeipa@sha256:")

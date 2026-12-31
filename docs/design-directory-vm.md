@@ -90,8 +90,9 @@ Root command `opstend directory-serve` on the Directory VM, with `action` set to
 
 - It prepares Podman with the existing `hostprep`.
 - It writes a Quadlet `directory-ipa.container`:
-  - the pinned image `quay.io/freeipa/freeipa-server:almalinux-9@sha256:…`, the same
-    one the Directory project pins;
+  - the pinned image `ghcr.io/grethel-labs/directory-freeipa@sha256:…`, the Directory
+    project's unchanged copy of FreeIPA's own (the registry it comes from removes old
+    ones). An installed Directory keeps the image it has;
   - host network, `--systemd=always`, a read-only root and a data volume;
   - `AddHost` pins the host name to the VM's address: by itself the name would also
     resolve to the link-local IPv6 address, which `ipa-server-install` refuses (found
