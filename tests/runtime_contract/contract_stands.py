@@ -22,6 +22,7 @@ from contract_podman import PodmanHost
 
 from opstend import libvirt_vm
 from opstend.adapters.runner import Result, Runner
+from opstend.console import command_for
 from opstend.proxmox import guest_vm, lxc_guest
 from opstend.workloads import backends
 from opstend.workloads.backends import vm
@@ -62,6 +63,15 @@ class Stand:
 
     async def back_again(self) -> None:
         """Wait until the machine answers after it was started."""
+
+    async def console(self, unit: str) -> list[str]:
+        """What the root agent runs for a person who opens a console in the unit."""
+        found: list[str] = self.backend.console_argv(unit, None)
+        return found
+
+    def called(self, unit: str) -> str:
+        """What that command calls the unit."""
+        return unit
 
 
 class PodmanStand(Stand):
@@ -193,6 +203,17 @@ class ProxmoxLxcStand(Stand):
         self.host = ContractLxcHost(tmp)
         self.backend = ProxmoxLxcBackend(lambda: [LxcFirewall(self.host)])  # type: ignore[list-item]
         self.runner = ServerRunner(self.host)
+
+    async def console(self, unit: str) -> list[str]:
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(lxc_guest, "real_ctx", lambda: self.host.ctx)
+            # The way the agent takes: it does not know what runs the unit.
+            found = command_for(f"container:{unit}")
+            assert found == await super().console(unit)
+            return found
+
+    def called(self, unit: str) -> str:
+        return str(lxc_guest.guest_of(self.host.ctx, unit)["vmid"])
 
     async def outside(self, w: Workload, path: str = "/") -> str | None:
         state = (await self.backend.states(self.runner, [app.UNIT])).get(app.UNIT)

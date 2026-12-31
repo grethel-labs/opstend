@@ -27,14 +27,20 @@ import pytest
 
 from opstend.workloads import backends, relocate_job
 from opstend.workloads.backends import Kind, UnitState, Unsupported
+from opstend.workloads.backends.podman import INTERACTIVE
 from opstend.workloads.move import Side
 
 CONTAINERS_ONLY = "OpsTend runs commands inside a Proxmox container, not beside it (run_one_off)"
 GAPS: dict[tuple[str, str], str] = {
     ("proxmox-lxc", "test_a_command_beside_the_service_sees_its_data"): CONTAINERS_ONLY,
-    ("proxmox-lxc", "test_a_console_can_be_opened"): "a Proxmox container has no console yet",
-    ("proxmox-lxc", "test_the_published_ports_can_be_listed"): "published_ports is missing",
-    ("proxmox-lxc", "test_a_volume_says_whose_it_is"): "volume_application is missing",
+    ("proxmox-lxc", "test_the_published_ports_can_be_listed"): (
+        "not needed: asked only to tell an application's own ports on the server from those "
+        "of others, and a Proxmox container opens none there"
+    ),
+    ("proxmox-lxc", "test_a_volume_says_whose_it_is"): (
+        "not needed: volume_exists finds a volume by OpsTend's own record of the container, "
+        "which names the application"
+    ),
     ("proxmox-lxc", "test_the_exit_code_of_a_stopped_unit_is_known"): "LXC does not keep it",
     # Only the warning before a lower memory limit asks; without it, it names the
     # adapter's suggestion alone. (VMs run Podman inside and can say it.)
@@ -338,7 +344,9 @@ def test_a_command_beside_the_service_sees_its_data(running: Application) -> Non
 
 
 def test_a_console_can_be_opened(running: Application) -> None:
-    assert app.UNIT in running.backend.console_argv(app.UNIT, None)
+    argv = running.do(running.stand.console(app.UNIT))
+    assert running.stand.called(app.UNIT) in argv
+    assert argv[-2:] == ["-c", INTERACTIVE], "a shell for a person"
 
 
 def test_the_image_is_known_by_its_digest(running: Application) -> None:

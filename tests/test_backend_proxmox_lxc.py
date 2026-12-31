@@ -78,6 +78,7 @@ def test_what_containers_cannot_do_yet_is_refused() -> None:
     w = workload()
     w.address = "10.0.0.9"
     assert "fixed address" in BACKEND.unavailable(w, HOST, store_with(GOOD))
+    assert BACKEND.why_not(backends.Can.FIXED_ADDRESS, w.name), "and it says so when asked"
     w = workload()
     w.services[0].nested_containers = True
     assert "containers of its own" in BACKEND.unavailable(w, HOST, store_with(GOOD))
@@ -138,12 +139,10 @@ def test_secrets_reach_the_agent_only_on_standard_input() -> None:
     assert "value-of" not in plan[0].stdin_text  # the plan itself stays clean
 
 
-def test_commands_of_other_backends_are_not_possible() -> None:
+def test_no_command_runs_beside_a_container() -> None:
     w = workload()
     with pytest.raises(Unsupported):
         BACKEND.one_off_args(w, w.services[0], ["x"], "n")
-    with pytest.raises(Unsupported):
-        BACKEND.console_argv("n", None)
 
 
 def test_removal_asks_for_the_purge_only_when_wanted() -> None:

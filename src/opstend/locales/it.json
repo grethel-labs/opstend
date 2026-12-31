@@ -34,7 +34,6 @@
  "A command is blocked, a permission is missing or the model declined.": "Un comando è bloccato, manca un'autorizzazione o il modello ha rifiutato.",
  "A command or a job failed.": "Un comando o un'operazione non è riuscito.",
  "A command or a job waits for your approval.": "Un comando o un'operazione attende la tua approvazione.",
- "A console in a Proxmox container is not offered: commands run in it only as one-off commands, checks and dumps.": "Una console in un container Proxmox non è offerta: dentro girano solo comandi singoli, controlli e dump.",
  "A container cannot be stopped from gaining rights through programs with special rights (no_new_privs): Proxmox does not allow the option. It has no capabilities beyond the adapter's, so such a program gains nothing.": "Un container non può essere frenato dall'ottenere diritti tramite programmi con diritti speciali (no_new_privs): Proxmox non permette l'opzione. Ha solo le capacità dell'adattatore, quindi un tale programma non guadagna nulla.",
  "A copy goes outside the fleet, encrypted, to {name} ({kind}).": "Una copia esce dalla flotta, cifrata, verso {name} ({kind}).",
  "A copy left by a cut-off move on {host} was removed; its data there was kept. Moving the application there again overwrites it.": "Una copia lasciata su {host} da uno spostamento interrotto è stata rimossa; i suoi dati lì sono stati conservati. Un nuovo spostamento lì li sovrascrive.",

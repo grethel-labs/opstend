@@ -415,7 +415,7 @@ def test_an_address_and_a_gateway_are_taken_or_refused(runtime: str):
         for gateway in GATEWAYS:
             w = later(runtime=runtime, address=address or None, gateway=gateway)
             said = manager.address_refusal(w, ["10.0.0.5"])
-            if runtime == "libvirt-vm" and address:
+            if runtime in ("libvirt-vm", "proxmox-lxc") and address:
                 expected = "A fixed address is not possible"
             elif gateway and (runtime != "proxmox-vm" or not address):
                 expected = "A gateway is only used with"

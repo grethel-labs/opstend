@@ -35,12 +35,6 @@
   "fr": "Les données d'un conteneur Proxmox ne peuvent pas être lues pendant qu'il fonctionne. Laissez {name} à l'arrêt pendant la copie de ses données, ou déplacez l'application vers Podman.",
   "it": "I dati di un container Proxmox non si possono leggere mentre è in funzione. Lascia {name} ferma mentre i suoi dati vengono copiati, oppure spostala su Podman."
  },
- "There is no console in a Proxmox container yet. Look at the log of {name}, or move it to Podman and open one there.": {
-  "de": "In einem Proxmox-Container gibt es noch keine Konsole. Sieh dir das Protokoll von {name} an, oder zieh die Anwendung zu Podman um und öffne dort eine.",
-  "es": "Todavía no hay consola en un contenedor de Proxmox. Mira el registro de {name}, o muévela a Podman y abre una allí.",
-  "fr": "Il n'y a pas encore de console dans un conteneur Proxmox. Consultez le journal de {name}, ou déplacez l'application vers Podman et ouvrez-en une là-bas.",
-  "it": "In un container Proxmox non c'è ancora una console. Guarda il registro di {name}, oppure sposta l'applicazione su Podman e aprine una lì."
- },
  "{name} runs in a virtual machine of its own, where it does not see the address a request comes from. Where it has to see it, install it with Podman.": {
   "de": "{name} läuft in einer eigenen virtuellen Maschine und sieht dort nicht, von welcher Adresse eine Anfrage kommt. Wenn das nötig ist, installiere die Anwendung mit Podman.",
   "es": "{name} funciona en una máquina virtual propia, donde no ve desde qué dirección llega una solicitud. Si necesita verla, instálala con Podman.",
