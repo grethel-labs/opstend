@@ -388,6 +388,9 @@ async def run_full(rt, monkeypatch, fleet, ca="a" * 64):
             JobState.SUCCEEDED, JobState.FAILED, JobState.ROLLED_BACK
         ):  # fmt: skip
             await asyncio.sleep(0.01)
+        # Its target is free only once its task ended: the next job would not start before.
+        while job.id in rt._active:
+            await asyncio.sleep(0.01)
     return rt.engine.get(job.id)
 
 
