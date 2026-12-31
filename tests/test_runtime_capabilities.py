@@ -70,12 +70,10 @@ PODMAN = only("podman")  # also what an empty name stands for
 
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
-    ("api/workloads.py", "routes.stage"): [PVE, PVE],
     ("runtime.py", "Runtime._fit_guest_networks"): [FIREWALL],
     ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
     ("runtime.py", "Runtime._heal_guest_images"): [LXC],
     ("runtime.py", "Runtime._watch_workloads"): [LXC],
-    ("workloads/declined.py", "failed_machine"): [PVE],
     ("workloads/entry_ports.py", "apply"): [FIREWALL],
     ("workloads/entry_ports.py", "refusal"): [FIREWALL],
     ("workloads/guest_images.py", "heal"): [LXC],
@@ -84,7 +82,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guests.py", "backend_of"): [PVE],
     ("workloads/guests.py", "make"): [PVE],
     ("workloads/guests.py", "unmake"): [PVE, PVE],
-    ("workloads/lost.py", "asker"): [PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
 }
 # Read otherwise: the web app, which gets the answers from the API.

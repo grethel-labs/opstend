@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.core.jobs import JobState
 from opstend.logtext import one_line
 from opstend.workloads import guests, kept
-from opstend.workloads.backends import vm
+from opstend.workloads.backends import traits_of, vm
 from opstend.workloads.models import Workload, WorkloadState
 
 if TYPE_CHECKING:
@@ -53,8 +53,7 @@ async def discard(rt: Runtime, workload_id: str) -> bool:
 def failed_machine(rt: Runtime, doc: dict[str, Any] | None) -> bool:
     """A first installation into a virtual machine that failed and left nothing in OpsTend:
     no machine, no data, no job that could still start it. `machine_gone` asks the server."""
-    # libvirt: a failed installation is discarded first, which takes such a machine along.
-    if doc is None or doc.get("runtime") != "proxmox-vm":
+    if doc is None or not traits_of(str(doc.get("runtime") or "")).replaces_unfinished:
         return False
     # A failed first installation stays a draft; `never_held_data` says a job has tried.
     unfinished = (WorkloadState.DRAFT, WorkloadState.FAILED)
@@ -102,22 +101,9 @@ async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:
     """The stopped VMs that already carry the name a new one of `w` gets. They may hold
     data (a removal or a move kept them, or a job ended late), so they stay; who
     approves the installation is told."""
-    adapter = rt.proxmox_adapter_for(host_id)
-    if adapter is None:
+    if not traits_of(w.runtime).own_machine:
         return []
-    try:
-        found = await adapter.get("/cluster/resources?type=vm")
-        name = vm.guest_name(w)
-        return sorted(
-            int(r["vmid"])
-            for r in found
-            if r.get("name") == name
-            and r.get("status") == "stopped"
-            and "opstend-vm" in str(r.get("tags") or "").split(";")
-        )
-    except Exception as exc:
-        log.info("asking for the machines of %s failed: %s", one_line(w.id), one_line(exc))
-        return []
+    return list(await guests.backend_of(rt, w).stopped(w, host_id))
 
 
 async def replace(rt: Runtime, doc: dict[str, Any]) -> None:

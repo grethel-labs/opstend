@@ -3,7 +3,6 @@
 # Only gets shorter: strike with `python3 scripts/architecture.py --prune`.
 agent.py | - | 1 | stays: the name of a root command, not a runtime
 api/containers_api.py | chosen_runtime | 1 | stays: the stored form of the default runtime is empty
-api/workloads.py | routes.stage | 2 | stage 1: finds and replaces an unfinished machine
 cli.py | build_parser | 1 | stays: the name of a root command, not a runtime
 cli.py | main | 1 | stays: the name of a root command, not a runtime
 directory_vm.py | _on_server | 1 | stays: the name of a root command, not a runtime
@@ -15,7 +14,6 @@ web/src/components/RelocateDialog.tsx | - | 1 | stays: shows the name of a runti
 web/src/components/RelocationOffers.tsx | - | 1 | stage 1: the offer says where it leads
 web/src/pages/public/settings.tsx | - | 1 | stays: a person moves the entry to exactly this runtime
 web/src/shop/InstallWizard.tsx | - | 5 | stage 1: takes a fixed address and a gateway (the names shown stay)
-workloads/declined.py | failed_machine | 1 | stage 1: finds and replaces an unfinished machine
 workloads/entry_ports.py | apply | 1 | stage 1: the backend keeps its own firewall rules
 workloads/entry_ports.py | refusal | 1 | stage 1: the backend keeps its own firewall rules
 workloads/guest_images.py | heal | 1 | stage 1: the backend mends its own records
@@ -24,7 +22,6 @@ workloads/guests.py | action | 1 | stage 1: one contract for making and running 
 workloads/guests.py | backend_of | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | make | 1 | stage 1: one contract for making and running a machine
 workloads/guests.py | unmake | 1 | stage 1: one contract for making and running a machine
-workloads/lost.py | asker | 1 | stage 1: finds and replaces an unfinished machine
 workloads/redefine.py | describe | 1 | stays: what an earlier version of one adapter did there; no backend knows
 workloads/relocate_job.py | Relocate._target | 1 | stays: the stored form of the default runtime is empty
 workloads/relocate_job.py | Relocate.run | 1 | stays: the stored form of the default runtime is empty

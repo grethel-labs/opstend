@@ -1784,7 +1784,7 @@ def routes(
         replaces = 0  # the unfinished VM of a failed installation, removed by the job
         if failed and old is not None and old["id"] == w.id:
             gone = await declined.machine_gone(rt, old)
-            if not gone and w.runtime == "proxmox-vm":
+            if not gone and traits_of(w.runtime).replaces_unfinished:
                 replaces = int(await declined.unfinished_machine(rt, old, w.host_id) or 0)
             if not gone and not replaces:
                 raise HTTPException(
@@ -1796,11 +1796,9 @@ def routes(
                     ),
                 )
             await declined.replace(rt, old)
-        others: list[int] = []  # stopped VMs of the name that stay as they are
-        if w.runtime == "proxmox-vm":
-            stopped = await declined.stopped_machines(rt, w, w.host_id)
-            taken = (w.guest or {}).get("vmid")
-            others = [number for number in stopped if number not in (replaces, taken)]
+        stopped = await declined.stopped_machines(rt, w, w.host_id)
+        taken = (w.guest or {}).get("vmid")
+        others = [number for number in stopped if number not in (replaces, taken)]
         for name, value in values.items():
             if name in old_ones:  # the data was made with the old one: that one stays
                 continue

@@ -30,7 +30,7 @@ from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.logtext import one_line
-from opstend.workloads.backends import vm
+from opstend.workloads.backends import Traits, vm
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.guests")
@@ -160,6 +160,8 @@ class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
     name: str = NAME
+    command = COMMAND
+    traits: Traits = Traits(own_machine=True, restarts_crashed=True, replaces_unfinished=True)
 
     def __init__(
         self,
@@ -308,6 +310,26 @@ class ProxmoxVmBackend(vm.GuestBackend):
         except Exception as exc:
             raise vm.Unreachable(str(exc)) from exc
         return found
+
+    async def stopped(self, w: Workload, host_id: str) -> list[int]:
+        """The stopped VMs that already carry the name a new one of `w` gets. They may hold
+        data (a removal or a move kept them, or a job ended late), so they stay."""
+        adapter = self.rt.proxmox_adapter_for(host_id)
+        if adapter is None:
+            return []
+        try:
+            found = await adapter.get("/cluster/resources?type=vm")
+            name = vm.guest_name(w)
+            return sorted(
+                int(r["vmid"])
+                for r in found
+                if r.get("name") == name
+                and r.get("status") == "stopped"
+                and TAG in str(r.get("tags") or "").split(";")
+            )
+        except Exception as exc:
+            log.info("asking for the machines of %s failed: %s", one_line(w.id), one_line(exc))
+            return []
 
     def ref_of(self, guest: dict[str, Any]) -> str:
         return str(guest.get("vmid") or "")

@@ -20,7 +20,7 @@ from opstend.core.host_names import name_of
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import kept
-from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
+from opstend.workloads.backends import load, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
 Ask = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -66,10 +66,12 @@ def mark_for(rt: Any, server: str, workload_id: str) -> dict[str, str]:
 
 
 def asker(rt: Any, runtime: str) -> Ask:
-    command = proxmox_vm.COMMAND if runtime == "proxmox-vm" else libvirt_vm.COMMAND
+    backend: Any = load(runtime)  # of an application with a machine of its own
 
     async def ask(server: str, request: dict[str, Any]) -> dict[str, Any]:
-        return await proxmox_vm.RuntimeFleet(rt, command=command).on_server(server, request, 120)
+        return await proxmox_vm.RuntimeFleet(rt, command=backend.command).on_server(
+            server, request, 120
+        )
 
     return ask
 

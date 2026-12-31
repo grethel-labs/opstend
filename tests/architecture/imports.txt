@@ -296,7 +296,6 @@ workloads.isolation -> workloads.container_dns
 workloads.kept -> workloads.backends.vm
 workloads.kept -> workloads.plan
 workloads.lost -> libvirt_vm
-workloads.lost -> workloads.backends.libvirt_vm
 workloads.lost -> workloads.backends.proxmox_vm
 workloads.lost -> workloads.backends.vm
 workloads.made_machine -> workloads.backends.vm
