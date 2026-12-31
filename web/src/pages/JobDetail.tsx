@@ -127,6 +127,28 @@ function keyed(steps: Job["steps"]) {
   });
 }
 
+/** Prepares the update of these hosts again: a new rollout, which waits for its approval as
+ * any other. Not offered while one for them is open already. */
+function PrepareAgain({ hosts, blocked }: { hosts: string[]; blocked: string | null }) {
+  const t = useT();
+  const { data: open } = useData<Job[]>("/api/jobs?open=true");
+  if (!open || open.some((o) => o.steps.some((s) => s.action === "host.patch" && hosts.includes(String(s.params.host))))) return null;
+  async function prepare(): Promise<ActionResult> {
+    try {
+      const made = await api.post<Job>("/api/rollouts", { targets: hosts });
+      go(`/jobs/${made.id}`);
+      return { ok: true, job: made.id };
+    } catch (e) {
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
+  return (
+    <div className="row">
+      <Button id="job/prepare-again" name={t("Prepare the update again")} icon="refresh" effect="change" disabled={blocked ?? false} onPress={prepare} />
+    </div>
+  );
+}
+
 export function JobDetail({ id }: { id: string }) {
   const t = useT();
   const lang = useLang();
@@ -159,6 +181,9 @@ export function JobDetail({ id }: { id: string }) {
   }
   const underWay = ["running", "verifying"].includes(j.state);
   const heldUp = j.state === "failed" && j.steps.some((s) => Array.isArray(s.output?.in_the_way));
+  // A host update refused because applications came since, which a person prepares again.
+  const came = ["failed", "rolled_back"].includes(j.state) && j.steps.some((s) => Array.isArray(s.output?.apps_came));
+  const unpatched = came ? [...new Set(j.steps.filter((s) => s.action === "host.patch" && s.state !== "done").map((s) => String(s.params.host)))] : [];
   // A restart that waits for other work, or that the computer refused (#972).
   const restart = j.steps.length === 1 && j.steps[0].action === "host.reboot" && !j.steps[0].params.anyway
     && (Boolean(data.waits_for_computer) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
@@ -229,6 +254,7 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </div>
       )}
+      {canAct && unpatched.length > 0 && <PrepareAgain hosts={unpatched} blocked={blocked} />}
       {canAct && restart && (
         <div className="job-note" data-testid="restart-anyway">
           <Text id="restart-anyway" name={t("Restart without waiting")}>

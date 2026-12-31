@@ -38,6 +38,7 @@ type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Jo
   /** Installed before OpsTend told it where its SSH clones come from: what can be filled in. */
   clone_address?: Record<string, string> | null };
 
+const MOVES = ["workload.move", "workload.relocate", "workload.relocate_back"];
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
 /** For an application that did not install: a newer version of its adapter may be what it needs. */
 function NewerAdapter({ id, base, off, onUpdate }: { id: string; base: string; off: string | false | undefined; onUpdate: (version: string) => Promise<ActionResult> }) {
@@ -60,10 +61,13 @@ export function WorkloadDetail({ id }: { id: string }) {
   const lang = useLang();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
-  const flow = useJobFlow();
   const jobWord = useStateWord();
   const confirm = useConfirm("app-confirm");
   const { data } = useData<Detail>(`/api/workloads/${encodeURIComponent(id)}`);
+  // While a move is under way, its job holds the application: a refusal leads to it.
+  const holder = data?.jobs.find((j) => ["running", "verifying"].includes(j.state)
+    && j.steps.some((s) => MOVES.includes(s.action) && s.params.workload === id))?.id;
+  const flow = useJobFlow(undefined, holder);
   const [editNet, setEditNet] = useState(false);
   const [moving, setMoving] = useState(false);
   const [relocating, setRelocating] = useState(false);

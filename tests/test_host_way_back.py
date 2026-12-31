@@ -505,6 +505,7 @@ async def test_applications_that_appeared_since_the_preview_stop_the_update():
     done = await engine.run(job.id)
     assert done.state == JobState.FAILED and pve.taken == []
     assert "Other applications run on this machine" in done.steps[0].error
+    assert [x.output["apps_came"] for x in done.steps if "apps_came" in x.output] == [["blog"]]
 
 
 @pytest.mark.parametrize(("mode", "then"), [("security", "by itself"), ("manual", "Prepare the")])
@@ -525,6 +526,8 @@ async def test_an_application_that_came_since_stops_it_and_it_is_said_who_prepar
     assert done.state == JobState.FAILED and pve.taken == []
     assert "Blog" in done.steps[0].error and then in done.steps[0].error
     assert done.message == "A step failed. Nothing was changed."
+    # The page offers to prepare it again only where nobody else does.
+    assert done.steps[0].output.get("apps_came") == (["blog"] if mode == "manual" else None)
 
 
 async def test_the_preview_says_which_applications_stop_and_for_how_long():

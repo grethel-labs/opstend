@@ -21,7 +21,7 @@ from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
 from opstend.adapters.linux import ALWAYS_STARTED, parse_always_started
 from opstend.cluster import lent_votes
-from opstend.core.jobs import NOTE, Kept, Untouched
+from opstend.core.jobs import NOTE, Kept, StepFailed, Untouched
 from opstend.core.models import GuestState
 from opstend.i18n import joined, tr, trn
 from opstend.selfmanage import security_timing
@@ -177,12 +177,13 @@ class HostUpdates:
         others = sorted(set(wb.apps_on(self.store, host_id)) - set(wanted))
         if others:
             names = ", ".join(self._app_name(w) for w in others)
-            raise RuntimeError(
+            raise StepFailed(
                 tr(
                     "Other applications run on this machine than when this update was "
                     "prepared ({names}). Nothing was changed; prepare the update again.",
                     names=names,
-                )
+                ),
+                {"apps_came": others},  # the job's page offers to prepare it again
             )
         if not mine:
             before = {
@@ -361,7 +362,9 @@ class HostUpdates:
                 if by_hand
                 else tr("OpsTend prepares the update again by itself.")
             )
-            raise Untouched(joined([came, then], " "))
+            # Kept on the step for the job's page, which offers to prepare it again.
+            output = {"apps_came": sorted(running)} if by_hand else {}
+            raise Untouched(joined([came, then], " "), output)
         if not node:
             return
         if self._votes(node):

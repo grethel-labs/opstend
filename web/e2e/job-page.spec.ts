@@ -133,3 +133,57 @@ test("on a phone, that Zorec proposed a job is seen without scrolling", async ({
   await settled(page, "/jobs/lines-1");
   await expect(page.getByTestId("job-drafted")).toBeInViewport({ ratio: 1 });
 });
+
+test("a host update refused because applications came offers to prepare it again", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const patch = { title: "Update", effect: "Update", action: "host.patch", params: { host: "linux:a" }, state: "pending" };
+  const refused = { ...job, state: "failed", steps: [{ ...patch, action: "host.update_snapshot", state: "failed", output: { apps_came: ["blog"] } }, patch] };
+  let shown: unknown = refused;
+  let open: unknown[] = [];
+  const asked: unknown[] = [];
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: shown, events: [] } }));
+  await page.route("**/api/jobs?open=true", (route) => route.fulfill({ json: open }));
+  await page.route("**/api/rollouts", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...job, id: "lines-2" } });
+  });
+  await page.route("**/api/jobs/lines-2", (route) => route.fulfill({ json: { job: { ...job, id: "lines-2" }, events: [] } }));
+  const button = page.getByRole("button", { name: "Prepare the update again" });
+
+  // An older node says nothing about what came; a rollout under way is not doubled.
+  for (const [each, waiting] of [[{ ...refused, steps: [{ ...patch, state: "failed", output: {} }] }, []], [refused, [{ ...job, id: "other", steps: [patch] }]]] as const) {
+    shown = each;
+    open = [...waiting];
+    await page.goto("about:blank");
+    await settled(page, "/jobs/lines-1");
+    await expect(button).toHaveCount(0);
+  }
+
+  open = [];
+  await page.goto("about:blank");
+  await settled(page, "/jobs/lines-1");
+  expect((await sticksOut(page)).out).toEqual([]);
+  await button.click();
+  await expect(page).toHaveURL(/jobs\/lines-2/);
+  expect(asked).toEqual([{ targets: ["linux:a"] }]);
+});
+
+test("a refusal while the application is moved leads to the job that holds it", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const holding = { ...job, id: "move-1", state: "running", target: "workload/kuma", steps: [{ title: "Move", effect: "Move", action: "workload.move", params: { workload: "kuma" }, state: "running" }] };
+  let jobs: unknown[] = [];
+  await page.route("**/api/workloads/kuma", async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, jobs } });
+  });
+  await page.route("**/api/workloads/kuma/actions", (route) => route.fulfill({ status: 409, json: { detail: "The application is being moved right now." } }));
+  const link = page.getByRole("link", { name: "To the job" });
+  for (const [each, offered] of [[[{ ...holding, steps: [{ ...holding.steps[0], action: "workload.backup" }] }], 0], [[holding], 1]] as const) {
+    jobs = [...each];
+    await page.goto("about:blank");
+    await settled(page, "/apps/kuma");
+    await page.getByRole("button", { name: "Restart" }).click();
+    await expect(page.getByRole("dialog")).toContainText("being moved");
+    await expect(link).toHaveCount(offered);
+  }
+});
