@@ -280,13 +280,17 @@ async def _unnamed(
         return ""
     entries = await targets(toolbox, tool.name)
     chosen = next((e for e in entries if arguments.get("id") in (e.get("id"), e.get("name"))), None)
-    if chosen is None or chosen["id"] in found.alone:
+    if not entries:
+        return ""  # its check says what is wrong
+    if chosen is not None and (
+        chosen["id"] in found.alone or which.named(found.said, chosen["id"], entries)
+    ):
         return ""
-    if which.named(found.said, chosen["id"], entries):
-        return ""
-    taken = which.takes_away(tool.name, arguments)
+    # A button for something that is not there could only fail: the person chooses.
+    taken = chosen is None or which.takes_away(tool.name, arguments)
     pick = which.choices if taken else which.others
-    for entry in pick(found.said, chosen["id"], entries):
+    mine = chosen["id"] if chosen is not None else ""
+    for entry in pick(found.said, mine, entries):
         name = str(entry.get("name") or entry["id"])
         choice = {"label": name, "question": f"{found.question} ({name})"}
         if choice not in found.choices:
@@ -294,11 +298,13 @@ async def _unnamed(
     if taken:
         found.unsaid = True
         names = ", ".join(c["label"] for c in found.choices)
-        raise bridge.ToolError(
-            "No button was made: the person did not name which one. Ask which of these they "
-            f"mean: {names}."
+        why = (
+            f"there is no {str(arguments.get('id'))[:80]!r}"
+            if chosen is None
+            else "the person did not name which one"
         )
-    return str(chosen.get("name") or chosen["id"])
+        raise bridge.ToolError(f"No button was made: {why}. Ask which of these they mean: {names}.")
+    return str(chosen.get("name") or chosen["id"]) if chosen else ""
 
 
 def _own_title(tool: Tool, arguments: dict[str, Any]) -> str:

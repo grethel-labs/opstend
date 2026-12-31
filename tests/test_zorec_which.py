@@ -124,3 +124,12 @@ def test_choosing_one_names_it(client):
     question = "Stop the photo application for now. (Advisories)"
     _, said = ask(client, question, action("advisories", "stop"))
     assert len(said["actions"]) == 1 and not said["choices"]
+
+
+def test_no_button_for_an_application_that_is_not_there(client):
+    """A model made up the id "photo" in the lab: its button could only fail."""
+    model, said = ask(client, "Please restart the photo application", action("photo", "restart"))
+    assert said["actions"] == [] and "Which one do you mean?" in said["text"]
+    assert said["choices"]
+    result = next(m for m in model.chats[1]["messages"] if m["role"] == "tool")
+    assert "there is no 'photo'" in result["content"]
