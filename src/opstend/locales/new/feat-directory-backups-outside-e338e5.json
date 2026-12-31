@@ -35,6 +35,18 @@
   "fr": "Aucun nœud ne détient de sauvegarde des données plus récente.",
   "it": "Nessun nodo ha un backup dei dati più recente."
  },
+ "No node may keep the Directory's whole state: it holds the keys of the certificate authority, so only a node that is trusted in full gets it.": {
+  "de": "Kein Knoten darf den vollen Stand des Directory aufbewahren: Er enthält die Schlüssel der Zertifizierungsstelle, deshalb bekommt ihn nur ein voll vertrauter Knoten.",
+  "es": "Ningún nodo puede guardar el estado completo del Directory: contiene las claves de la autoridad de certificación, así que solo lo recibe un nodo de plena confianza.",
+  "fr": "Aucun nœud ne peut conserver l'état complet du Directory : il contient les clés de l'autorité de certification, seul un nœud de pleine confiance le reçoit.",
+  "it": "Nessun nodo può conservare lo stato completo del Directory: contiene le chiavi dell'autorità di certificazione, quindi lo riceve solo un nodo di piena fiducia."
+ },
+ "No node of your fleet holds this copy now. Bring back one of the Directory's whole state first (Settings, Storage, What is there).": {
+  "de": "Kein Knoten deiner Flotte hat diese Kopie noch. Hole zuerst eine vom vollen Stand des Directory zurück (Einstellungen, Speicher, Was dort liegt).",
+  "es": "Ningún nodo de tu flota tiene ya esta copia. Recupera primero una del estado completo del Directory (Ajustes, Almacenamiento, Qué hay).",
+  "fr": "Aucun nœud de votre parc ne détient plus cette copie. Récupérez d'abord une copie de l'état complet du Directory (Réglages, Stockage, Ce qui existe).",
+  "it": "Nessun nodo della tua flotta ha più questa copia. Recupera prima una dello stato completo del Directory (Impostazioni, Storage, Cosa c'è)."
+ },
  "OpsTend does not have the Directory Manager's password, which taking in the newer data needs. Restore without the newer data.": {
   "de": "OpsTend hat das Passwort des Directory Manager nicht, das zum Einspielen der neueren Daten nötig ist. Stelle ohne die neueren Daten wieder her.",
   "es": "OpsTend no tiene la contraseña del Directory Manager, necesaria para incorporar los datos más recientes. Restaura sin ellos.",
@@ -65,6 +77,18 @@
   "fr": "Restaurer le Directory dans une nouvelle VM",
   "it": "Ripristinare il Directory in una nuova VM"
  },
+ "The Directory did not start again after the copy. Its VM starts it by itself within half an hour. Details: {reason}": {
+  "de": "Das Directory ist nach der Kopie nicht wieder gestartet. Seine VM startet es innerhalb einer halben Stunde selbst. Details: {reason}",
+  "es": "El Directory no volvió a arrancar tras la copia. Su VM lo arranca sola en media hora. Detalles: {reason}",
+  "fr": "Le Directory n'a pas redémarré après la copie. Sa VM le démarre d'elle-même en moins d'une demi-heure. Détails : {reason}",
+  "it": "Il Directory non è ripartito dopo la copia. La sua VM lo avvia da sola entro mezz'ora. Dettagli: {reason}"
+ },
+ "The Directory's whole state is not being copied": {
+  "de": "Der volle Stand des Directory wird nicht kopiert",
+  "es": "No se está copiando el estado completo del Directory",
+  "fr": "L'état complet du Directory n'est pas copié",
+  "it": "Lo stato completo del Directory non viene copiato"
+ },
  "The copy does not hold the Directory, and it was removed.": {
   "de": "Die Kopie enthält das Directory nicht und wurde entfernt.",
   "es": "La copia no contiene el Directory y se ha eliminado.",
@@ -83,6 +107,18 @@
   "fr": "La sauvegarde des données du {when:%Y-%m-%d %H:%M} a été faite par une autre version de FreeIPA que la copie complète et ne peut pas y être reprise. Récupérez une copie complète plus récente ou restaurez sans les données plus récentes.",
   "it": "Il backup dei dati del {when:%Y-%m-%d %H:%M} è stato fatto da una versione di FreeIPA diversa da quella della copia completa e non può esservi ripreso. Recupera una copia completa più recente o ripristina senza i dati più recenti."
  },
+ "The last {count} tries failed: {reason} It is now tried once a week.": {
+  "de": "Die letzten {count} Versuche sind fehlgeschlagen: {reason} Es wird jetzt einmal pro Woche versucht.",
+  "es": "Los últimos {count} intentos fallaron: {reason} Ahora se intenta una vez por semana.",
+  "fr": "Les {count} derniers essais ont échoué : {reason} L'essai a désormais lieu une fois par semaine.",
+  "it": "Gli ultimi {count} tentativi sono falliti: {reason} Ora si riprova una volta alla settimana."
+ },
+ "The newest data backup, of {when:%Y-%m-%d %H:%M}, lies only in {places}. Bring it back first (Settings, Storage, What is there), or restore without the newer data.": {
+  "de": "Das neueste Datenbackup vom {when:%Y-%m-%d %H:%M} liegt nur in {places}. Hole es zuerst zurück (Einstellungen, Speicher, Was dort liegt) oder stelle ohne die neueren Daten wieder her.",
+  "es": "La copia de datos más reciente, del {when:%Y-%m-%d %H:%M}, solo está en {places}. Recupérala primero (Ajustes, Almacenamiento, Qué hay) o restaura sin los datos más nuevos.",
+  "fr": "La sauvegarde de données la plus récente, du {when:%Y-%m-%d %H:%M}, se trouve seulement dans {places}. Récupérez-la d'abord (Réglages, Stockage, Ce qui existe) ou restaurez sans les données plus récentes.",
+  "it": "Il backup dei dati più recente, del {when:%Y-%m-%d %H:%M}, si trova solo in {places}. Recuperalo prima (Impostazioni, Storage, Cosa c'è) oppure ripristina senza i dati più recenti."
+ },
  "The restored Directory has another certificate authority than the copy.": {
   "de": "Das wiederhergestellte Directory hat eine andere Zertifizierungsstelle als die Kopie.",
   "es": "El Directory restaurado tiene otra autoridad de certificación que la copia.",
@@ -95,6 +131,12 @@
   "fr": "L'état complet est incomplet : le Directory a redémarré avant la fin de la copie, qui a donc été supprimée. La dernière bonne reste.",
   "it": "Lo stato completo non è completo: il Directory si è riavviato prima della fine della copia, che quindi è stata rimossa. Resta l'ultima buona."
  },
+ "The whole state was not copied: OpsTend does not know the Directory's certificate authority. Read its connection again on System services.": {
+  "de": "Der volle Stand wurde nicht kopiert: OpsTend kennt die Zertifizierungsstelle des Directory nicht. Lies seine Verbindung unter Systemdienste neu ein.",
+  "es": "No se copió el estado completo: OpsTend no conoce la autoridad de certificación del Directory. Vuelve a leer su conexión en Servicios del sistema.",
+  "fr": "L'état complet n'a pas été copié : OpsTend ne connaît pas l'autorité de certification du Directory. Relisez sa connexion dans Services système.",
+  "it": "Lo stato completo non è stato copiato: OpsTend non conosce l'autorità di certificazione del Directory. Rileggi la sua connessione in Servizi di sistema."
+ },
  "The whole state was not copied: the VM could not say what is needed for it. Update OpsTend on it, then try again. Details: {reason}": {
   "de": "Der volle Stand wurde nicht kopiert: Die VM konnte nicht sagen, was dafür nötig ist. Aktualisiere OpsTend auf ihr und versuche es erneut. Details: {reason}",
   "es": "No se copió el estado completo: la VM no pudo decir lo necesario. Actualiza OpsTend en ella y vuelve a intentarlo. Detalles: {reason}",
@@ -106,6 +148,12 @@
   "es": "No se copió el estado completo: {reason}",
   "fr": "L'état complet n'a pas été copié : {reason}",
   "it": "Lo stato completo non è stato copiato: {reason}"
+ },
+ "The whole state, with these keys, is kept on {node}, which is at another site: no node here may keep it.": {
+  "de": "Der volle Stand mit diesen Schlüsseln liegt auf {node} an einem anderen Standort: Kein Knoten hier darf ihn aufbewahren.",
+  "es": "El estado completo, con estas claves, se guarda en {node}, que está en otra sede: ningún nodo de aquí puede guardarlo.",
+  "fr": "L'état complet, avec ces clés, est conservé sur {node}, qui se trouve sur un autre site : aucun nœud d'ici ne peut le conserver.",
+  "it": "Lo stato completo, con queste chiavi, viene conservato su {node}, che si trova in un'altra sede: nessun nodo qui può conservarlo."
  },
  "Then copy its whole state, with the keys of its certificate authority: the Directory stands still for a short moment, and sign-ins with its accounts fail during it.": {
   "de": "Danach wird sein voller Stand kopiert, mit den Schlüsseln der Zertifizierungsstelle: Das Directory steht kurz still, Anmeldungen mit seinen Konten scheitern in dieser Zeit.",
@@ -130,6 +178,12 @@
   "es": "No hay ninguna copia completa del Directory con este nombre.",
   "fr": "Il n'existe aucune copie complète du Directory portant ce nom.",
   "it": "Non esiste una copia completa del Directory con questo nome."
+ },
+ "This copy does not say which certificate authority it has.": {
+  "de": "Diese Kopie sagt nicht, welche Zertifizierungsstelle sie hat.",
+  "es": "Esta copia no dice qué autoridad de certificación tiene.",
+  "fr": "Cette copie n'indique pas quelle autorité de certification elle contient.",
+  "it": "Questa copia non indica quale autorità di certificazione contiene."
  },
  "This copy does not say which version of FreeIPA made it.": {
   "de": "Diese Kopie sagt nicht, welche FreeIPA-Fassung sie erstellt hat.",
@@ -160,5 +214,11 @@
   "es": "el Directory: estado completo",
   "fr": "le Directory : état complet",
   "it": "il Directory: stato completo"
+ },
+ "{node} no longer has this copy of the Directory. Bring one back first (Settings, Storage, What is there).": {
+  "de": "{node} hat diese Kopie des Directory nicht mehr. Hole zuerst eine zurück (Einstellungen, Speicher, Was dort liegt).",
+  "es": "{node} ya no tiene esta copia del Directory. Recupera primero una (Ajustes, Almacenamiento, Qué hay).",
+  "fr": "{node} ne détient plus cette copie du Directory. Récupérez-en d'abord une (Réglages, Stockage, Ce qui existe).",
+  "it": "{node} non ha più questa copia del Directory. Recuperane prima una (Impostazioni, Storage, Cosa c'è)."
  }
 }

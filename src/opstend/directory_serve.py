@@ -429,15 +429,18 @@ def stop(run: Run) -> dict[str, Any]:
     if armed.returncode != 0:
         raise RuntimeError("the Directory was not stopped: its wake timer could not be set")
     run(["systemctl", "stop", UNIT], check=True)
-    if _state(run) not in ("inactive", "failed"):
-        raise RuntimeError("the Directory did not stop")
+    if (state := _state(run)) != "inactive":
+        # "failed": it was killed, and what its volume holds then is not a clean state.
+        raise RuntimeError(f"the Directory did not stop cleanly ({state})")
     return found
 
 
 def resume(run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
-    """Start it again. `held`: it stood still until now; False when the timer or a
-    restart of the VM had started it, and then what was copied is not one state."""
-    held = _state(run) in ("inactive", "failed")
+    """Start it again. `held`: it stood still until now. False when the timer or a
+    restart of the VM had started it, or it was killed: then what was copied is not one
+    state."""
+    armed = run(["systemctl", "is-active", f"{WAKE}.timer"]).stdout.strip() == "active"
+    held = armed and _state(run) == "inactive"
     started = run(["systemctl", "start", UNIT])
     if started.returncode != 0:
         raise RuntimeError("the Directory did not start; it is tried again by itself")

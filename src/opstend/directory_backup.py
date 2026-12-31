@@ -38,7 +38,16 @@ from zoneinfo import ZoneInfo
 from opstend import directory
 from opstend.core import inflight
 from opstend.core.jobs import Context, JobError, JobState, Step
-from opstend.core.models import Node, NodeState, Platform
+from opstend.core.models import (
+    Finding,
+    FindingKind,
+    Node,
+    NodeState,
+    Platform,
+    Severity,
+    Trust,
+    trust_of,
+)
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME, VOLUME
 from opstend.i18n import joined, said, tr
@@ -61,6 +70,8 @@ KEEP_FULL = 2
 FULL_EVERY = timedelta(days=7)
 # What a whole copy of a realm holds at least: without one of these it is no copy of it.
 ESSENTIAL = ("etc/ipa/ca.crt", "etc/dirsrv/", "var/lib/pki/")
+TRIES = "whole"  # how the last whole copies went (directory.KIND)
+GIVE_UP = 3  # failures, after which one is tried weekly only
 EVERY = timedelta(hours=24)
 RETRY = timedelta(hours=6)
 NIGHT = range(1, 5)  # local hours, as for the applications' backups
@@ -99,7 +110,12 @@ def full_records(rt: Runtime) -> list[Backup]:
 
 
 def full_due(rt: Runtime, now: datetime) -> bool:
-    """Weekly, and at once after the image or the certificate authority changed."""
+    """Weekly, and at once after the image or the certificate authority changed. One
+    that failed is tried once a night, and weekly after the third time."""
+    tried = _tries(rt)
+    if failures := int(tried.get("failures") or 0):
+        wait = FULL_EVERY if failures >= GIVE_UP else EVERY
+        return now - datetime.fromisoformat(tried["tried"]) >= wait - timedelta(hours=1)
     full = next(iter(full_records(rt)), None)
     if full is None or now - full.created_at >= FULL_EVERY - timedelta(hours=1):
         return True
@@ -124,10 +140,56 @@ def outside_state(rt: Runtime) -> dict[str, str | None]:
     return out
 
 
+def held_by(rt: Runtime, record: Backup) -> bool:
+    """Whether the node that keeps this backup could pass it on now. After the loss of
+    machines the records of what they kept are still there."""
+    node = rt.store.get("node", record.node_id) or {}
+    return bool(node.get("host_id")) and node.get("state") == NodeState.HEALTHY
+
+
 def whole_copies(rt: Runtime) -> list[dict[str, str]]:
     """The copies of the whole state a restore can start from, newest first."""
     return [
-        {"id": b.id, "created_at": b.created_at.isoformat()} for b in _records(rt, FULL) if b.good
+        {"id": b.id, "created_at": b.created_at.isoformat()}
+        for b in _records(rt, FULL)
+        if b.good and held_by(rt, b)
+    ]
+
+
+def _tries(rt: Runtime) -> dict[str, Any]:
+    return rt.store.get(directory.KIND, TRIES) or {}
+
+
+async def _full_tried(rt: Runtime, reason: str) -> None:
+    """Note how the whole copy went; "" for one that was made."""
+    before = int(_tries(rt).get("failures") or 0)
+    doc = (
+        {"failures": before + 1, "tried": datetime.now(UTC).isoformat(), "error": reason}
+        if reason
+        else {}
+    )
+    await rt.write({"op": "put", "kind": directory.KIND, "id": TRIES, "data": doc})
+
+
+def notices(rt: Runtime) -> list[Finding]:
+    """A whole copy that keeps failing."""
+    tried = _tries(rt)
+    doc = vm(rt)
+    if doc is None or int(tried.get("failures") or 0) < GIVE_UP:
+        return []
+    return [
+        Finding(
+            id="directory-whole",
+            target=str(doc.get("host") or ""),
+            kind=FindingKind.CONFIGURATION,
+            severity=Severity.HIGH,
+            title=tr("The Directory's whole state is not being copied"),
+            detail=tr(
+                "The last {count} tries failed: {reason} It is now tried once a week.",
+                count=int(tried["failures"]),
+                reason=str(tried.get("error") or ""),
+            ),
+        )
     ]
 
 
@@ -142,9 +204,12 @@ def vm(rt: Runtime) -> dict[str, Any] | None:
     return doc
 
 
-def keeper(rt: Runtime, source: str) -> Node | None:
+def keeper(rt: Runtime, source: str, whole: bool = False) -> Node | None:
     """Another healthy Linux node keeps the backups: the one of last time first, then one
-    of the fleet's own sites rather than one elsewhere."""
+    of the fleet's own sites rather than one elsewhere.
+
+    `whole`: the copy holds the keys of the certificate authority. It never goes to a
+    machine that is only managed, and elsewhere only when no node here can keep it."""
     hosts = {d["id"]: d for d in rt.store.list("host")}
     usable = [
         n
@@ -153,9 +218,13 @@ def keeper(rt: Runtime, source: str) -> Node | None:
         and n.host_id
         and n.state == NodeState.HEALTHY
         and hosts.get(n.host_id, {}).get("platform") == Platform.LINUX
+        and not (whole and trust_of(n.labels) == Trust.MANAGED)
     ]
     last = next((r["node"] for r in records(rt)), None)
-    usable.sort(key=lambda n: (n.id != last, n.labels.get("external") == "yes", n.name))
+    if whole:
+        usable.sort(key=lambda n: (n.labels.get("external") == "yes", n.id != last, n.name))
+    else:
+        usable.sort(key=lambda n: (n.id != last, n.labels.get("external") == "yes", n.name))
     return usable[0] if usable else None
 
 
@@ -301,10 +370,36 @@ async def _thin(rt: Runtime, workload: str, keep: int) -> None:
         await rt.write({"op": "delete", "kind": backups.KIND, "id": old.id})
 
 
+def _nobody() -> str:
+    return tr(
+        "No node may keep the Directory's whole state: it holds the keys of the "
+        "certificate authority, so only a node that is trusted in full gets it."
+    )
+
+
+class _Down(JobError):
+    """The Directory did not come back after standing still: the job must say so."""
+
+
+def _complete(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The files of a copy, if it holds what a realm cannot be without."""
+    files = manifest.get("files", {})
+    if not all(any(part in name for name in files) for part in ESSENTIAL):
+        raise JobError(tr("The copy does not hold the Directory, and it was removed."))
+    return files
+
+
 async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
     """The data volume, copied while FreeIPA runs and then what changed while it stands
     still. Nothing is recorded unless it stood still until the copy was complete."""
     node = doc["node"]
+    if not _ca(rt):
+        raise JobError(
+            tr(
+                "The whole state was not copied: OpsTend does not know the Directory's "
+                "certificate authority. Read its connection again on System services."
+            )
+        )
     try:
         # Asked first: an earlier version on the VM stops here, before anything is stopped.
         found = await _serve(rt, node, "ids")
@@ -326,6 +421,8 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
         # Everything is here before the Directory is stopped: a node without room for it
         # fails now, with the Directory untouched.
         first = await rt.pull_volume(storage.id, VOLUME, node, options, into)
+        # Checked before anything stands still: a wrong expectation costs no downtime.
+        _complete(first["manifest"])
         stood = {}
         try:
             await _serve(rt, node, "stop")
@@ -340,6 +437,13 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
                 stood = await inflight.to_the_end(_serve(rt, node, "resume"))
             except Exception as exc:
                 log.warning("the Directory is left to its own timer to start: %s", exc)
+                raise _Down(
+                    tr(
+                        "The Directory did not start again after the copy. Its VM starts "
+                        "it by itself within half an hour. Details: {reason}",
+                        reason=said(exc, 300),
+                    )
+                ) from exc
         if stood.get("held") is not True:
             raise JobError(
                 tr(
@@ -348,9 +452,7 @@ async def _whole(rt: Runtime, doc: dict[str, Any], storage: Node) -> Backup:
                     "one stays."
                 )
             )
-        files = second["manifest"].get("files", {})
-        if not all(any(part in name for name in files) for part in ESSENTIAL):
-            raise JobError(tr("The copy does not hold the Directory, and it was removed."))
+        files = _complete(second["manifest"])
         done = await backups.store_call(
             runner, "commit", key, workload=FULL, backup=bid, volumes=[FULL_VOLUME]
         )
@@ -396,14 +498,28 @@ class BackUp:
             "another node.",
             keep=KEEP,
         )
-        if not params.get("full"):
+        doc = vm(self.rt)
+        if not params.get("full") or doc is None:
             return text
         stands = tr(
             "Then copy its whole state, with the keys of its certificate authority: the "
             "Directory stands still for a short moment, and sign-ins with its accounts "
             "fail during it."
         )
-        return joined([text, stands], " ")
+        keeps = keeper(self.rt, doc["node"], whole=True)
+        if keeps is None:
+            where = [_nobody()]
+        elif keeps.labels.get("external") == "yes":
+            where = [
+                tr(
+                    "The whole state, with these keys, is kept on {node}, which is at "
+                    "another site: no node here may keep it.",
+                    node=keeps.name,
+                )
+            ]
+        else:
+            where = []
+        return joined([text, stands, *where], " ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
@@ -452,8 +568,26 @@ class BackUp:
         await self._thin_data(key)
         out = {"backup": bid, "node": storage.id, "bytes": record.bytes}
         if params.get("full"):
-            out["full"] = (await _whole(rt, doc, storage)).id
+            out.update(await self._full(doc))
         return out
+
+    async def _full(self, doc: dict[str, Any]) -> dict[str, str]:
+        """The whole copy has tries of its own: the night's data backup counts without
+        it, and the Directory is not stopped again and again."""
+        rt = self.rt
+        try:
+            storage = keeper(rt, doc["node"], whole=True)
+            if storage is None:
+                raise JobError(_nobody())
+            made = (await _whole(rt, doc, storage)).id
+        except JobError as exc:
+            reason = said(exc, 600)
+            await _full_tried(rt, reason)
+            if isinstance(exc, _Down):
+                raise
+            return {"full_error": reason}
+        await _full_tried(rt, "")
+        return {"full": made}
 
     async def _thin_data(self, key: str) -> None:
         """Seven in all, those of an earlier version's list among them."""

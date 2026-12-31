@@ -38,6 +38,7 @@ import hashlib
 import ipaddress
 import json
 import ssl
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -48,7 +49,7 @@ from opstend.core.jobs import Context, JobError, Step
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME, PINNED, VOLUME
 from opstend.i18n import joined, said, tr
-from opstend.workloads import backups
+from opstend.workloads import backups, locations
 from opstend.workloads.backups import Backup
 
 if TYPE_CHECKING:
@@ -273,17 +274,52 @@ def newer_data(rt: Runtime, full: Backup) -> Backup | None:
     made = [
         b
         for b in directory_backup._records(rt, directory_backup.WORKLOAD)
-        if b.good and b.created_at > full.created_at
+        if b.good and b.created_at > full.created_at and directory_backup.held_by(rt, b)
     ]
     return made[0] if made else None
+
+
+def _only_outside(rt: Runtime, after: datetime) -> None:
+    """Refuses while a newer data backup than `after` lies in storage locations only:
+    what was deleted or locked since would be back without anybody noticing."""
+    for b in directory_backup._records(rt, directory_backup.WORKLOAD):
+        if not b.good or b.created_at <= after or directory_backup.held_by(rt, b):
+            continue
+        places = [
+            locations.shown_name(rt.store, loc)
+            for ident, state in (b.outside or {}).items()
+            if isinstance(state, dict) and state.get("state") == "copied"
+            if (loc := locations.get(rt.store, ident))
+        ]
+        if places:
+            raise JobError(
+                tr(
+                    "The newest data backup, of {when:%Y-%m-%d %H:%M}, lies only in "
+                    "{places}. Bring it back first (Settings, Storage, What is there), or "
+                    "restore without the newer data.",
+                    when=b.created_at,
+                    places=", ".join(places),
+                )
+            )
 
 
 def chosen(rt: Runtime, full_id: str, with_data: bool) -> tuple[Backup, Backup | None]:
     """The whole copy, and the data to take in after it."""
     full = _record(rt, full_id, directory_backup.FULL)
+    if not directory_backup.held_by(rt, full):
+        raise JobError(
+            tr(
+                "No node of your fleet holds this copy now. Bring back one of the "
+                "Directory's whole state first (Settings, Storage, What is there)."
+            )
+        )
+    if not about(full).get("ca_sha256"):
+        raise JobError(tr("This copy does not say which certificate authority it has."))
     if not PINNED.fullmatch(str(about(full).get("image") or "")):
         raise JobError(tr("This copy does not say which version of FreeIPA made it."))
     data = newer_data(rt, full) if with_data else None
+    if with_data:
+        _only_outside(rt, (data or full).created_at)
     if data is not None and about(data).get("image") != about(full).get("image"):
         raise JobError(
             tr(
@@ -301,6 +337,38 @@ def chosen(rt: Runtime, full_id: str, with_data: bool) -> tuple[Backup, Backup |
             )
         )
     return full, data
+
+
+async def confirm(rt: Runtime, full_id: str, with_data: bool) -> None:
+    """Ask the nodes that are to pass the files on whether they still have them, before
+    anything is made or emptied."""
+    live = getattr(rt.backend, "backup_ops", None)
+    if live is None:  # the demo
+        return
+    for record in chosen(rt, full_id, with_data):
+        if record is None:
+            continue
+        name = str((rt.store.get("node", record.node_id) or {}).get("name") or record.node_id)
+        try:
+            found = await backups.store_call(
+                rt.runner_for(record.node_id),
+                "has",
+                await live().key(record.workload_id),
+                workload=record.workload_id,
+                backup=record.id,
+            )
+        except (ConnectionError, RuntimeError, httpx.HTTPError) as exc:
+            raise JobError(
+                tr("{node} cannot be reached: {reason}", node=name, reason=said(exc))
+            ) from exc
+        if found.get("held") is not True:
+            raise JobError(
+                tr(
+                    "{node} no longer has this copy of the Directory. Bring one back first "
+                    "(Settings, Storage, What is there).",
+                    node=name,
+                )
+            )
 
 
 def restorable(
@@ -393,6 +461,7 @@ class Restore:
         if not doc or doc.get("fqdn") != params["fqdn"]:
             raise JobError(tr("The Directory's VM is not there yet."))
         full, data = chosen(rt, params["full"], params["data"])
+        await confirm(rt, params["full"], params["data"])
         then = about(full)
         request = {
             "fqdn": doc["fqdn"], "address": doc["address"],
@@ -407,7 +476,6 @@ class Restore:
             raise JobError(
                 tr("The restored Directory has another certificate authority than the copy.")
             )
-        await select(rt, doc, pem)
         if data is not None:
             await self._pass_on(data, doc["node"], BACKUP_VOLUME, [])
             await command(
@@ -415,6 +483,8 @@ class Restore:
                 {"action": "restore-data",
                  "manager_password": rt.vault.reveal(MANAGER_SECRET)},
             )  # fmt: skip
+        # Only now: with data that did not go in, people locked since would sign in.
+        await select(rt, doc, pem)
         return {"hostname": doc["fqdn"], "full": full.id, "data": data.id if data else ""}
 
     async def _pass_on(self, record: Backup, node: str, volume: str, idmap: list[str]) -> None:

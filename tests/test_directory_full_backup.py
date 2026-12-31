@@ -66,9 +66,10 @@ IMAGE_NAME = directory_serve.IMAGE
 class Vm:
     """systemd and Podman of the Directory's VM, as far as stop and resume use them."""
 
-    def __init__(self, *, timer_fails=False, start_fails=False):
+    def __init__(self, *, timer_fails=False, start_fails=False, stops_as="inactive"):
         self.state, self.timer, self.calls = "active", False, []
         self.timer_fails, self.start_fails = timer_fails, start_fails
+        self.stops_as = stops_as
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
@@ -78,14 +79,15 @@ class Vm:
             self.timer = not code
         elif argv[:2] == ["systemctl", "stop"]:
             if argv[2] == UNIT:
-                self.state = "inactive"
+                self.state = self.stops_as
             elif argv[2].endswith(".timer"):
                 self.timer = False
         elif argv[:2] == ["systemctl", "start"]:
             code = 1 if self.start_fails else 0
             self.state = "failed" if code else "active"
         elif argv[:2] == ["systemctl", "is-active"]:
-            out = self.state
+            timer = "active" if self.timer else "inactive"
+            out = timer if argv[2].endswith(".timer") else self.state
         elif argv[:2] == ["podman", "inspect"]:
             idmap = '{"UidMap": ["0:2147483647:65536"]}'
             out = idmap if "IDMappings" in argv[3] else IMAGE_NAME
@@ -142,6 +144,20 @@ def test_the_timer_stays_armed_when_the_directory_does_not_start(installed):
     with pytest.raises(RuntimeError):
         ask(vm, "resume")
     assert vm.timer
+
+
+def test_a_directory_that_had_to_be_killed_is_not_one_state(installed):
+    vm = Vm(stops_as="failed")
+    with pytest.raises(RuntimeError, match="cleanly"):
+        ask(vm, "stop")
+    assert ask(vm, "resume") == {"held": False}
+
+
+def test_without_its_armed_timer_nothing_says_it_stood_still(installed):
+    vm = Vm()
+    ask(vm, "stop")
+    vm.timer = False  # it fired, and what it started has stopped again
+    assert ask(vm, "resume") == {"held": False}
 
 
 # --- on the new VM: bringing the whole state back -----------------------------------
@@ -262,10 +278,14 @@ WHOLE = {"etc/ipa/ca.crt": [33188, 10], "etc/dirsrv/x/dse.ldif": [33188, 20],
 class Whole(Fleet):
     """The fleet as the job sees it, with a VM that can stand still."""
 
-    def __init__(self, *, ids=True, held=True, files=WHOLE, fail_pass=0, fail_stop=False):
+    def __init__(
+        self, *, ids=True, held=True, files=WHOLE, fail_pass=0, fail_stop=False,
+        fail_resume=False,
+    ):  # fmt: skip
         super().__init__()
         self.ids, self.held, self.files = ids, held, files
         self.fail_pass, self.fail_stop, self.log = fail_pass, fail_stop, []
+        self.fail_resume = fail_resume
 
     def runner_for(self, node):
         inner, fleet = super().runner_for(node), self
@@ -284,6 +304,8 @@ class Whole(Fleet):
                     return Result(argv, 2, "", "invalid request: action")
                 if action == "stop" and fleet.fail_stop:
                     return Result(argv, 1, "", "the wake timer could not be set")
+                if action == "resume" and fleet.fail_resume:
+                    return Result(argv, 1, "", "the unit failed")
                 out = {"idmap": ["0:100000:65536"], "image": directory_serve.IMAGE}
                 if action == "resume":
                     out = {"held": fleet.held}
@@ -302,7 +324,13 @@ class Whole(Fleet):
         return {"manifest": {"files": self.files}, "bytes": 60}
 
 
-async def run_full(rt, monkeypatch, fleet):
+async def run_full(rt, monkeypatch, fleet, ca="a" * 64):
+    doc = rt.store.get(directory.KIND, directory.SETTINGS)
+    if not ca or not (doc.get("connection") or {}).get("ca_sha256"):
+        await rt.write(
+            {"op": "put", "kind": directory.KIND, "id": directory.SETTINGS,
+             "data": {**doc, "connection": {"ca_sha256": ca} if ca else {}}}
+        )  # fmt: skip
     wire(rt, monkeypatch, fleet)
     job = await rt.engine.preview(
         Job(title="t", category="system", target=directory_backup.TARGET,
@@ -347,7 +375,7 @@ async def test_the_whole_state_is_copied_while_the_directory_stands_still(rt, mo
         (Whole(fail_stop=True), True, "wake timer"),
         (Whole(fail_pass=2), True, "no room"),
         (Whole(held=False), True, "had started again"),
-        (Whole(files={"etc/ipa/ca.crt": [33188, 1]}), True, "does not hold the Directory"),
+        (Whole(files={"etc/ipa/ca.crt": [33188, 1]}), False, "does not hold the Directory"),
     ],
     ids=["old VM", "no room", "no timer", "cut off", "woken", "not a realm"],
 )
@@ -359,12 +387,77 @@ async def test_a_copy_that_is_not_whole_is_never_recorded(
     said,
 ):
     done = await run_full(rt, monkeypatch, fleet)
-    assert done.state != JobState.SUCCEEDED and said in done.steps[0].error
+    assert done.state == JobState.SUCCEEDED, "the data backup of the night counts"
+    assert said in done.steps[0].output["full_error"]
     assert directory_backup.full_records(rt) == []
     assert ("resume" in fleet.log) is stopped, "whatever was stopped is started again"
     if "ids" in fleet.log and fleet.ids:
         assert f"delete {directory_backup.FULL}" in fleet.log
-    assert len(directory_backup.records(rt)) == 1, "the data backup of the night stays"
+    assert len(directory_backup.records(rt)) == 1
+
+
+async def test_a_directory_that_does_not_start_again_fails_the_job(rt, monkeypatch):
+    done = await run_full(rt, monkeypatch, Whole(fail_resume=True))
+    assert done.state != JobState.SUCCEEDED and "start again" in done.steps[0].error
+
+
+async def test_without_the_authority_no_copy_is_made(rt, monkeypatch):
+    fleet = Whole()
+    done = await run_full(rt, monkeypatch, fleet, ca="")
+    assert "certificate authority" in done.steps[0].output["full_error"]
+    assert "stop" not in fleet.log and directory_backup.full_records(rt) == []
+
+
+async def test_a_failing_whole_copy_is_tried_once_a_night_then_weekly_with_a_finding(
+    rt, monkeypatch
+):
+    now = datetime.now(UTC)
+    for tried in (1, 2, 3):
+        await run_full(rt, monkeypatch, Whole(fail_pass=1))
+        assert not directory_backup.full_due(rt, now + timedelta(hours=6))
+        assert directory_backup.full_due(rt, now + timedelta(hours=24)) is (tried < 3)
+        assert bool(directory_backup.notices(rt)) is (tried >= 3)
+    [notice] = directory_backup.notices(rt)
+    assert "no room" in str(notice.detail)
+    assert directory_backup.full_due(rt, now + timedelta(days=8))
+    await run_full(rt, monkeypatch, Whole())
+    assert directory_backup.notices(rt) == []
+
+
+async def make_node(rt, name, **labels):
+    host = f"linux:{name}"
+    await rt.write({"op": "put", "kind": "host", "id": host,
+                    "data": {"id": host, "platform": "linux"}})  # fmt: skip
+    await rt.write(
+        {"op": "put", "kind": "node", "id": f"node-{name}",
+         "data": {"id": f"node-{name}", "name": name, "state": "healthy", "labels": labels,
+                  "address": "10.0.0.8:8443", "host_id": host}}
+    )  # fmt: skip
+
+
+async def drop_node(rt, name):
+    await rt.write({"op": "delete", "kind": "node", "id": f"node-{name}"})
+
+
+async def test_the_keys_are_never_kept_on_a_machine_that_is_only_managed(rt):
+    for name in ("keep", "pve"):
+        await drop_node(rt, name)
+    await make_node(rt, "away", external="yes")  # elsewhere: only managed
+    assert directory_backup.keeper(rt, "node-ipa01", whole=True) is None
+    assert directory_backup.keeper(rt, "node-ipa01").id == "node-away"
+    await make_node(rt, "far", external="yes", trust="member")
+    assert directory_backup.keeper(rt, "node-ipa01", whole=True).id == "node-far"
+    await make_node(rt, "home")
+    assert directory_backup.keeper(rt, "node-ipa01", whole=True).id == "node-home"
+
+
+async def test_the_preview_says_when_the_keys_are_kept_elsewhere(rt, monkeypatch):
+    for name in ("keep", "pve"):
+        await drop_node(rt, name)
+    await make_node(rt, "far", external="yes", trust="member")
+    wire(rt, monkeypatch, Whole())
+    text = await directory_backup.BackUp(rt).preview({"vmid": VM["vmid"], "full": True}, None)
+    assert "far" in text and "another site" in text
 
 
 async def test_two_whole_copies_are_kept(rt, monkeypatch):
@@ -438,9 +531,15 @@ SEEN = {"server": "node-pve", "bridge": "vmbr0", "gateway": "10.0.0.1",
         "address": "10.0.0.20/24", "fqdn": VM["fqdn"]}  # fmt: skip
 
 
-async def a_copy(rt, ident, workload, age, image=None):
+async def a_copy(rt, ident, workload, age, image=None, node="node-keep", outside=None, fetched=""):
     record = a_record(ident, workload)
-    record.created_at = datetime.now(UTC) - timedelta(days=age)
+    record.node_id, record.outside = node, outside
+    if fetched:  # brought back from a location: the record of the original, held here
+        original = Backup.model_validate(rt.store.get(backups.KIND, fetched))
+        record.kind, record.fetched_from = BackupKind.FETCHED, fetched
+        record.created_at = original.created_at
+    else:
+        record.created_at = datetime.now(UTC) - timedelta(days=age)
     record.format = "tree"
     name = directory_backup.FULL_VOLUME if workload == directory_backup.FULL else (
         directory_serve.BACKUP_VOLUME
@@ -514,8 +613,9 @@ async def test_the_preview_names_both_times_and_newest_data_is_the_default(lost)
 
 
 class Restoring:
-    def __init__(self, ca=PEM):
+    def __init__(self, ca=PEM, fails=None, holds=True):
         self.asked, self.pulled, self.ca = [], [], ca
+        self.fails, self.holds = fails, holds
 
     def runner_for(self, node):
         outer = self
@@ -524,7 +624,9 @@ class Restoring:
             async def run(self, argv, **kw):
                 asked = json.loads(kw["input_data"])
                 outer.asked.append((node, argv, asked))
-                out = {"idmap": ["0:100000:65536"], "ca_pem": outer.ca}
+                out = {"idmap": ["0:100000:65536"], "ca_pem": outer.ca, "held": outer.holds}
+                if outer.fails and asked.get("action") == outer.fails:
+                    return Result(argv, 1, "", "it did not work")
                 return Result(argv, 0, json.dumps(out), "")
 
         return Agent()
@@ -534,8 +636,8 @@ class Restoring:
         return {"manifest": {}, "bytes": 1}
 
 
-async def restore(rt, monkeypatch, fleet):
-    selected = []
+async def restore(rt, monkeypatch, fleet, selected=None):
+    selected = [] if selected is None else selected
 
     async def select(_rt, doc, pem):
         selected.append(doc["fqdn"])
@@ -563,20 +665,19 @@ async def test_the_files_are_passed_on_and_the_vm_is_given_no_access(lost, monke
     fleet = Restoring()
     out, selected = await restore(lost, monkeypatch, fleet)
     assert out["data"] == "d" * 12 and selected == [VM["fqdn"]]
-    assert [a["action"] for _, _, a in fleet.asked] == [
+    asked = [(n, argv, a) for n, argv, a in fleet.asked if argv[1] == "directory-serve"]
+    assert [a["action"] for _, _, a in asked] == [
         "prepare-restore", "start-restored", "restore-data"
     ]  # fmt: skip
-    assert all(node == VM["node"] for node, _, _ in fleet.asked)
+    assert all(node == VM["node"] for node, _, _ in asked)
+    assert all(node == "node-keep" for node, argv, _ in fleet.asked if argv[1] != "directory-serve")
     whole, data = fleet.pulled
     assert whole[1].startswith("backup:directory-realm-full/") and whole[2] == "node-keep"
     assert whole[3] == {"into": directory_serve.VOLUME, "idmap": ["0:100000:65536"]}
     assert data[3] == {"into": directory_serve.BACKUP_VOLUME, "idmap": []}
-    sent = json.dumps([a for _, _, a in fleet.asked])
+    sent = json.dumps([a for _, _, a in asked])
     assert "the-repository-password" not in sent
-    assert "secrets" not in sent and "password" not in json.dumps(
-        [a for _, _, a in fleet.asked[:2]]
-    )
-    assert not [a for _, argv, a in fleet.asked if argv[1] != "directory-serve"]
+    assert "secrets" not in sent and "password" not in json.dumps([a for _, _, a in asked[:2]])
 
 
 async def test_another_certificate_authority_is_never_selected(lost, monkeypatch):
@@ -587,6 +688,74 @@ async def test_another_certificate_authority_is_never_selected(lost, monkeypatch
     other = "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n"
     with pytest.raises(JobError, match="another certificate authority"):
         await restore(lost, monkeypatch, Restoring(ca=other))
+
+
+async def a_new_vm(rt):
+    await rt.write(
+        {"op": "put", "kind": directory.KIND, "id": "vm",
+         "data": {**VM, "network": "10.0.0.20/24", "nameservers": ["10.0.0.1"]}}
+    )  # fmt: skip
+
+
+async def test_data_that_does_not_go_in_leaves_nothing_selected(lost, monkeypatch):
+    await a_new_vm(lost)
+    selected = []
+    with pytest.raises(JobError):
+        await restore(lost, monkeypatch, Restoring(fails="restore-data"), selected)
+    assert selected == []
+
+
+async def test_a_holder_without_the_files_is_found_before_the_vm_is_touched(lost, monkeypatch):
+    await a_new_vm(lost)
+    fleet = Restoring(holds=False)
+    with pytest.raises(JobError, match="no longer has"):
+        await restore(lost, monkeypatch, fleet)
+    assert not [a for _, argv, a in fleet.asked if argv[1] == "directory-serve"]
+
+
+async def test_the_preview_of_the_new_vm_asks_whether_the_copy_is_still_there(lost, monkeypatch):
+    class Ops:
+        async def key(self, _workload):
+            return "the-repository-password"
+
+    monkeypatch.setattr(lost.backend, "backup_ops", Ops, raising=False)
+    wire(lost, monkeypatch, Restoring(holds=False))
+    action = directory_vm.MakeVm(lost)
+    monkeypatch.setattr(action, "_refusal", lambda _s: None)
+    with pytest.raises(JobError, match="no longer has"):
+        await action.preview(settings().model_dump(), None)
+
+
+async def test_copies_on_lost_machines_are_neither_offered_nor_taken(lost):
+    await a_copy(lost, "a" * 12, directory_backup.FULL, age=2, node="node-gone")
+    assert [c["id"] for c in directory_backup.whole_copies(lost)] == ["f" * 12]
+    with pytest.raises(JobError, match="Bring back"):
+        directory_vm.job(lost, settings(restore="a" * 12), "boss")
+
+
+async def test_newer_data_that_lies_only_outside_is_asked_for_first(lost):
+    lost.store.put("storage_location", "l1", {"id": "l1", "name": "Far away",
+                   "kind": "sftp", "target": {"kind": "sftp", "host": "backup.example",
+                   "user": "u", "path": "/b"}, "secrets": {}})  # fmt: skip
+    outside = {"l1": {"state": "copied", "at": datetime.now(UTC).isoformat(), "snapshot": "1"}}
+    await a_copy(
+        lost, "b" * 12, directory_backup.WORKLOAD, age=0, node="node-gone", outside=outside
+    )
+    with pytest.raises(JobError, match="Far away") as refused:
+        directory_vm.job(lost, settings(), "boss")
+    assert "What is there" in str(refused.value)
+    assert directory_vm.job(lost, settings(newer_data=False), "boss")
+    # brought back: the same moment, now held by a node
+    await a_copy(lost, "c" * 12, directory_backup.WORKLOAD, age=0, fetched="b" * 12)
+    assert directory_realm.chosen(lost, "f" * 12, True)[1].id == "c" * 12
+
+
+async def test_a_copy_without_its_authority_is_refused_before_anything_is_created(lost):
+    record = lost.store.get(backups.KIND, "f" * 12)
+    record["workload"]["settings"]["ca_sha256"] = ""
+    await lost.write({"op": "put", "kind": backups.KIND, "id": "f" * 12, "data": record})
+    with pytest.raises(JobError, match="certificate authority"):
+        directory_vm.job(lost, settings(), "boss")
 
 
 @pytest.mark.parametrize(("restore_of", "kept"), [("f" * 12, True), ("", False)])

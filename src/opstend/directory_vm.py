@@ -263,6 +263,8 @@ class MakeVm:
         s = self._settings(params)
         if refused := self._refusal(s):
             raise JobError(refused)
+        if s.restore:
+            await directory_realm.confirm(self.rt, s.restore, s.newer_data)
         return tr(
             "Create a VM {name} on {server} (bridge {bridge}, {address}, {memory} MB memory, "
             "Rocky Linux 9) and add it as a node without a vote that runs no applications.",
@@ -278,6 +280,8 @@ class MakeVm:
         s = self._settings(params)
         if refused := self._refusal(s):
             raise JobError(refused)
+        if s.restore:
+            await directory_realm.confirm(rt, s.restore, s.newer_data)
         host_private, host_public = keypair()
         setup_private, setup_public = keypair()
         address = str(ipaddress.IPv4Interface(s.address).ip)
