@@ -229,6 +229,10 @@ encrypted for the recovery code - goes there too, tagged `opstend-state`.
 
 ## Outside the fleet
 
+The Directory OpsTend runs in its own VM goes to the storage locations too, both its
+nightly data backup and the weekly copy of its whole state
+([The Directory in its own VM](managed-directory.md#the-whole-state)).
+
 Backups on your own machines do not help when all of them are lost, burn or are stolen.
 Under **Settings → Storage** you keep one list of **storage locations**, and every
 application's newest backup is copied to each of the locations you choose as **backup

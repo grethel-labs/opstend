@@ -314,6 +314,13 @@ de seguridad propia (*Traída de vuelta desde fuera*), junto a la copia de la qu
 si esta todavía se conserva, que queda como está. En una máquina nueva sin OpsTend, la
 [recuperación ante desastres](recuperacion-ante-desastres.md) lee cada tipo de ubicación.
 
+El Directory que OpsTend ejecuta en su propia VM también va a las ubicaciones de
+almacenamiento: la copia nocturna de datos y la copia semanal de su estado completo (con
+las claves de la autoridad de certificación; para ello se detiene un momento). Para volver:
+primero **Qué hay → Recuperar**, después ejecutar el Directory en su propia VM desde esa
+copia, con el mismo nombre y la misma dirección. OpsTend no hace copias de un Directory que
+no gestiona.
+
 **La configuración más segura:** da a OpsTend una clave que pueda escribir pero no
 borrar, y activa el bloqueo de objetos (object lock) del bucket (o ejecuta el servidor
 REST en modo de solo añadir). Así ni siquiera alguien que se apodere de una de tus

@@ -320,6 +320,13 @@ Backup, aus dem sie entstand, falls es noch aufbewahrt wird; dieses bleibt, wie 
 Auf einer frischen Maschine ohne OpsTend liest die [Wiederherstellung](wiederherstellung.md)
 jede Art von Speicherort.
 
+Auch das Directory, das OpsTend in einer eigenen VM betreibt, geht an die Speicherorte:
+das nächtliche Datenbackup und die wöchentliche Kopie seines vollen Standes (mit den
+Schlüsseln der Zertifizierungsstelle; dafür steht es kurz still). Zurück: erst **Was dort
+liegt → Zurückholen**, dann **Das Directory in einer eigenen VM betreiben** mit der Wahl
+**Ausgangspunkt** unter demselben Namen und derselben Adresse. Ein Directory, das OpsTend
+nicht betreibt, sichert OpsTend nicht.
+
 **Sicherster Aufbau:** Gib OpsTend einen Schlüssel, der schreiben, aber nicht löschen
 darf, und schalte Object Lock für den Bucket ein (oder lass den REST-Server im
 Append-only-Modus laufen). Dann kann selbst jemand, der einen deiner Rechner übernimmt,

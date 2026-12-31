@@ -313,6 +313,12 @@ fatta se questo è ancora conservato, che resta com'è. Su una macchina nuova se
 il [ripristino dopo un disastro](ripristino-dopo-disastro.md) legge ogni tipo di
 posizione.
 
+Anche il Directory che OpsTend esegue nella propria VM va nelle posizioni di storage: il
+backup notturno dei dati e la copia settimanale del suo stato completo (con le chiavi
+dell'autorità di certificazione; per farla si ferma per poco). Per tornare: prima **Cosa c'è
+→ Recupera**, poi esegui il Directory nella propria VM da quella copia, con lo stesso nome e
+lo stesso indirizzo. OpsTend non fa il backup di un Directory che non gestisce.
+
 **Configurazione più sicura:** dai a OpsTend una chiave che può scrivere ma non
 eliminare, e attiva l'object lock per il bucket (oppure fai girare il server REST in sola
 aggiunta). Allora nemmeno chi si impadronisce di una delle tue macchine può distruggere le

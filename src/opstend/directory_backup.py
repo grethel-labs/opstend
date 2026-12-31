@@ -41,7 +41,7 @@ from opstend.core.jobs import Context, JobError, JobState, Step
 from opstend.core.models import Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME, VOLUME
-from opstend.i18n import said, tr
+from opstend.i18n import joined, said, tr
 from opstend.workloads import backups
 from opstend.workloads.backups import Backup, BackupKind, Format, VolumeCopy
 
@@ -108,6 +108,27 @@ def full_due(rt: Runtime, now: datetime) -> bool:
     image = data.workload.get("settings", {}).get("image") if data else ""
     ca = _ca(rt)
     return bool(image and image != then.get("image")) or bool(ca and ca != then.get("ca_sha256"))
+
+
+def outside_state(rt: Runtime) -> dict[str, str | None]:
+    """When the newest backup of each kind reached a storage location outside the fleet."""
+    out: dict[str, str | None] = {}
+    for kind, ident in (("data", WORKLOAD), ("full", FULL)):
+        reached = [
+            str(state.get("at") or "")
+            for b in _records(rt, ident)
+            for state in (b.outside or {}).values()
+            if isinstance(state, dict) and state.get("state") == "copied"
+        ]
+        out[kind] = max(reached, default=None)
+    return out
+
+
+def whole_copies(rt: Runtime) -> list[dict[str, str]]:
+    """The copies of the whole state a restore can start from, newest first."""
+    return [
+        {"id": b.id, "created_at": b.created_at.isoformat()} for b in _records(rt, FULL) if b.good
+    ]
 
 
 def vm(rt: Runtime) -> dict[str, Any] | None:
@@ -375,7 +396,7 @@ class BackUp:
             "Directory stands still for a short moment, and sign-ins with its accounts "
             "fail during it."
         )
-        return f"{text} {stands}"
+        return joined([text, stands], " ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt

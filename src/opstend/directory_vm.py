@@ -109,6 +109,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "servers": servers(rt),
         "admin_password": directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET),
         "backups": directory_backup.records(rt),
+        "outside": directory_backup.outside_state(rt),
+        "whole": directory_backup.whole_copies(rt),
     }
 
 

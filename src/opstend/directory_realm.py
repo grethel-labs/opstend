@@ -47,7 +47,7 @@ from opstend.adapters import freeipa
 from opstend.core.jobs import Context, JobError, Step
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME, PINNED, VOLUME
-from opstend.i18n import said, tr
+from opstend.i18n import joined, said, tr
 from opstend.workloads import backups
 from opstend.workloads.backups import Backup
 
@@ -343,7 +343,13 @@ def restore_said(rt: Runtime, full_id: str, with_data: bool) -> str:
         more = tr("No node holds a data backup that is newer.")
     else:
         more = tr("No newer data is taken in: people deleted or locked since then are back.")
-    return f"{text} {more}"
+    if with_data:
+        ask = tr(
+            "A newer one may lie in a storage location only: bring it back first "
+            "(Settings, Storage, What is there) and preview again."
+        )
+        return joined([text, more, ask], " ")
+    return joined([text, more], " ")
 
 
 def restore_step(fqdn: str, full_id: str, with_data: bool) -> Step:

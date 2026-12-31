@@ -17,7 +17,13 @@ from opstend.core.models import Model, NodeState
 from opstend.disaster.copies import outside_copies
 from opstend.i18n import tr
 from opstend.workloads import locations, outside
-from opstend.workloads.backups import KIND, data_volumes, good_record
+from opstend.workloads.backups import (
+    DIRECTORY_DATA,
+    DIRECTORY_FULL,
+    KIND,
+    data_volumes,
+    good_record,
+)
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
@@ -229,6 +235,7 @@ def routes(
         except (RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
         names = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("workload")}
+        names |= dict.fromkeys((DIRECTORY_DATA, DIRECTORY_FULL), tr("the Directory"))
         known = {d["id"] for d in rt.store.list(KIND)}
         return sorted(
             (
@@ -255,6 +262,8 @@ def routes(
             )
             raise HTTPException(code, message)
         w = rt.store.get("workload", body.workload)
+        if body.workload in (DIRECTORY_DATA, DIRECTORY_FULL):
+            w = {"name": tr("the Directory")}
         newest = [
             d
             for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"])
@@ -297,6 +306,10 @@ def routes(
         if body.location and locations.get(rt.store, body.location) is None:
             raise HTTPException(404, tr("This storage location no longer exists."))
         w = rt.store.get("workload", body.workload)
+        if body.workload in (DIRECTORY_DATA, DIRECTORY_FULL):
+            # The Directory's backups have no application; its own VM is never where
+            # they are kept.
+            w = {"name": tr("the Directory")}
         if w is None:
             raise HTTPException(
                 404,
@@ -305,7 +318,10 @@ def routes(
         usable = [
             n
             for n in rt.fleet().nodes()
-            if n.state == NodeState.HEALTHY and n.host_id and outside.may_copy(n)
+            if n.state == NodeState.HEALTHY
+            and n.host_id
+            and outside.may_copy(n)
+            and n.labels.get("role") != "directory"
         ]
         wanted = body.node or next(
             (n.id for n in usable if n.host_id == w.get("host_id")),

@@ -1,0 +1,158 @@
+{
+ "A copy of the Directory is only restored at its old address: FreeIPA holds it in its DNS zones and OpsTend cannot change it yet. Give the VM the address {address}, and set up its network so that it can have it.": {
+  "de": "Eine Kopie des Directory wird nur an ihrer alten Adresse wiederhergestellt: FreeIPA führt sie in seinen DNS-Zonen, und OpsTend kann sie noch nicht ändern. Gib der VM die Adresse {address} und richte ihr Netz so ein, dass sie sie haben kann.",
+  "es": "Una copia del Directory solo se restaura en su dirección anterior: FreeIPA la tiene en sus zonas DNS y OpsTend aún no puede cambiarla. Da a la VM la dirección {address} y configura su red para que pueda tenerla.",
+  "fr": "Une copie du Directory n'est restaurée qu'à son ancienne adresse : FreeIPA la porte dans ses zones DNS et OpsTend ne sait pas encore la modifier. Donnez à la VM l'adresse {address} et configurez son réseau pour qu'elle puisse l'avoir.",
+  "it": "Una copia del Directory si ripristina solo al suo vecchio indirizzo: FreeIPA lo tiene nelle sue zone DNS e OpsTend non sa ancora cambiarlo. Dai alla VM l'indirizzo {address} e configura la sua rete in modo che possa averlo."
+ },
+ "A copy of the Directory is only restored under its own name. Give the VM the name {name}.": {
+  "de": "Eine Kopie des Directory wird nur unter ihrem eigenen Namen wiederhergestellt. Gib der VM den Namen {name}.",
+  "es": "Una copia del Directory solo se restaura con su propio nombre. Da a la VM el nombre {name}.",
+  "fr": "Une copie du Directory n'est restaurée que sous son propre nom. Donnez à la VM le nom {name}.",
+  "it": "Una copia del Directory si ripristina solo con il proprio nome. Dai alla VM il nome {name}."
+ },
+ "A new, empty Directory": {
+  "de": "Ein neues, leeres Directory",
+  "es": "Un Directory nuevo y vacío",
+  "fr": "Un Directory neuf et vide",
+  "it": "Un Directory nuovo e vuoto"
+ },
+ "A newer one may lie in a storage location only: bring it back first (Settings, Storage, What is there) and preview again.": {
+  "de": "Ein neueres liegt vielleicht nur an einem Speicherort: hole es zuerst zurück (Einstellungen, Speicher, Was dort liegt) und sieh die Vorschau erneut an.",
+  "es": "Puede que haya una más reciente solo en una ubicación de almacenamiento: recupérala primero (Ajustes, Almacenamiento, Qué hay) y vuelve a ver la vista previa.",
+  "fr": "Une plus récente se trouve peut-être seulement dans un emplacement de stockage : récupérez-la d'abord (Paramètres, Stockage, Ce qui existe) puis revoyez l'aperçu.",
+  "it": "Una più recente potrebbe trovarsi solo in una posizione di storage: recuperala prima (Impostazioni, Storage, Cosa c'è) e guarda di nuovo l'anteprima."
+ },
+ "No newer data is taken in: people deleted or locked since then are back.": {
+  "de": "Es werden keine neueren Daten eingespielt: seitdem gelöschte oder gesperrte Personen sind wieder da.",
+  "es": "No se incorporan datos más recientes: las personas eliminadas o bloqueadas desde entonces vuelven a estar.",
+  "fr": "Aucune donnée plus récente n'est reprise : les personnes supprimées ou verrouillées depuis sont de retour.",
+  "it": "Non vengono ripresi dati più recenti: le persone eliminate o bloccate da allora tornano."
+ },
+ "No node holds a data backup that is newer.": {
+  "de": "Kein Knoten hält ein neueres Datenbackup.",
+  "es": "Ningún nodo tiene una copia de datos más reciente.",
+  "fr": "Aucun nœud ne détient de sauvegarde des données plus récente.",
+  "it": "Nessun nodo ha un backup dei dati più recente."
+ },
+ "OpsTend does not have the Directory Manager's password, which taking in the newer data needs. Restore without the newer data.": {
+  "de": "OpsTend hat das Passwort des Directory Manager nicht, das zum Einspielen der neueren Daten nötig ist. Stelle ohne die neueren Daten wieder her.",
+  "es": "OpsTend no tiene la contraseña del Directory Manager, necesaria para incorporar los datos más recientes. Restaura sin ellos.",
+  "fr": "OpsTend n'a pas le mot de passe du Directory Manager, nécessaire pour reprendre les données plus récentes. Restaurez sans elles.",
+  "it": "OpsTend non ha la password del Directory Manager, necessaria per riprendere i dati più recenti. Ripristina senza di essi."
+ },
+ "OpsTend does not run this Directory and does not back it up.": {
+  "de": "OpsTend betreibt dieses Directory nicht und sichert es nicht.",
+  "es": "OpsTend no gestiona este Directory y no hace copias de seguridad de él.",
+  "fr": "OpsTend n'exploite pas ce Directory et ne le sauvegarde pas.",
+  "it": "OpsTend non gestisce questo Directory e non ne fa il backup."
+ },
+ "Outside the fleet: people, groups and DNS {data}; whole state {full}.": {
+  "de": "Außer Haus: Personen, Gruppen und DNS {data}; voller Stand {full}.",
+  "es": "Fuera de la flota: personas, grupos y DNS {data}; estado completo {full}.",
+  "fr": "Hors de la flotte : personnes, groupes et DNS {data} ; état complet {full}.",
+  "it": "Fuori dalla flotta: persone, gruppi e DNS {data}; stato completo {full}."
+ },
+ "Restore the Directory from the copy of its whole state of {when:%Y-%m-%d %H:%M}, with the keys of its certificate authority.": {
+  "de": "Das Directory aus der Kopie seines vollen Standes vom {when:%Y-%m-%d %H:%M} wiederherstellen, mit den Schlüsseln seiner Zertifizierungsstelle.",
+  "es": "Restaurar el Directory desde la copia de su estado completo del {when:%Y-%m-%d %H:%M}, con las claves de su autoridad de certificación.",
+  "fr": "Restaurer le Directory depuis la copie de son état complet du {when:%Y-%m-%d %H:%M}, avec les clés de son autorité de certification.",
+  "it": "Ripristinare il Directory dalla copia del suo stato completo del {when:%Y-%m-%d %H:%M}, con le chiavi della sua autorità di certificazione."
+ },
+ "Restore the Directory in a new VM": {
+  "de": "Das Directory in einer neuen VM wiederherstellen",
+  "es": "Restaurar el Directory en una VM nueva",
+  "fr": "Restaurer le Directory dans une nouvelle VM",
+  "it": "Ripristinare il Directory in una nuova VM"
+ },
+ "The copy does not hold the Directory, and it was removed.": {
+  "de": "Die Kopie enthält das Directory nicht und wurde entfernt.",
+  "es": "La copia no contiene el Directory y se ha eliminado.",
+  "fr": "La copie ne contient pas le Directory et a été supprimée.",
+  "it": "La copia non contiene il Directory ed è stata rimossa."
+ },
+ "The copy of the whole state of {at}": {
+  "de": "Die Kopie des vollen Standes vom {at}",
+  "es": "La copia del estado completo del {at}",
+  "fr": "La copie de l'état complet du {at}",
+  "it": "La copia dello stato completo del {at}"
+ },
+ "The data backup of {when:%Y-%m-%d %H:%M} was made by another version of FreeIPA than the whole copy and cannot be taken into it. Bring back a newer whole copy, or restore without the newer data.": {
+  "de": "Das Datenbackup vom {when:%Y-%m-%d %H:%M} stammt von einer anderen FreeIPA-Fassung als die volle Kopie und lässt sich nicht einspielen. Hole eine neuere volle Kopie zurück oder stelle ohne die neueren Daten wieder her.",
+  "es": "La copia de datos del {when:%Y-%m-%d %H:%M} se hizo con otra versión de FreeIPA que la copia completa y no puede incorporarse. Recupera una copia completa más reciente o restaura sin los datos más recientes.",
+  "fr": "La sauvegarde des données du {when:%Y-%m-%d %H:%M} a été faite par une autre version de FreeIPA que la copie complète et ne peut pas y être reprise. Récupérez une copie complète plus récente ou restaurez sans les données plus récentes.",
+  "it": "Il backup dei dati del {when:%Y-%m-%d %H:%M} è stato fatto da una versione di FreeIPA diversa da quella della copia completa e non può esservi ripreso. Recupera una copia completa più recente o ripristina senza i dati più recenti."
+ },
+ "The restored Directory has another certificate authority than the copy.": {
+  "de": "Das wiederhergestellte Directory hat eine andere Zertifizierungsstelle als die Kopie.",
+  "es": "El Directory restaurado tiene otra autoridad de certificación que la copia.",
+  "fr": "Le Directory restauré a une autre autorité de certification que la copie.",
+  "it": "Il Directory ripristinato ha un'autorità di certificazione diversa dalla copia."
+ },
+ "The whole state is not complete: the Directory had started again before the copy was finished, so the copy was removed. The last good one stays.": {
+  "de": "Der volle Stand ist unvollständig: Das Directory war wieder gestartet, bevor die Kopie fertig war, daher wurde sie entfernt. Die letzte gute bleibt.",
+  "es": "El estado completo está incompleto: el Directory volvió a arrancar antes de terminar la copia, por lo que se eliminó. Se conserva la última buena.",
+  "fr": "L'état complet est incomplet : le Directory a redémarré avant la fin de la copie, qui a donc été supprimée. La dernière bonne reste.",
+  "it": "Lo stato completo non è completo: il Directory si è riavviato prima della fine della copia, che quindi è stata rimossa. Resta l'ultima buona."
+ },
+ "The whole state was not copied: the VM could not say what is needed for it. Update OpsTend on it, then try again. Details: {reason}": {
+  "de": "Der volle Stand wurde nicht kopiert: Die VM konnte nicht sagen, was dafür nötig ist. Aktualisiere OpsTend auf ihr und versuche es erneut. Details: {reason}",
+  "es": "No se copió el estado completo: la VM no pudo decir lo necesario. Actualiza OpsTend en ella y vuelve a intentarlo. Detalles: {reason}",
+  "fr": "L'état complet n'a pas été copié : la VM n'a pas pu indiquer ce qu'il faut. Mettez OpsTend à jour sur elle puis réessayez. Détails : {reason}",
+  "it": "Lo stato completo non è stato copiato: la VM non ha saputo dire il necessario. Aggiorna OpsTend su di essa e riprova. Dettagli: {reason}"
+ },
+ "The whole state was not copied: {reason}": {
+  "de": "Der volle Stand wurde nicht kopiert: {reason}",
+  "es": "No se copió el estado completo: {reason}",
+  "fr": "L'état complet n'a pas été copié : {reason}",
+  "it": "Lo stato completo non è stato copiato: {reason}"
+ },
+ "Then copy its whole state, with the keys of its certificate authority: the Directory stands still for a short moment, and sign-ins with its accounts fail during it.": {
+  "de": "Danach wird sein voller Stand kopiert, mit den Schlüsseln der Zertifizierungsstelle: Das Directory steht kurz still, Anmeldungen mit seinen Konten scheitern in dieser Zeit.",
+  "es": "Después se copia su estado completo, con las claves de su autoridad de certificación: el Directory se detiene un momento y durante él fallan los inicios de sesión con sus cuentas.",
+  "fr": "Ensuite son état complet est copié, avec les clés de son autorité de certification : le Directory s'arrête un court instant, pendant lequel les connexions avec ses comptes échouent.",
+  "it": "Poi viene copiato il suo stato completo, con le chiavi della sua autorità di certificazione: il Directory si ferma per poco e nel frattempo gli accessi con i suoi account falliscono."
+ },
+ "Then take in the data backup of {when:%Y-%m-%d %H:%M}, the newest one.": {
+  "de": "Danach wird das Datenbackup vom {when:%Y-%m-%d %H:%M} eingespielt, das neueste.",
+  "es": "Después se incorpora la copia de datos del {when:%Y-%m-%d %H:%M}, la más reciente.",
+  "fr": "Ensuite la sauvegarde des données du {when:%Y-%m-%d %H:%M}, la plus récente, est reprise.",
+  "it": "Poi viene ripreso il backup dei dati del {when:%Y-%m-%d %H:%M}, il più recente."
+ },
+ "Then take in the newest data backup made after it": {
+  "de": "Danach das neueste spätere Datenbackup einspielen",
+  "es": "Después incorporar la copia de datos posterior más reciente",
+  "fr": "Reprendre ensuite la sauvegarde des données la plus récente faite après",
+  "it": "Poi riprendere il backup dei dati più recente fatto dopo"
+ },
+ "There is no complete copy of the Directory with this name.": {
+  "de": "Es gibt keine vollständige Kopie des Directory mit diesem Namen.",
+  "es": "No hay ninguna copia completa del Directory con este nombre.",
+  "fr": "Il n'existe aucune copie complète du Directory portant ce nom.",
+  "it": "Non esiste una copia completa del Directory con questo nome."
+ },
+ "This copy does not say which version of FreeIPA made it.": {
+  "de": "Diese Kopie sagt nicht, welche FreeIPA-Fassung sie erstellt hat.",
+  "es": "Esta copia no dice qué versión de FreeIPA la hizo.",
+  "fr": "Cette copie ne dit pas quelle version de FreeIPA l'a faite.",
+  "it": "Questa copia non dice quale versione di FreeIPA l'ha creata."
+ },
+ "the Directory": {
+  "de": "das Directory",
+  "es": "el Directory",
+  "fr": "le Directory",
+  "it": "il Directory"
+ },
+ "the Directory: people, groups and DNS": {
+  "de": "das Directory: Personen, Gruppen und DNS",
+  "es": "el Directory: personas, grupos y DNS",
+  "fr": "le Directory : personnes, groupes et DNS",
+  "it": "il Directory: persone, gruppi e DNS"
+ },
+ "the Directory: whole state": {
+  "de": "das Directory: voller Stand",
+  "es": "el Directory: estado completo",
+  "fr": "le Directory : état complet",
+  "it": "il Directory: stato completo"
+ }
+}
