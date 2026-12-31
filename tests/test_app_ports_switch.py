@@ -27,6 +27,7 @@ async def test_only_the_containers_are_made_anew(monkeypatch):
     assert any(":9000:" in x for x in log), "published on the new port"
     assert not any(x.startswith("copy ") for x in log), "the data is not touched"
     assert not store.list("backup")
+    assert not doc.get("message"), "the job says it; nothing lingers after a later way back"
 
 
 async def test_a_port_that_does_not_answer_gives_way_to_the_old_one(monkeypatch):

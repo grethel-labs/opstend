@@ -134,7 +134,7 @@ def test_the_page_names_old_and_new_and_the_job_publishes_there(client):
     assert asked.status_code == 200, asked.text
     step, follows = asked.json()["steps"]
     assert follows["action"] == "entry.apply"  # the demo publishes it
-    assert "3001 → 9000" in step["effect"] and "phones" in step["effect"]
+    assert "(3001/tcp): 3001 → 9000" in step["effect"] and "phones" in step["effect"]
     assert "data is not touched" in asked.json()["reason"]
     assert finish(client, asked.json())["state"] == "succeeded"
     doc = client.rt.store.get("workload", "kuma")
