@@ -86,6 +86,12 @@ async def image_exists(runner: Runner, image: str) -> bool:
     return found.code == 0
 
 
+async def pinned_here(runner: Runner, image: str) -> bool:
+    """Whether the image is named by its digest and that digest is here under that
+    repository: the same bytes, so no registry has to be asked."""
+    return "@sha256:" in image and await image_exists(runner, image)
+
+
 async def pull_once(runner: Runner, image: str) -> Result:
     """One attempt to download an image; the caller reads how it went."""
     with inflight.stoppable():
@@ -204,7 +210,20 @@ class PodmanBackend:
         return []
 
     async def fetch_ahead(self, runner: Runner, w: Workload) -> None:
-        """Not done here: the images come while the new setup is made."""
+        """What the create plan of `w` downloads, and what `podman run` would fetch for its
+        proxy and its forwarders; a VM's backend does it in the guest."""
+        from opstend.workloads import manager
+
+        wanted = [
+            image
+            for s in podman_plans.startup_order(w.services)
+            if not s.image_id and (image := podman_plans.image_of(w, s))
+            if not await pinned_here(runner, image)
+        ]
+        beside = [podman_plans.EGRESS_PROXY_IMAGE] if w.through_proxy() else []
+        beside += [ingress.IMAGE] if ingress.ports(w) else []
+        wanted += [image for image in beside if not await image_exists(runner, image)]
+        await manager.fetch_images(runner, dict.fromkeys(wanted))
 
     def host_steps(self, host: Host | None) -> list[Command]:
         """What `host` needs changed before an application can be set up on it; shown

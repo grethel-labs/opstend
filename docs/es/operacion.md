@@ -330,6 +330,10 @@ Lo aprobado es la aplicación y sus puertos, no una dirección: las reglas sigue
 
 La aprobación acompaña a la aplicación. Cuando se mueve o se restaura en otro host con ufw, el trabajo dice qué se abre allí; una recuperación tras el fallo de un host abre allí lo mismo, nunca más, y lo dice. En el host que dejó, las reglas desaparecen cuando allí se elimina la copia antigua.
 
+## Imágenes al volver a montar una aplicación
+
+Cambiar la red o las conexiones de una aplicación, aislarla y volver a abrirla sustituye sus contenedores. OpsTend descarga primero las imágenes que faltan, mientras los contenedores antiguos siguen en marcha, con Podman y en máquinas virtuales igual que en contenedores de Proxmox. Si no se puede obtener alguna, el trabajo dice por qué y no se cambia nada. Una imagen que ya está en el servidor con su digest no se vuelve a pedir, así que un cambio así funciona aunque no se llegue al registro. Aislar una aplicación nunca espera antes a un registro.
+
 ## El límite de memoria de una aplicación
 
 En la página de la aplicación, en Ajustes, está el límite de memoria de cada servicio. Un cambio es un trabajo que dice el valor antiguo y el nuevo, se prueba primero en una copia y reinicia la aplicación.

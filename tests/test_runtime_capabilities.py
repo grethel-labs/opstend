@@ -466,10 +466,11 @@ async def test_a_move_says_when_the_address_comes_by_dhcp(runtime: str, days: in
 
 @pytest.mark.parametrize("closing", [False, True])
 @pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
-async def test_images_are_loaded_before_a_change_only_in_proxmox_containers(
+async def test_images_are_loaded_before_a_change_in_every_runtime(
     runtime: str, closing: bool, monkeypatch
 ):
-    """One that cannot be had changes nothing there. Closing off waits for no registry."""
+    """One that cannot be had changes nothing. Closing off waits for no registry, and of a
+    runtime this version does not know nothing is asked."""
     asked: list[str] = []
 
     async def call(self: object, runner: object, request: dict, **kw: object) -> dict:
@@ -490,12 +491,13 @@ async def test_images_are_loaded_before_a_change_only_in_proxmox_containers(
     store = Store(":memory:")
     store.put("workload", "notes", doc)
     before = store.get("workload", "notes")
-    live = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=Quiet())})  # type: ignore[dict-item]
+    runner = Quiet() if closing or runtime == "later" else NoRegistry()
+    live = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=runner)})  # type: ignore[dict-item]
     new = {**doc, "name": "Papers"}
-    first = runtime == "proxmox-lxc" and not closing
+    first = runtime != "later" and not closing
     with pytest.raises(Untouched if first else Began) as told:
         await live._reshape(doc, new, new if closing else doc, "linux:a", {})
-    assert asked == (["fetch"] if first else [])
+    assert asked == (["fetch"] if first and runtime == "proxmox-lxc" else [])
     assert ("no route to the registry" in str(told.value)) is first
     assert store.get("workload", "notes") == before
 
@@ -505,6 +507,14 @@ class Quiet:
 
     async def run(self, argv: list[str], **kw: object) -> None:
         raise AssertionError(f"ran {argv}")
+
+
+class NoRegistry:
+    """A host that has no image and reaches no registry; nothing else may be run."""
+
+    async def run(self, argv: list[str], **kw: object) -> Result:
+        assert argv[1] in ("image", "pull"), f"ran {argv}"
+        return Result(argv, 1, "", "Error: no route to the registry")
 
 
 def later(**kw: object) -> Workload:

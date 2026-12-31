@@ -335,6 +335,10 @@ Ciò che è approvato sono l'applicazione e le sue porte, non un indirizzo: le r
 
 L'approvazione segue l'applicazione. Quando viene spostata o ripristinata su un altro host con ufw, il job dice che cosa viene aperto lì; un ripristino dopo il guasto di un host apre lì le stesse cose, mai di più, e lo dice. Sull'host lasciato le regole spariscono quando vi viene rimossa la vecchia copia.
 
+## Le immagini quando un’applicazione viene rimontata
+
+Cambiare la rete o i collegamenti di un’applicazione, isolarla e riaprirla sostituisce i suoi container. OpsTend scarica prima le immagini mancanti, mentre i vecchi container sono ancora in funzione, con Podman e nelle macchine virtuali come nei container Proxmox. Se una non si può avere, il lavoro dice perché e non cambia nulla. Un’immagine già presente sul server con il suo digest non viene richiesta di nuovo, quindi un cambio del genere funziona anche quando il registro non è raggiungibile. L’isolamento di un’applicazione non aspetta mai prima un registro.
+
 ## Il limite di memoria di un'applicazione
 
 Nella pagina dell'applicazione, sotto Impostazioni, c'è il limite di memoria di ogni servizio. Una modifica è un lavoro che dice il valore vecchio e quello nuovo, viene prima provata su una copia e riavvia l'applicazione.

@@ -573,6 +573,12 @@ async def _execute(
     done: list[Command] = []
     for cmd in plan:
         stdin: bytes | None = None
+        # `podman pull` asks the registry even for a digest that is here; with it gone,
+        # closing an application off would leave it stopped.
+        if podman_backend.is_pull(cmd.argv) and await podman_backend.pinned_here(
+            runner, cmd.argv[-1]
+        ):
+            continue
         if cmd.creates and await _make_room(cmd.creates, runner):
             cmd = replace(cmd, undo=None)
         store = getattr(vault, "store", None)  # a sandbox's throw-away vault has none
@@ -858,6 +864,12 @@ def pull_failure(image: str, stderr: str) -> str:
     name = image.split("@")[0]
     last = next((line for line in reversed(stderr.strip().splitlines()) if line.strip()), "")
     reason = last.strip().removeprefix("Error: ")[-200:] or "–"
+    if DISK_FULL.search(stderr):
+        return tr(
+            "{image} could not be downloaded: the disk of the server is full. Free space "
+            "there, then try again; nothing was started.",
+            image=name,
+        )
     if any(
         word in text
         for word in ("unauthorized", "authentication required", "denied", " 401", " 403")
@@ -1113,6 +1125,24 @@ async def fetch_forwarder(w: Workload, runner: Runner) -> None:
                 error=(done.stderr or done.stdout).strip()[-300:],
             )
         )
+
+
+async def fetch_images(runner: Runner, images: Iterable[str]) -> None:
+    """Download these while nothing has been changed; the job's page names the one it
+    waits for, and the job can be stopped there."""
+    for image in images:
+        await inflight.tell(
+            tr(
+                "Downloading {image} first. Nothing has been changed yet.",
+                image=image.split("@")[0],
+            )
+        )
+        once = functools.partial(podman_backend.pull_once, runner, image)
+        with inflight.stoppable():
+            done = await pulling.retried(image, ["pull", image], once)
+        if done.code != 0:
+            raise RuntimeError(pull_failure(image, done.stderr))
+    await inflight.tell("")
 
 
 async def make_forwarders(
