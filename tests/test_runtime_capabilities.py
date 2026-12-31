@@ -84,11 +84,6 @@ ASKED: dict[tuple[str, str], list[str]] = {
     ("workloads/guests.py", "unmake"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
 }
-# Read otherwise: the web app, which gets the answers from the API.
-OTHERWISE = {
-    ("web/src/components/RelocationOffers.tsx", "-"),
-    ("web/src/shop/InstallWizard.tsx", "-"),
-}
 
 
 def answer(question: str) -> frozenset[str]:
@@ -141,7 +136,7 @@ def test_every_place_that_waits_for_stage_1_is_here():
         )
         if why.startswith("stage 1")
     }
-    assert ASKED.keys() | OTHERWISE == waiting
+    assert ASKED.keys() == waiting
 
 
 @pytest.mark.parametrize("place", ASKED, ids=" ".join)
@@ -158,6 +153,18 @@ def test_nothing_is_known_of_a_runtime_of_a_later_version():
     """A newer node may have stored one while the fleet updates."""
     assert backends.traits_of("later") == Traits()
     assert backends.traits_of("") == backends.load(backends.DEFAULT_RUNTIME).traits
+
+
+def test_the_installation_is_told_where_a_gateway_is_taken():
+    """The web app asks for an address and a gateway exactly where they are not refused."""
+    taken = [
+        runtime
+        for runtime in backends.RUNTIMES
+        if not manager.address_refusal(
+            Workload(id="a", name="A", runtime=runtime, address="10.0.0.9/24", gateway="10.0.0.1")
+        )
+    ]
+    assert containers_api.own_gateway() == taken == ["proxmox-vm"]
 
 
 @pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])

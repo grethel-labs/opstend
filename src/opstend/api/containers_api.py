@@ -63,9 +63,9 @@ async def suggest(rt: Runtime, host_id: str) -> dict[str, Any]:
         raise HTTPException(409, str(exc)) from exc
 
 
-def setup_of(rt: Runtime, host_id: str) -> dict[str, bool] | None:
-    """What a Proxmox server still lacks before applications can run in containers there,
-    as far as OpsTend can help with it; None where nothing is (or it was not asked yet)."""
+def setup_of(rt: Runtime, host_id: str) -> dict[str, Any] | None:
+    """What a Proxmox server still lacks before applications can run in containers there
+    (`runtime`), as far as OpsTend can help with it; None where nothing is (or it was not asked yet)."""
     doc = rt.store.get("host", host_id)
     if doc is None or not proxmox_lxc.is_proxmox(doc):
         return None
@@ -76,7 +76,7 @@ def setup_of(rt: Runtime, host_id: str) -> dict[str, bool] | None:
         "settings": probe.get("settings") is None,
         "firewall": not proxmox_lxc.firewall_enforces(probe),
     }
-    return found if any(found.values()) else None
+    return {"runtime": proxmox_lxc.ProxmoxLxcBackend.name, **found} if any(found.values()) else None
 
 
 async def fresh(rt: Runtime, host_id: str) -> None:
@@ -102,6 +102,12 @@ def runtimes_for(rt: Runtime, w: Workload, host_id: str | None) -> dict[str, str
             for name in backends.RUNTIMES
         }
     return backends.offered(w, doc, rt.store, {"rt": rt})
+
+
+def own_gateway() -> list[str]:
+    """The runtimes where an application's fixed address is its machine's own, with a
+    gateway that goes with it."""
+    return [r for r in backends.RUNTIMES if backends.takes(r, backends.Can.OWN_GATEWAY)]
 
 
 def chosen_runtime(requested: str | None, offered: dict[str, str]) -> str:
