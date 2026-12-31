@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
 import hashlib
 import logging
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 import httpx
+import yaml
 from pydantic import ValidationError
 
 from opstend import webtls
@@ -23,9 +25,19 @@ from opstend.declare.schema import File, load
 from opstend.onboarding.scan import certificate_fingerprint
 from opstend.refusals import plain
 
-LOCAL_URL = "https://127.0.0.1:8443"
+LOCAL_CONFIG = Path("/etc/opstend/opstend.yaml")
 LOCAL_CERT = Path("/etc/opstend/tls.crt")
 SETUP_CODE = Path("/var/lib/opstend/setup-code")
+
+
+def local_url() -> str:
+    """The web app of the OpsTend on this machine, wherever its configuration puts it."""
+    port = "8443"
+    with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
+        listen = (yaml.safe_load(LOCAL_CONFIG.read_text()) or {}).get("listen") or {}
+        port = str(listen.get("web") or port).rpartition(":")[2]
+    return f"https://127.0.0.1:{port}"
+
 
 SYMBOLS = {"create": "+", "move": "→", "differs": "!", "unchanged": " "}
 
@@ -37,7 +49,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("-f", "--file", required=True, help="the YAML file")
-        p.add_argument("--url", default=LOCAL_URL, help=f"the web app (default {LOCAL_URL})")
+        p.add_argument("--url", help="the web app (default: the one on this machine)")
         p.add_argument(
             "--fingerprint", help="SHA-256 fingerprint of its certificate, if self-signed"
         )
@@ -58,7 +70,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
 async def _certificate(args: argparse.Namespace) -> str | None:
     if args.fingerprint:
         return await pinned_certificate(args.url, args.fingerprint)
-    if args.url == LOCAL_URL and LOCAL_CERT.exists():
+    if args.url == local_url() and LOCAL_CERT.exists():
         # On the node itself: trust exactly the certificates the web app may present.
         found = [
             hashlib.sha256(ssl.PEM_cert_to_DER_cert(file.read_text())).hexdigest()
@@ -168,6 +180,7 @@ async def _run(args: argparse.Namespace, change: bool) -> int:
     path = Path(args.file)
     file = load(path)
     base = path.resolve().parent
+    args.url = args.url or local_url()
     cert = await _certificate(args)
     async with Client(args.url, cert_pem=cert) as client:
         if not await _sign_in(client, args, file, base, change):

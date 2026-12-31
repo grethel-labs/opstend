@@ -68,6 +68,10 @@ BACKED_UP = re.compile(r"Backed up to /var/lib/ipa/backup/(\S+)")
 TCP = "53, 80, 88, 389, 443, 464, 636"
 UDP = "53, 88, 464"
 HEALTHY_WITHIN_S = 1800
+# What FreeIPA listens on in the VM, its certificate authority (8005-8443) included. The
+# container has the host network, so nothing else there may hold one of them.
+FREEIPA_PORTS = frozenset({53, 80, 88, 389, 443, 464, 636, 749, 8005, 8009, 8080, 8443})
+INSTALL_LOG = "var/log/ipaserver-install.log"
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 # A restore runs the image its copy was made with, and only a pinned one of FreeIPA's:
 # from the Directory project's copy, or from quay.io, where earlier copies got it.
@@ -280,7 +284,11 @@ def _state(run: Run) -> str:
     return run(["systemctl", "is-active", UNIT]).stdout.strip()
 
 
-def wait_healthy(run: Run, sleep: Callable[[float], None], within: float) -> None:
+def wait_healthy(
+    run: Run, sleep: Callable[[float], None], within: float, req: Request | None = None
+) -> None:
+    """With `req`, a failure names what FreeIPA's installer said, not what the journal
+    ends with (mostly Podman clearing up)."""
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
         if healthy(run):
@@ -288,6 +296,8 @@ def wait_healthy(run: Run, sleep: Callable[[float], None], within: float) -> Non
         if _state(run) in ("failed", "inactive"):
             break
         sleep(15)
+    if req is not None and (said := installer_said(req, run)):
+        raise RuntimeError(f"the Directory did not become healthy: {said}")
     tail = run(["journalctl", "-u", UNIT, "-n", "8", "--no-pager", "-o", "cat"]).stdout
     raise RuntimeError(f"the Directory did not become healthy: {' '.join(tail.split())[-400:]}")
 
@@ -297,6 +307,59 @@ def ca_pem(run: Run) -> str:
     if out.returncode != 0 or "BEGIN CERTIFICATE" not in out.stdout:
         raise RuntimeError("the Directory's CA certificate could not be read")
     return out.stdout
+
+
+def check_ports(req: Request, run: Run) -> None:
+    """Say which of FreeIPA's ports is taken, and by what, before anything is installed:
+    the installer only gives up minutes later, and the VM is removed with its log."""
+    for line in run(["ss", "-Hltnp"], check=True).stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        address, _, port = fields[3].rpartition(":")
+        if not port.isdigit() or int(port) not in FREEIPA_PORTS:
+            continue
+        # A resolver of the VM on an address of its own (127.0.0.53) leaves FreeIPA's DNS room.
+        host = address.strip("[]").partition("%")[0]
+        if port == "53" and host not in ("*", req.address):
+            if not ipaddress.ip_address(host).is_unspecified:
+                continue
+        found = re.search(r'\(\("([^"]+)",pid=(\d+)', line)
+        holder = f"{found[1]} (process {found[2]})" if found else "another program"
+        raise RuntimeError(f"port {port} is taken by {holder}; FreeIPA needs it")
+
+
+def installer_said(req: Request, run: Run) -> str:
+    """The telling lines of FreeIPA's installer, without a password: they are gone with
+    the VM. Empty when there is no log."""
+    try:
+        data = _mountpoint(run, VOLUME)
+        log = data / INSTALL_LOG
+        if log.is_symlink() or not log.resolve().is_relative_to(data.resolve()):
+            return ""
+        with log.open("rb") as handle:
+            handle.seek(max(0, log.stat().st_size - 200_000))
+            text = handle.read().decode(errors="replace")
+    except (OSError, RuntimeError, subprocess.CalledProcessError):
+        return ""
+    # Also a password cut short, or quoted: its beginning is enough to find it.
+    starts = [
+        s.get_secret_value()[:6]
+        for s in (req.admin_password, req.manager_password)
+        if s.get_secret_value()
+    ]
+    found: list[str] = []
+    for line in text.splitlines():
+        if not re.search(r" (ERROR|CRITICAL) |failed", line, re.IGNORECASE):
+            continue
+        if "password" in line.lower() or "See /var/log" in line:
+            continue
+        for start in starts:
+            line = re.sub(re.escape(start) + r"[A-Za-z0-9_+-]*", "…", line)
+        line = re.sub(r"^\S+Z (DEBUG|INFO|WARNING|ERROR|CRITICAL) ", "", line.strip())[:200]
+        if line not in found:
+            found.append(line)
+    return " | ".join(found[-4:])[-450:]
 
 
 def _prepare(req: Request, run: Run) -> None:
@@ -334,6 +397,7 @@ def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str,
         run(["systemctl", "stop", UNIT])
         run(["podman", "rm", "-f", NAME])
         run(["podman", "volume", "rm", VOLUME], check=True)
+    check_ports(req, run)
     run(["podman", "secret", "rm", SECRET])
     run(["podman", "secret", "create", SECRET, "-"], input=install_options(req), check=True)
     try:
@@ -341,7 +405,7 @@ def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str,
         run(["systemctl", "daemon-reload"], check=True)
         run(["systemctl", "reset-failed", UNIT])
         run(["systemctl", "start", "--no-block", UNIT], check=True)
-        wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+        wait_healthy(run, sleep, HEALTHY_WITHIN_S, req)
         INSTALLED.write_text(json.dumps({"fqdn": req.fqdn, "at": time.time()}) + "\n")
         # From now on: the realm in the volume, no install options anywhere.
         _write(QUADLET, quadlet(req, bootstrap=False))
@@ -538,6 +602,8 @@ def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> di
     _prepare(req, run)
     if not any(_mountpoint(run, VOLUME).iterdir()):
         raise RuntimeError("the data volume is empty: nothing is started from it")
+    run(["systemctl", "stop", UNIT])  # an earlier try must not count as holding the ports
+    check_ports(req, run)
     # From here the realm is the one in the volume, as after an installation.
     INSTALLED.parent.mkdir(parents=True, exist_ok=True)
     INSTALLED.write_text(
@@ -547,7 +613,7 @@ def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> di
     run(["systemctl", "daemon-reload"], check=True)
     run(["systemctl", "reset-failed", UNIT])
     run(["systemctl", "start", "--no-block", UNIT], check=True)
-    wait_healthy(run, sleep, HEALTHY_WITHIN_S)
+    wait_healthy(run, sleep, HEALTHY_WITHIN_S, req)
     return {"state": "healthy", "ca_pem": ca_pem(run)}
 
 
@@ -621,7 +687,7 @@ def cli() -> int:
         print(req.scrub(str(exc.stderr or exc)).strip()[-400:], file=sys.stderr)
         return 1
     except (OSError, ValueError, RuntimeError) as exc:
-        print(req.scrub(str(exc)).strip()[-400:], file=sys.stderr)
+        print(req.scrub(str(exc)).strip()[-600:], file=sys.stderr)
         return 1
     print(req.scrub(json.dumps(out)))
     return 0

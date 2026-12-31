@@ -78,7 +78,9 @@ JSON from stdin, with `action` set to `create`, `status` or `remove`:
 4. **Join.** OpsTend adds the VM as a node through the usual SSH installer
    (`onboarding.linux`), with the pinned host key and the one-off key. Labels:
    `voter: no` and `role: directory`. Placement puts no applications there. After the
-   join, the one-off key is removed from the VM.
+   join, the one-off key is removed from the VM. The node's web app listens only on
+   `127.0.0.1:18443`: FreeIPA needs 8443 (its certificate authority), and nobody outside
+   needs the web app of a node without a vote.
 
 `remove` exists only for the job's own undo. It stops and destroys a VM that this job
 created and that holds no realm yet.

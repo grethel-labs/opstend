@@ -46,6 +46,9 @@ DOC = "vm"  # directory/vm: where the Directory's VM runs and which node it is
 OPSTEND = "/opt/opstend/current/bin/opstend"
 COMMAND = "directory-vm"
 LABELS = ("voter=no", "role=directory")
+# Where the web app of OpsTend's node in this VM listens: FreeIPA's certificate authority
+# needs 8443 there, and nobody outside needs the web app of a node without a vote.
+NODE_WEB = "127.0.0.1:18443"
 FIRST_BOOT_S = 600.0
 
 
@@ -327,6 +330,7 @@ class MakeVm:
         request = linux.LinuxRequest(
             address=address, host_key=host_public, user=hostside.SETUP_USER,
             private_key=private, name=s.fqdn.split(".", 1)[0], labels=LABELS,
+            web=NODE_WEB,  # FreeIPA needs 8443 in that VM
         )  # fmt: skip
         progress = Progress(
             Task(id=ctx.job.id, kind="linux", title=ctx.job.title), lambda _task: None

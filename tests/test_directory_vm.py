@@ -6,6 +6,7 @@ import json
 import sys
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -404,3 +405,40 @@ def test_behind_the_stub_of_systemd_resolved_its_own_list_counts(tmp_path, etc, 
         (tmp_path / "resolved").write_text(resolved)
     text = hostside.resolv_conf(tmp_path, tmp_path / "resolved")
     assert hostside.host_resolvers(lambda: text) == servers
+
+
+async def test_the_directory_vms_node_keeps_its_web_app_to_itself(rt, monkeypatch):
+    """FreeIPA needs 8443 in that VM (#1336)."""
+    asked = []
+
+    async def run_install(request, progress):
+        asked.append(request)
+        return {"node_id": "node-ipa01", "host_id": "linux:ipa01"}
+
+    monkeypatch.setattr(rt.host_changes, "run_install", run_install)
+    s = directory_vm.Settings(server="node-pve", bridge="vmbr0", address="10.0.0.20/24",
+                              gateway="10.0.0.1")  # fmt: skip
+    ctx = SimpleNamespace(job=SimpleNamespace(id="j", title="t"))
+    await directory_vm.MakeVm(rt)._join(s, "10.0.0.20", "ssh-ed25519 x", "key", ctx)
+    assert asked[0].web == directory_vm.NODE_WEB
+
+
+async def test_the_directory_vm_is_never_made_a_controller(rt):
+    """Its web app answers only on itself (FreeIPA holds 8443), so it cannot decide."""
+    await rt.write({"op": "put", "kind": "node", "id": "node-pve",
+                    "data": {"id": "node-pve", "name": "pve", "state": "healthy",
+                             "address": "10.0.0.5", "host_id": "linux:pve"}})  # fmt: skip
+    await rt.write(
+        {"op": "put", "kind": "node", "id": "node-ipa01",
+         "data": {"id": "node-ipa01", "name": "ipa01", "state": "healthy", "site": "default",
+                  "address": "10.0.0.48", "host_id": "linux:ipa01",
+                  "labels": {"voter": "no", "role": "directory"}}}
+    )  # fmt: skip
+    assert "Directory" in rt.controller_choice("node-ipa01", True)[0]
+    with pytest.raises(RuntimeError, match="Directory"):
+        await rt.set_controller("node-ipa01", True)
+    assert rt.store.get("node", "node-ipa01")["labels"]["voter"] == "no"
+    await rt.edit_node("node-ipa01", "directory", None)  # a new name is fine
+    assert "10.0.0.48" in rt.local_addresses()
+    assert "10.0.0.48" not in rt.web_addresses()
+    assert set(rt.web_addresses()) == set(rt.local_addresses()) - {"10.0.0.48"}

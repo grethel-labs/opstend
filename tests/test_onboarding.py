@@ -599,3 +599,100 @@ def test_bootstrap_credentials_are_bound_to_the_verified_host_and_token(client):
         ).status_code
         == 409
     )
+
+
+async def test_a_new_nodes_installer_is_told_where_its_web_app_listens(monkeypatch):
+    ran: list[tuple[str, ...]] = []
+
+    async def upload(ssh, package):
+        return "/tmp/work", "opstend.whl"
+
+    async def install(ssh, work, wheel, *args, join=None):
+        ran.append(args)
+
+    async def waited(cluster, name, seconds=180):
+        return {"id": f"node-{name}", "host_id": f"linux:{name}"}
+
+    monkeypatch.setattr(linux, "_upload_package", upload)
+    monkeypatch.setattr(linux, "_install", install)
+    monkeypatch.setattr(linux, "_wait_for_node", waited)
+    cluster = FakeCluster([], [])
+    for web in ("", "127.0.0.1:18443"):
+        req = linux.LinuxRequest(address="10.0.0.9", host_key="k", name="n", web=web)
+        await linux.add_linux_host(req, cluster, FakeProgress(), connect=connected)
+    assert "--web" not in ran[0]
+    assert ran[1][ran[1].index("--web") + 1] == "127.0.0.1:18443"
+
+
+async def test_an_external_host_must_reach_the_web_app_of_every_node_that_has_one(monkeypatch):
+    """The Directory's VM keeps its web app to itself; every other node is still checked."""
+    asked: list[str] = []
+
+    async def upload(ssh, package):
+        return "/tmp/work", "opstend.whl"
+
+    async def install(ssh, work, wheel, *args, join=None):
+        pass
+
+    class Own(FakeSsh):
+        async def run(self, command, **kw):
+            if command.startswith(linux.REACH):
+                asked.append(":".join(command.rsplit(" ", 2)[1:]))
+            return await super().run(command, **kw)
+
+    async def probe(address, port):
+        return True
+
+    monkeypatch.setattr(linux, "_upload_package", upload)
+    monkeypatch.setattr(linux, "_install", install)
+    req = linux.LinuxRequest(
+        address="10.0.0.9", host_key="k", external=True, vpn="connected", vpn_address="10.9.0.2"
+    )
+    cluster = FakeCluster(["10.0.0.1", "10.0.0.48"], ["10.0.0.1"])
+    await linux._own_vpn(req, cluster, FakeProgress(), Own(), "n", None, probe)
+    assert asked == ["10.0.0.1:47471", "10.0.0.1:8443", "10.0.0.48:47471"]
+
+
+class FakeProgress:
+    def plan(self, *titles):
+        self.task = type("T", (), {"steps": titles})()
+
+    async def step(self, index, work):
+        await work()
+
+
+class FakeCluster:
+    def __init__(self, local, web):
+        self.local, self.web = local, web
+
+    def local_addresses(self):
+        return self.local
+
+    def web_addresses(self):
+        return self.web
+
+    def node_names(self, *, exclude=""):
+        return set()
+
+    async def join_token(self, **kw):
+        return "token"
+
+
+class FakeSsh:
+    async def run(self, command, **kw):
+        out = "1: wg0 inet 10.9.0.2/24" if command.startswith("ip -4") else ""
+        return type("R", (), {"code": 0, "stdout": out, "stderr": ""})()
+
+    async def close(self):
+        pass
+
+
+async def connected(*args):
+    class Fresh(FakeSsh):
+        async def run(self, command, **kw):
+            if "arch=" in command:
+                out = "arch=x86_64\nos=Debian\nhostname=n\ninit=systemd\nfree_mb=20480\nnet=yes\n"
+                return type("R", (), {"code": 0, "stdout": out + "member=no\n", "stderr": ""})()
+            return await super().run(command, **kw)
+
+    return Fresh()

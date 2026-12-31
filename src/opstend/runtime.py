@@ -482,6 +482,20 @@ def _judged(silent: timedelta) -> NodeState:
     return NodeState.HEALTHY
 
 
+def _web_inside_only(node: dict[str, Any]) -> bool:
+    """The Directory's own VM: FreeIPA holds 8443 there, so OpsTend's web app answers only
+    on the machine itself, and the node cannot be a controller."""
+    return (node.get("labels") or {}).get("role") == "directory"
+
+
+def _cannot_decide(name: str) -> str:
+    return tr(
+        "{name} is the Directory's own VM. Other machines cannot reach its web app, so it "
+        "cannot be a controller.",
+        name=name,
+    )
+
+
 def _after_restart() -> str:
     """What a job says that a restart announced now would cut off."""
     return tr("Starts after OpsTend has restarted for its update, which would interrupt it.")
@@ -1910,6 +1924,11 @@ class Runtime:
             with contextlib.suppress(ValueError):
                 out.append(str(ipaddress.IPv4Address(n.address)))
         return out
+
+    def web_addresses(self) -> list[str]:
+        """Those of them whose web app other machines reach."""
+        inside = {str(n.get("address")) for n in self.store.list("node") if _web_inside_only(n)}
+        return [a for a in self.local_addresses() if a not in inside]
 
     def node_names(self, *, exclude: str = "") -> set[str]:
         nodes = [node for node in self.store.list("node") if node["id"] != exclude]
@@ -3840,6 +3859,8 @@ class Runtime:
                     name=node.name,
                 )
             ]
+        if may and _web_inside_only({"labels": node.labels}):
+            return [_cannot_decide(node.name)]
         others = [
             n
             for n in nodes.values()
@@ -3862,6 +3883,8 @@ class Runtime:
             raise RuntimeError(tr("This node is not part of the cluster any more."))
         if name is not None:
             doc["name"] = name
+        if may and _web_inside_only(doc):
+            raise RuntimeError(_cannot_decide(doc.get("name") or node_id))
         if may is not None:
             labels = dict(doc.get("labels", {}))
             if may:

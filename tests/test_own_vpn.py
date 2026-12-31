@@ -68,6 +68,9 @@ class Cluster:
     def local_addresses(self):
         return ["10.20.10.11", "10.20.10.12"]
 
+    def web_addresses(self):
+        return self.local_addresses()
+
     async def join_token(self, external=False, trust="", *, job=""):
         assert external, "a host at another site gets a code that makes it one"
         assert trust == "managed", "unless a person says otherwise it only carries out"
