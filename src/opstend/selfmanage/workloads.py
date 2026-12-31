@@ -173,10 +173,10 @@ async def lost_data(w: Workload, runner: Runner, quick: bool = False) -> dict[st
     its container again). Only a look: what to do is offered as a job."""
     import json
 
-    from opstend.workloads.backends import DEFAULT_RUNTIME, runtime_of
+    from opstend.workloads.backends import traits_of
     from opstend.workloads.plan import OPSTEND, owned_volumes, volume_owner_request
 
-    if runtime_of(w) != DEFAULT_RUNTIME:
+    if not traits_of(w.runtime).volumes_on_host:
         return {}
     out: dict[str, dict[str, Any]] = {}
     for container, volumes in owned_volumes(w).items():

@@ -499,7 +499,7 @@ class ProxmoxLxcBackend:
     kind: Kind = Kind.CONTAINER
     # Its published ports are the container's own address, not ports of the host.
     publishes_on_host: bool = False
-    traits: Traits = Traits(own_firewall=True)
+    traits: Traits = Traits(own_firewall=True, preferred=True)
 
     def why_not(self, what: Can, name: str) -> str:
         match what:

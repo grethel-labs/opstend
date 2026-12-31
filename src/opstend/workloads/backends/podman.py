@@ -164,7 +164,11 @@ class PodmanBackend:
     name: str = "podman"
     kind: Kind = Kind.CONTAINER
     traits: Traits = Traits(
-        shares_host_ports=True, volumes_on_host=True, held_at_boot=True, restarts_crashed=True
+        shares_host_ports=True,
+        volumes_on_host=True,
+        held_at_boot=True,
+        restarts_crashed=True,
+        on_any_host=True,
     )
 
     def why_not(self, what: Can, name: str) -> str:

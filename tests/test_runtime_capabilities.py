@@ -15,16 +15,20 @@ from types import SimpleNamespace
 import pytest
 
 from opstend import actions, i18n
+from opstend.adapters.runner import Result
+from opstend.api import containers_api
 from opstend.cluster import follow, guest_probe, moved
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec
-from opstend.entry import seen_from
+from opstend.entry import seen_from, service
 from opstend.selfmanage import backups as schedule
+from opstend.selfmanage import workloads as app_health
 from opstend.workloads import (
     backends,
     backups,
     clone_address,
+    gone_data,
     guest_door,
     guest_reach,
     host_ufw,
@@ -32,6 +36,7 @@ from opstend.workloads import (
     relocate,
     relocate_job,
     removal,
+    update_ops,
 )
 from opstend.workloads.backends import Can, Traits
 from opstend.workloads.backup_ops import BackupOps
@@ -43,12 +48,12 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests/runtime_contract")]
 from test_runtime_contract import GAPS  # noqa: E402
 
 import architecture  # noqa: E402
+from test_entry_service import CATALOG, World, entry  # noqa: E402
 
 SRC = ROOT / "src/opstend"
 RUNTIMES = frozenset(backends.RUNTIMES)
 
-MACHINE, BEHIND, SHARES = "own_machine", "behind_server", "shares_host_ports"
-VOLUMES, FIREWALL, BOOT = "volumes_on_host", "own_firewall", "held_at_boot"
+FIREWALL = "own_firewall"
 
 
 def only(runtime: str) -> str:
@@ -67,8 +72,6 @@ PODMAN = only("podman")  # also what an empty name stands for
 # file, function -> the question of each comparison there, in the order of the code.
 ASKED: dict[tuple[str, str], list[str]] = {
     ("actions.py", "LiveBackend._reshape"): [LXC],
-    ("api/containers_api.py", "chosen_runtime"): [PODMAN, MACHINE, PODMAN],
-    ("api/containers_api.py", "runtimes_for"): [PODMAN],
     ("api/workloads.py", "made_on"): [PVE, LXC],
     ("api/workloads.py", "routes.preview"): [LXC],
     ("api/workloads.py", "routes.stage"): [PVE, PVE],
@@ -76,17 +79,13 @@ ASKED: dict[tuple[str, str], list[str]] = {
         part(Can.PUBLISH_UDP, "libvirt-vm"),
         part(Can.PUBLISH_UDP, "proxmox-lxc"),
     ],
-    ("entry/service.py", "overview"): [Can.SERVE_ENTRY],
     ("runtime.py", "Runtime._fit_guest_networks"): [FIREWALL],
     ("runtime.py", "Runtime._fit_guest_ports"): [FIREWALL],
     ("runtime.py", "Runtime._heal_guest_images"): [LXC],
     ("runtime.py", "Runtime._watch_workloads"): [LXC],
-    ("selfmanage/workloads.py", "lost_data"): [VOLUMES],
     ("workloads/declined.py", "failed_machine"): [PVE],
     ("workloads/entry_ports.py", "apply"): [FIREWALL],
     ("workloads/entry_ports.py", "refusal"): [FIREWALL],
-    ("workloads/fence.py", "release"): [BOOT],
-    ("workloads/gone_data.py", "survey"): [VOLUMES],
     ("workloads/guest_images.py", "heal"): [LXC],
     ("workloads/guest_network.py", "apply"): [FIREWALL],
     ("workloads/guests.py", "action"): [PVE],
@@ -99,11 +98,9 @@ ASKED: dict[tuple[str, str], list[str]] = {
         Can.OWN_GATEWAY,
         Can.OWN_GATEWAY,
     ],
-    ("workloads/relocate.py", "_set_policies"): [PODMAN],
     ("workloads/relocate_job.py", "Relocate.preview"): [PVE],
     ("workloads/removal.py", "_machine"): [PVE, PVE],
     ("workloads/silent_machine.py", "_move"): [PVE],
-    ("workloads/update_ops.py", "UpdateOps._switch"): [VOLUMES],
 }
 # Read otherwise: the web app, which gets the answers from the API.
 OTHERWISE = {
@@ -337,6 +334,101 @@ async def test_a_move_says_whether_the_application_stands_while_it_is_copied(
     said = await move.preview({"workload": "notes", "runtime": "podman"}, None)  # type: ignore[arg-type]
     assert ("cannot be read while it runs" in said) is (runtime == "proxmox-lxc")
     assert ("Its data is copied while it runs" in said) is (runtime != "proxmox-lxc")
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+async def test_only_what_podman_keeps_on_the_server_is_looked_at_there(runtime: str, monkeypatch):
+    """Whether its volumes are there, whose they are, and making a container anew beside them."""
+    on_host, known = runtime in ("", "podman"), runtime != "later"
+    app = load_builtin()["gitea"].instantiate("notes", "Notes", {}, {})
+    w = app.model_copy(
+        update={"runtime": runtime, "host_id": "linux:a", "has_data": True, "state": "running"}
+    )
+    store = Store(":memory:")
+    store.put("workload", w.id, w)
+    looked: list[str] = []
+
+    async def look(*a: object) -> None:
+        looked.append("volumes")
+        raise RuntimeError("enough")
+
+    monkeypatch.setattr(gone_data, "look", look)
+    await gone_data.survey(store, None, lambda host: SimpleNamespace(), set(), {})  # type: ignore[arg-type]
+    assert bool(looked) is on_host
+
+    async def run(argv: list[str], **kw: object) -> Result:
+        looked.append("owner")
+        return Result(argv, 1, "", "")
+
+    looked.clear()
+    assert await app_health.lost_data(w, SimpleNamespace(run=run)) == {}  # type: ignore[arg-type]
+    assert bool(looked) is on_host
+
+    if not known:
+        return  # what follows runs its backend, and there is none
+    looked.clear()
+
+    async def nothing(*a: object, **kw: object) -> None:
+        return None
+
+    async def writable(*a: object) -> None:
+        looked.append("writable")
+
+    async def observed(*a: object, **kw: object) -> SimpleNamespace:
+        return SimpleNamespace(ok=True)
+
+    async def prepared(*a: object, **kw: object) -> tuple:
+        side = SimpleNamespace(runner=None)
+        return SimpleNamespace(remove=nothing, execute=nothing), [], side
+
+    monkeypatch.setattr(update_ops.trials, "observe", observed)
+    monkeypatch.setattr(update_ops.apply_settings, "apply_all", nothing)
+    monkeypatch.setattr(update_ops.manager, "verify_ingress", nothing)
+    monkeypatch.setattr(update_ops.manager, "data_writable", writable)
+    host = SimpleNamespace(address="10.0.0.7")
+    ops = SimpleNamespace(_prepared=prepared, side=lambda h: (None, host), _hidden=nothing,
+                          _pass_on=nothing, vault=None)  # fmt: skip
+    await update_ops.UpdateOps._switch(ops, w, w, back=True)  # type: ignore[arg-type]
+    assert bool(looked) is on_host
+
+    looked.clear()
+
+    async def refused(*a: object) -> int:
+        return 1
+
+    async def made_again(*a: object) -> None:
+        looked.append("made again")
+
+    backend = backends.backend_for(w)
+    monkeypatch.setattr(backend, "set_restart_policy", refused, raising=False)
+    monkeypatch.setattr(relocate, "_made_again", made_again)
+    try:
+        await relocate._set_policies(backend, None, w, ["notes-app"], "no")  # type: ignore[arg-type]
+    except RuntimeError as exc:
+        assert "starts with the machine" in str(exc)
+    assert bool(looked) is on_host
+
+
+def test_what_a_new_application_runs_as_when_nobody_chose():
+    """Proxmox containers where they are offered, never a machine of its own; before a
+    server is chosen only Podman is offered."""
+    every = dict.fromkeys(backends.RUNTIMES, "")
+    chosen = containers_api.chosen_runtime
+    assert chosen(None, every) == "proxmox-lxc"
+    assert chosen(None, {**every, "proxmox-lxc": "The firewall is off."}) == ""
+    assert chosen(None, {}) == ""
+    assert chosen("podman", every) == ""  # how the default one is stored
+    assert chosen("libvirt-vm", every) == "libvirt-vm"
+    early = containers_api.runtimes_for(SimpleNamespace(), later(), None)  # type: ignore[arg-type]
+    assert [name for name, why in early.items() if not why] == ["podman"]
+
+
+@pytest.mark.parametrize("runtime", [*backends.RUNTIMES, "", "later"])
+def test_an_entry_that_serves_nothing_is_marked(runtime: str):
+    doc = entry() | {"runtime": runtime}
+    world = World(doc)
+    [shown] = service.overview(world.store, CATALOG)["entries"]
+    assert shown["never_loads"] is (runtime == "proxmox-lxc")
 
 
 class Quiet:

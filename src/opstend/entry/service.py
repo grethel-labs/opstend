@@ -48,7 +48,7 @@ from opstend.entry.hostside import UDP_GUARD, Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
 from opstend.workloads import comeback, guest_forward, ingress, isolation
-from opstend.workloads.backends import publishes_on_host
+from opstend.workloads.backends import Can, lacks, publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Egress, Workload, WorkloadState
@@ -4013,8 +4013,8 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
                 "host_name": hosts[e.host_id].name if e.host_id in hosts else e.host_id,
                 "address": hosts[e.host_id].address if e.host_id in hosts else "",
                 "state": e.state,
-                # An entry set up as a Proxmox container never loads its configuration.
-                "never_loads": e.runtime == "proxmox-lxc",
+                # An entry set up where none can run (an earlier version let one).
+                "never_loads": lacks(e.runtime, Can.SERVE_ENTRY),
                 "acme_directory": options_of(e).acme_directory,
                 "lets_encrypt": options_of(e).acme_directory == caddy.LETS_ENCRYPT,
                 "acme_email": options_of(e).acme_email,

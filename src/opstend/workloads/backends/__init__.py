@@ -98,6 +98,10 @@ class Traits:
     # beside it. In a virtual machine that is what runs in the machine itself: tried in one
     # of libvirt and in one of Proxmox.
     restarts_crashed: bool = False
+    # Taken for a new application where it is offered and nobody chose anything.
+    preferred: bool = False
+    # Every server runs it, so it is offered before one is chosen.
+    on_any_host: bool = False
 
 
 @dataclass(frozen=True)
