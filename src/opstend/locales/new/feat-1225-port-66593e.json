@@ -29,12 +29,6 @@
   "fr": "OpsTend et d’autres applications joignent {name} par ce port. Il ne peut pas encore être changé.",
   "it": "OpsTend e altre applicazioni raggiungono {name} a questa porta. Non si può ancora cambiare."
  },
- "Port of {service} on the server ({port})": {
-  "de": "Port von {service} auf dem Server ({port})",
-  "es": "Puerto de {service} en el servidor ({port})",
-  "fr": "Port de {service} sur le serveur ({port})",
-  "it": "Porta di {service} sul server ({port})"
- },
  "Port {port} is used by {name}.": {
   "de": "Port {port} wird von {name} benutzt.",
   "es": "El puerto {port} lo usa {name}.",
@@ -46,6 +40,12 @@
   "es": "Publicar {workload} en otro puerto: {ports}. Se detiene un momento. Los marcadores y las aplicaciones de teléfonos o televisores que usan el puerto anterior necesitan el nuevo.",
   "fr": "Publier {workload} sur un autre port : {ports}. Elle est arrêtée un instant. Les favoris et les applications de téléphones ou de téléviseurs qui utilisent l’ancien port ont besoin du nouveau.",
   "it": "Pubblicare {workload} su un’altra porta: {ports}. Si ferma per un momento. I segnalibri e le app su telefoni o televisori che usano la vecchia porta hanno bisogno di quella nuova."
+ },
+ "Published port of {service} ({port})": {
+  "de": "Veröffentlichter Port von {service} ({port})",
+  "es": "Puerto publicado de {service} ({port})",
+  "fr": "Port publié de {service} ({port})",
+  "it": "Porta pubblicata di {service} ({port})"
  },
  "Stop what holds the port, choose another port in the application's settings, or choose another host for the application": {
   "de": "Stoppe, was den Port belegt, wähle in den Einstellungen der Anwendung einen anderen Port oder wähle für die Anwendung einen anderen Host",
@@ -131,10 +131,10 @@
   "fr": "{name} tourne dans son propre conteneur sur Proxmox. Ses ports ne peuvent pas encore être changés.",
   "it": "{name} gira in un contenitore proprio su Proxmox. Le sue porte non si possono ancora cambiare."
  },
- "{old} → {new}": {
-  "de": "{old} → {new}",
-  "es": "{old} → {new}",
-  "fr": "{old} → {new}",
-  "it": "{old} → {new}"
+ "{service} ({port}): {old} → {new}": {
+  "de": "{service} ({port}): {old} → {new}",
+  "es": "{service} ({port}): {old} → {new}",
+  "fr": "{service} ({port}): {old} → {new}",
+  "it": "{service} ({port}): {old} → {new}"
  }
 }

@@ -681,9 +681,8 @@ class UpdateOps(BackupOps):
         async def keep() -> None:
             target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
             target.state = WorkloadState.RUNNING
-            target.message = done
+            target.message = ""  # the job says it; this would outlast a later way back
             target.i18n.pop("message", None)
-            target.remember_texts("message")
             await self._put(target)
 
         await inflight.past_return(keep())

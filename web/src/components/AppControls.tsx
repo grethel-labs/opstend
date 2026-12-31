@@ -167,7 +167,7 @@ export function AppSettings({ workload, specs, values, onStart, engine = false, 
           {ports.map((p) => {
             const draft = numbers[p.key];
             return (
-              <Setting key={p.key} id={`app/settings/ports/${p.key.replace("/", "-")}`} name={t("Port of {service} on the server ({port})", { service: p.service, port: p.key })} field={`port-${p.key.replace("/", "-")}`}
+              <Setting key={p.key} id={`app/settings/ports/${p.key.replace("/", "-")}`} name={t("Published port of {service} ({port})", { service: p.service, port: p.key })} field={`port-${p.key.replace("/", "-")}`}
                 type="number" edited={p.key in moved} value={draft === null ? String(p.default) : (draft ?? String(p.current))}
                 onChange={(v: string) => setNumbers({ ...numbers, [p.key]: v })}
                 origin={t("The application suggests {port}. A change stops it for a moment; bookmarks and apps that use the old port need the new one.", { port: p.default })}>

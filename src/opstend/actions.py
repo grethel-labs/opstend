@@ -732,7 +732,13 @@ def _ports_said(store: Store, p: dict[str, Any]) -> str:
     now = Workload.model_validate(doc)
     then = porting.chosen(now, porting.merged(now, p["ports"]))
     parts = [
-        tr("{old} → {new}", old=a["current"], new=b["current"])
+        tr(
+            "{service} ({port}): {old} → {new}",
+            service=a["service"],
+            port=a["key"],
+            old=a["current"],
+            new=b["current"],
+        )
         for a, b in zip(porting.offered(now), porting.offered(then), strict=True)
         if a["current"] != b["current"]
     ]
