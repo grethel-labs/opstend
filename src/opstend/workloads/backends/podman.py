@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -45,11 +46,13 @@ STATES = (
 )
 ENDED = ("exited", "stopped", "dead")  # what Podman calls a container that ran and ended
 INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
+log = logging.getLogger("opstend.podman")
 PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
 
 
 # What an application gets to end, wherever its data stays.
 GRACE_S = 30
+HELD_S = 4  # for what the containers hold themselves; without it, stats alone counts
 
 
 def is_podman(argv: list[str]) -> bool:
@@ -670,9 +673,10 @@ class PodmanBackend:
     # --- memory --------------------------------------------------------------------
 
     async def memory_used(self, runner: Runner, w: Workload) -> dict[str, int]:
-        """What each service's container holds just now, in MB, as `podman stats` counts it
-        (which may include part of the file cache), a MB begun counting as one. A service it
-        does not say, or says 0 of, is left out: that is no reading, not nothing used."""
+        """What each service's container holds just now, in MB, a MB begun counting as one:
+        the larger of what `podman stats` counts and of its own and shared memory, which
+        stats leaves out. A service neither says, or says 0 of, is left out: that is no
+        reading, not nothing used."""
         names = {f"{w.id}-{s.name}": s.name for s in w.services}
         show = "{{.Name}}\t{{.MemUsage}}"
         seen = await runner.run(
@@ -686,7 +690,30 @@ class PodmanBackend:
             found = re.match(r"\s*([\d.]+)\s*([A-Za-z]+)", said)
             if name in names and found and found[2] in units and float(found[1]):
                 out[names[name]] = math.ceil(float(found[1]) * units[found[2]] / 1024**2)
+        for name, mb in (await self._held_itself(runner)).items():
+            if name in names:
+                out[names[name]] = max(out.get(names[name], 0), mb)
         return out
+
+    async def _held_itself(self, runner: Runner) -> dict[str, int]:
+        """Own and shared memory of each container of the host in MB, from OpsTend's own
+        command; {} where it cannot say: an older agent, a host without it, too slow."""
+        try:
+            said = await asyncio.wait_for(
+                runner.run([podman_plans.OPSTEND, "memory-facts"], check=False, timeout=HELD_S),
+                HELD_S,
+            )
+            found = json.loads(said.stdout) if said.code == 0 else None
+            if not found or found.get("format") != 1:
+                return {}
+            return {
+                str(g["name"]): int(g["own_mb"])
+                for g in found["groups"]
+                if g["kind"] == "container" and g.get("own_mb")
+            }
+        except Exception as exc:  # what stats counts still stands
+            log.info("could not read what the containers hold themselves: %s", exc)
+            return {}
 
 
 PODMAN = PodmanBackend()

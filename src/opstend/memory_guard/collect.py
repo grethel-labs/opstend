@@ -176,15 +176,19 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
             continue
         group = ("process", folder.name)
         cgroup = (_read(folder / "cgroup") or "").strip().rpartition("::")[2]
-        matches = [(f.start(), kind, f[1]) for kind, p in GROUPS if (f := p.search(cgroup))]
+        matches = [
+            (f.start(), kind, f[1], f.end()) for kind, p in GROUPS if (f := p.search(cgroup))
+        ]
+        scope = ""
         if matches:  # the outermost group counts
-            group = min(matches)[1:]
+            _, kind, ident, end = min(matches)
+            group, scope = (kind, ident), cgroup[:end]
         # The share of each: pages several processes use are divided among them.
         pss = re.search(r"^Pss:\s+(\d+) kB", _read(folder / "smaps_rollup") or "", re.MULTILINE)
         size = int((pss or rss)[1])
         out.append(
-            {"group": group, "cgroup": cgroup, "comm": comm, "rss_kb": size, "score": score,
-             "adj": adj}
+            {"group": group, "cgroup": cgroup, "scope": scope, "comm": comm, "rss_kb": size,
+             "score": score, "adj": adj}
         )  # fmt: skip
     return out, names
 
@@ -192,6 +196,15 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
 def _containers(run: Run, *more: str) -> dict[str, str]:
     lines = (run([*CONTAINERS, *more]) or "").splitlines()
     return {ident: name for ident, _, name in (line.partition(" ") for line in lines)}
+
+
+def _held_itself(root: Path, scope: str) -> int | None:
+    """What a container holds that the kernel cannot give back as it does the page cache:
+    its own and its shared memory, in MB, a MB begun counting as one. None where its
+    control group does not say. `scope` is the container's group, not the one its
+    processes sit in."""
+    held = rank._own_memory(root / f"sys/fs/cgroup{scope}")
+    return -(-held // 2**20) if held else None
 
 
 def _groups(
@@ -217,6 +230,8 @@ def _groups(
             }  # fmt: skip
             if kind == "service":
                 g["base"] = rank.basic(root, p["cgroup"])
+            if kind == "container" and (held := _held_itself(root, p["scope"])) is not None:
+                g["own_mb"] = held
         g["rss_kb"] += p["rss_kb"]
         g["processes"] += 1
         if p["score"] > g["score"]:  # the kernel takes processes: the first of the group
@@ -389,7 +404,9 @@ def collect(root: Path = Path("/"), run: Run = _run, seen: Path | None = None) -
     processes, names = _processes(root)
     containers = _containers(run)
     groups = _groups(root, processes, containers)
-    most = sorted(groups, key=lambda g: -g["rss_kb"])[: MOST_GROUPS - 20]
+    # A container may hold much that none of its processes has mapped.
+    most = sorted(groups, key=lambda g: -max(g["rss_kb"], g.get("own_mb", 0) * 1024))
+    most = most[: MOST_GROUPS - 20]
     kept = [g for g in groups if g in most or g in groups[:20]]
     left = [g for g in groups if g not in kept]
     for g in kept:
