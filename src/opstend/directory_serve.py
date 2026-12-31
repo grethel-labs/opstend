@@ -38,10 +38,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
-# The multi-architecture image the Directory project runs (`ipa01` on cn-0001).
+# FreeIPA's own multi-architecture image (almalinux-9-4.13.4), from the Directory project's
+# unchanged copy: quay.io removes a digest once its tag is rebuilt.
 IMAGE = (
-    "quay.io/freeipa/freeipa-server:almalinux-9"
-    "@sha256:b39fc80cdf39156bf248edc62460bffd87af1420b1276e2b9261248499d84314"
+    "ghcr.io/grethel-labs/directory-freeipa"
+    "@sha256:236fb7ba40302fd6f4a530f14c97e83e898eb301b7cf72d76fa0cad51e51e4e9"
 )
 NAME = "directory-ipa"
 UNIT = f"{NAME}.service"
@@ -159,7 +160,7 @@ def install_options(req: Request) -> str:
     return "\n".join(options) + "\n"
 
 
-def quadlet(req: Request, bootstrap: bool) -> str:
+def quadlet(req: Request, bootstrap: bool, image: str = IMAGE) -> str:
     lines = [
         "[Unit]",
         "Description=The Directory (FreeIPA), run by OpsTend",
@@ -167,7 +168,7 @@ def quadlet(req: Request, bootstrap: bool) -> str:
         "After=network-online.target",
         "",
         "[Container]",
-        f"Image={IMAGE}",
+        f"Image={image}",
         f"ContainerName={NAME}",
         f"HostName={req.fqdn}",
         "Network=host",
@@ -275,10 +276,20 @@ def _prepare(req: Request, run: Run) -> None:
     run(["nft", "-c", "-f", str(FIREWALL)], check=True)
 
 
+def installed_image() -> str:
+    """The image the installed Directory runs, from its unit. A newer pinned one is for
+    new Directories: FreeIPA upgrades its data on the first start and cannot go back."""
+    if QUADLET.is_file():
+        for line in QUADLET.read_text().splitlines():
+            if line.startswith("Image="):
+                return line.removeprefix("Image=")
+    return IMAGE
+
+
 def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
     _prepare(req, run)
     if INSTALLED.exists():
-        if _write(QUADLET, quadlet(req, bootstrap=False)):
+        if _write(QUADLET, quadlet(req, bootstrap=False, image=installed_image())):
             run(["systemctl", "daemon-reload"], check=True)
             run(["systemctl", "restart", UNIT], check=True)
         elif _state(run) != "active":
