@@ -190,11 +190,13 @@ pub enum Ended { Clean, Killed }                                             // 
 pub trait Verifier: Send + Sync { fn verify(&self, purpose: Purpose, digest: &Digest, signature: &Signature) -> Result<KeyId, Refused>; }   // also follows `joint`
 
 pub enum StopEvidence { Receipt(SignedReceipt), Lease(Signed<LeaseRecord>), Declared { closes: u64 } }
-pub struct Expected<'a> { subject: Target, epoch: &'a Epoch, holder: NodeId, history: &'a History, now: Time, ledger: &'a dyn LedgerView }
+pub struct Leader { term: Term, key: KeyId }                                  // known from checked leader grants; without one no lease proves anything
+pub struct Expected<'a> { fleet: FleetId, subject: Target, epoch: &'a Epoch, holder: NodeId, history: &'a History, now: Time, leader: Option<&'a Leader>, ledger: &'a dyn LedgerView }
+pub struct Nobody<'a> { fleet: FleetId, subject: Target, earlier: &'a [(NodeId, Epoch)], ledger: &'a dyn LedgerView }   // for NoHolder: each earlier holder signed the end of its epoch or of a higher one
 impl StopProof { pub fn verify(evidence: &StopEvidence, by: &dyn Verifier, expected: &Expected) -> Result<StopProof, Refused> }
 ```
 
-`StopProof`, `NoHolder`, `LedgerPermit`, `CheckedBackup`, `OncePermit`, `DeletePermit`, `Fence` and `OwnedBy` have private fields, one public `verify` each, and neither `Deserialize` nor `Default`. Stored and sent is only the evidence. `Declared` names the ledger entry `close` of the server, which carries the person's signature.
+`StopProof`, `NoHolder`, `LedgerPermit`, `CheckedBackup`, `OncePermit`, `DeletePermit`, `Fence` and `OwnedBy` have private fields, one public `verify` each, and neither `Deserialize` nor `Default`. Stored and sent is only the evidence. `Declared` names the ledger entry `close` of the server, which carries the person's signature; the node must have no key in force any more. `StopProof::verify` accepts exactly the expected epoch.
 
 ## 3. Traits of the control plane
 

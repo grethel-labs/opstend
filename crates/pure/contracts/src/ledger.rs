@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::blob::Blob;
 use crate::bounded::List;
-use crate::digest::Digest;
+use crate::digest::{Digest, KeyId};
 use crate::error::Malformed;
 use crate::history::History;
-use crate::id::FleetId;
+use crate::id::{FleetId, NodeId};
 use crate::number::Number;
 use crate::object_kind::Target;
 use crate::opaque::OpaqueFields;
@@ -113,6 +113,13 @@ impl LedgerEntry {
         purpose::digest(Purpose::LedgerEntry, &self.signed)
     }
 
+    /// Whether this version knows every field around the content. What is not understood permits nothing.
+    #[must_use]
+    pub fn is_understood(&self) -> bool {
+        let body = self.body.as_ref();
+        self.signed.unknown.is_empty() && body.is_none_or(|body| body.unknown.is_empty())
+    }
+
     /// Whether the body is the one that was signed. An entry without a body has nothing to compare.
     pub fn body_fits(&self) -> Result<bool, Malformed> {
         let Some(body) = &self.body else {
@@ -120,4 +127,17 @@ impl LedgerEntry {
         };
         Ok(purpose::digest(Purpose::LedgerBody, body)? == self.signed.body)
     }
+}
+
+/// How the types here ask the checked ledger. Only `LedgerState` of the crate `ledger` implements it, and only
+/// `Ledger::verify` makes one, so every entry it returns is signed as its type demands.
+pub trait LedgerView {
+    /// The key of a node whose entry is in force. A node that was closed has none.
+    fn node_key(&self, node: NodeId) -> Option<KeyId>;
+
+    /// The entry with this number.
+    fn entry(&self, no: Number) -> Option<&LedgerEntry>;
+
+    /// Whether another entry ended this one. Also true for a number that does not exist.
+    fn is_closed(&self, no: Number) -> bool;
 }
