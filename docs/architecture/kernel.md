@@ -105,9 +105,9 @@ If premises changed, the plan is computed again; another `plan_digest` asks agai
 | `noticeable` | install, update, move to a deputy, restore, settings, small opening, reading command | preview and one click |
 | `serious` | final deletion, large opening, new server, rights of persons, keys, shortened retention, console, switching commands on, a place that is no deputy | the same click with a passkey |
 
-Rules need `auto`; programs and Zorec need a click, or a rule whose `holder` they are. `serious` always needs a person.
+Rules need `auto`; programs and Zorec need a click, or a rule whose `holder` they are; a repair at level `full` needs neither ([zorec.md](zorec.md) 4.8). `serious` always needs a person.
 
-- **Levels:** `observe` reports and protects, `suggest` asks, `balanced` acts where the area says so, `full` acts everywhere except the always-ask list. The fleet has one level; a `Rule` overrides it by area, application, server, site or risk with `inherit | observe | suggest | auto`. Narrower wins, then stricter.
+- **Levels:** `observe` reports and protects, `suggest` asks, `balanced` acts where the area says so, `full` acts everywhere except the always-ask list, and Zorec repairs until a problem is solved. The fleet has one level; a `Rule` overrides it by area, application, server, site or risk with `inherit | observe | suggest | auto`. Narrower wins, then stricter.
 - **Always-ask list:** final loss, more rights or a large opening, cost above the limit, real doubt (trial `inconclusive`, update without trial, package removal), danger of locking out. More rights for an application, major versions, `marked_fixes` (only the source calls it a security fix) and the consequences of each source can be switched to automatic; large openings and root never. An application update without a trial needs a signed-in person; servers follow [ops.md](ops.md) 4.4.
 - **Second person** for final deletion, opening to the internet and role changes: selectable, off by default.
 - **A rule** lasts at most 12 months, for Zorec 90 days, rests after its first failure, and never replaces rights, halt or budget. A command window ([zorec.md](zorec.md) 4.4) is one.

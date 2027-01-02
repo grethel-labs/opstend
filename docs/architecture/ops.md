@@ -22,7 +22,7 @@ Module `ops` (pure part `ops-core`) writes both kinds. Only changed conditions r
 | Incident state | Left when |
 | --- | --- |
 | `healing` | healed → `watching`; budget spent, not worth repeating or needs a right → `repairing` if Zorec may ([zorec.md](zorec.md) 4.8), else `needs_person` |
-| `repairing` | Zorec's attempt measured as good → `watching`; attempts spent, no safe remedy, no model or halt → `needs_person` with its report |
+| `repairing` | Zorec's attempt measured as good → `watching`; attempts spent, no model, halt, or only a remedy left that a person must allow → `needs_person` with its report; at level `full` the search goes on meanwhile |
 | `waiting` | the thing it waits for is there: window, node, source |
 | `needs_person` | proposal decided |
 | `watching` | 10 minutes measured as good → `closed`; returned → the earlier state |
@@ -95,6 +95,7 @@ Each proposal has the five preview lines and ends in one of four ways: accepted,
 | --- | --- | --- | --- |
 | Heal on the server | asks | itself | itself |
 | Heal across servers | asks | itself; with data asks | itself after `StopProof` |
+| Repair with Zorec | button | button; itself with a power | itself, until it is solved |
 | Back up | asks once | itself | itself |
 | Security updates | asks | itself in the window; exploited at once | the same, with restart |
 | New versions | asks | after a trial, in the weekly bundle | after a trial, itself |
@@ -108,7 +109,7 @@ Each proposal has the five preview lines and ends in one of four ways: accepted,
 Attempts, pauses and budget on a server: [agent.md](agent.md) 4.4. Budgets survive a change of leader.
 
 The kind of error decides: `unavailable`, `timeout`, `busy` are repeated; `rejected`, `invalid`, `unsupported`, `denied` are not.
-**After that:** what neither repeating nor the fixed remedies solve goes to Zorec, if a person allowed it: [zorec.md](zorec.md) 4.8. This is also true for an order that failed or is `halted`. Without Zorec the incident goes to a person at once, as complete as before.
+**After that:** what neither repeating nor the fixed remedies solve goes to Zorec, if a person allowed it, at level `full` always: [zorec.md](zorec.md) 4.8. This is also true for an order that failed or is `halted`. Without Zorec the incident goes to a person at once, as complete as before.
 **Brake:** if more than a third of the targets, at least three, get the same finding, healing and updates of this kind rest and a message "now" goes out.
 
 **Emergency stop:** the three levels of [kernel.md](kernel.md) 4.1, in the web, on the phone, at the server.
