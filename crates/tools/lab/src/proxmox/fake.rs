@@ -3,7 +3,8 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::shell::program::{Output, Program, Runner};
+use crate::error::Outcome;
+use crate::shell::program::{Output, Program, Runner, Running};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Guest {
@@ -145,6 +146,12 @@ impl Fake {
 }
 
 impl Runner for Fake {
+    fn start(&self, _program: &Program, _output: std::fs::File) -> Outcome<Box<dyn Running>> {
+        panic!("only the door uses this fake")
+    }
+
+    fn pause(&self, _time: std::time::Duration) {}
+
     fn run(&self, program: &Program) -> Output {
         let args: Vec<String> = program
             .args

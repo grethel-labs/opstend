@@ -1,5 +1,6 @@
 //! What happens inside a machine, over SSH.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use crate::config::{Config, VmId};
 use crate::error::{LabError, Outcome};
 use crate::shell::clock::pause;
 use crate::shell::files;
-use crate::shell::program::{Program, Runner};
+use crate::shell::program::{Program, Runner, Running};
 
 pub(crate) const USER: &str = "lab";
 const FOLDER: &str = "work";
@@ -131,6 +132,32 @@ impl<'a> Guest<'a> {
                 .arg(format!("{}:{FOLDER}/", self.target));
             self.must(&program, "copy into the machine")?;
         }
+        Ok(())
+    }
+
+    /// Starts `<program> during` and lets it run; what it prints goes into `reports`.
+    pub(crate) fn start(&self, program: &Path, reports: File) -> Outcome<Box<dyn Running>> {
+        let name = file_name(program)?;
+        let command = format!("cd {FOLDER} && chmod +x {name} && exec sudo ./{name} during");
+        // A machine without power does not close the connection; the silence does.
+        let program = self
+            .client("/usr/bin/ssh", 1800)
+            .args(["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2"])
+            // The lost connection is expected; ssh need not say it.
+            .args(["-o", "LogLevel=QUIET"])
+            .arg(&self.target)
+            .arg(command);
+        self.runner.start(&program, reports)
+    }
+
+    /// Copies one file into the machine under another name.
+    pub(crate) fn copy_as(&self, file: &Path, name: &str) -> Outcome<()> {
+        let program = self
+            .client("/usr/bin/scp", 900)
+            .arg("--")
+            .arg(file)
+            .arg(format!("{}:{FOLDER}/{name}", self.target));
+        self.must(&program, "copy into the machine")?;
         Ok(())
     }
 

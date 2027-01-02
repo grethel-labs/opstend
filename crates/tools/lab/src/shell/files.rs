@@ -3,23 +3,35 @@
 use std::fs::File;
 use std::path::Path;
 
-use crate::error::{Outcome, io};
+use crate::error::{LabError, Outcome, io};
 
 /// Only one lab run per state folder at a time. The lock ends with the returned file.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a lock file has no content that could be half written"
-)]
 pub(crate) fn lock(folder: &Path) -> Outcome<File> {
     std::fs::create_dir_all(folder).map_err(io(folder))?;
     let path = folder.join("lock");
-    let file = File::options()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(io(&path))?;
+    let file = append_to(&path)?;
     file.lock().map_err(io(&path))?;
     Ok(file)
+}
+
+/// A file that only grows: the lock and the reports of a machine.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a file that only grows has no old content that could be half replaced"
+)]
+pub(crate) fn append_to(path: &Path) -> Outcome<File> {
+    File::options()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(io(path))
+}
+
+/// Shortens a file that only grows, after its writer ended.
+pub(crate) fn cut_to(path: &Path, length: usize) -> Outcome<()> {
+    let length = u64::try_from(length)
+        .map_err(|error| LabError::Config(format!("length of a file: {error}")))?;
+    append_to(path)?.set_len(length).map_err(io(path))
 }
 
 /// Puts a finished download in place.

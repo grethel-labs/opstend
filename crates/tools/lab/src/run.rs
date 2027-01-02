@@ -99,7 +99,14 @@ fn use_machine(door: &Proxmox<'_>, runner: &dyn Runner, vm: VmId, job: &Job) -> 
     Ok(())
 }
 
-pub(crate) fn run(runner: &dyn Runner, config: &Config, job: &Job) -> Outcome<()> {
+/// Checks the files, removes what is left over, makes one machine, lets `use_it` work with it and deletes
+/// it, whatever happened.
+pub(crate) fn with_machine(
+    runner: &dyn Runner,
+    config: &Config,
+    job: &Job,
+    use_it: impl FnOnce(&Proxmox<'_>, VmId) -> Outcome<()>,
+) -> Outcome<()> {
     for file in job.files.iter().chain([&job.program]) {
         guest::file_name(file)?;
         if !file.is_file() {
@@ -114,10 +121,10 @@ pub(crate) fn run(runner: &dyn Runner, config: &Config, job: &Job) -> Outcome<()
     sweep(&door)?;
     let image = image::fetch(runner, &image::pin()?, config.state_dir())?;
     let key = guest::key(runner, config)?;
-    crate::host::memory_and_space(&door)?;
+    crate::host::has_room(&door)?;
     let vm = crate::host::free_place(&door)?;
     out::line(&format!("making machine {}", vm.number()));
-    let used = create(&door, vm, &image, &key).and_then(|()| use_machine(&door, runner, vm, job));
+    let used = create(&door, vm, &image, &key).and_then(|()| use_it(&door, vm));
     out::line("deleting the machine");
     let removed = remove(&door, vm);
     if let (Err(first), Err(second)) = (&used, &removed) {
@@ -127,6 +134,12 @@ pub(crate) fn run(runner: &dyn Runner, config: &Config, job: &Job) -> Outcome<()
     removed.and(used)?;
     out::line("machine and disks are gone");
     Ok(())
+}
+
+pub(crate) fn run(runner: &dyn Runner, config: &Config, job: &Job) -> Outcome<()> {
+    with_machine(runner, config, job, |door, vm| {
+        use_machine(door, runner, vm, job)
+    })
 }
 
 #[cfg(test)]

@@ -11,6 +11,10 @@ description = "Throwaway virtual machines for tests on a Proxmox host"
 workspace = true
 
 [dependencies]
+opstend-testkit.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
