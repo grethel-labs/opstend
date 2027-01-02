@@ -999,6 +999,13 @@ the same way either way. To switch that off, set `updates.check: false`;
 `updates.channel: preview` also offers pre-releases (see
 [configuration](reference/config.md)).
 
+**Major versions.** An installation updates itself only within its own major version: a
+1.x installation takes 1.x releases, however many later ones there are. A new major
+version is told once on the Updates page, with a link to its notes, and never proposed as
+an update. To take it anyway, name it: `sudo opstend self-update --version 2.0.0`. The
+command for a new node installs the version the fleet runs; `install.sh` from a 1.x release
+without `--version` installs the newest 1.x.
+
 A rollout updates one controller at a time: nodes without a vote first, the leading
 node last. On each node OpsTend
 

@@ -1004,6 +1004,14 @@ Downloads werden in beiden Fällen gleich geprüft. Zum Abschalten setze
 `updates.check: false`; `updates.channel: preview` bietet auch Vorabversionen an (siehe
 [Konfiguration](../reference/config.md)).
 
+**Hauptversionen.** Eine Installation aktualisiert sich nur innerhalb ihrer eigenen
+Hauptversion: Eine 1.x-Installation nimmt 1.x-Ausgaben, egal wie viele spätere es gibt. Eine
+neue Hauptversion wird einmal auf der Seite „Updates“ gemeldet, mit Link zu ihren Notizen,
+und nie als Update vorgeschlagen. Wer sie trotzdem will, nennt sie: `sudo opstend
+self-update --version 2.0.0`. Der Befehl für einen neuen Knoten installiert die Version, die
+auf der Flotte läuft; `install.sh` aus einer 1.x-Ausgabe installiert ohne `--version` das
+neueste 1.x.
+
 Ein Rollout aktualisiert einen Controller nach dem anderen: Knoten ohne Stimme zuerst,
 den führenden Knoten zuletzt. Auf jedem Knoten
 

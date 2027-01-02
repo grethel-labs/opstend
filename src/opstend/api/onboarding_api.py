@@ -20,13 +20,12 @@ from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.proxmox import Admin, ProxmoxAdminError, integration_name, member_urls
 from opstend.onboarding.ssh import SSHError
 from opstend.onboarding.tasks import Progress, inventory_summary
+from opstend.updates import releases
 
 log = logging.getLogger("opstend.onboarding")
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
-
-INSTALL_URL = "https://github.com/grethel-labs/opstend/releases/latest/download/install.sh"
 
 
 class ScanRequest(BaseModel):
@@ -451,9 +450,12 @@ def routes(
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
         rt.audit.record(s.user, "cluster.token", "cluster")
+        version, said = await rt.join_release()
         return {
-            "command": f"curl -fsSL {INSTALL_URL} | $(command -v sudo || echo env) OPSTEND_JOIN={token} sh",
+            "command": f"curl -fsSL {releases.install_url(version)} | "
+            f"$(command -v sudo || echo env) OPSTEND_JOIN={token} sh -s -- --version {version}",
             "valid_minutes": 30,
+            "note": said,
         }
 
     # -- integrations --------------------------------------------------------

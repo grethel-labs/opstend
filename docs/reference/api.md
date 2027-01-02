@@ -263,6 +263,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/security` | viewer | Findings (vulnerabilities and hardening), most severe and most likely exploited first |
 | `POST /api/security/findings/{finding_id}/fix` | operator | Prepare the job that fixes a finding which has one (`action`, with `other` its second way out, `other_action`) |
 | `POST /api/updates/check` | operator | Ask now whether there is a newer OpsTend release |
+| `POST /api/updates/major/dismiss` | operator | Put away the note about a new major version of OpsTend until a later one |
 | `GET /api/updates` | viewer | Available updates and the coordinated rollout plan in waves |
 | `POST /api/rollouts` | operator | Preview a rollout job for all or the given update targets |
 | `GET /api/jobs` | viewer | Jobs, newest first |
@@ -5093,6 +5094,12 @@ Role: **admin**.
 ### `POST /api/updates/check`
 
 Ask now whether there is a newer OpsTend release.
+
+Role: **operator**.
+
+### `POST /api/updates/major/dismiss`
+
+Put away the note about a new major version of OpsTend until a later one.
 
 Role: **operator**.
 

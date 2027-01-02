@@ -3627,6 +3627,17 @@ class Runtime:
             now=datetime.now(UTC),
         )
 
+    async def join_release(self) -> tuple[str, str]:
+        """The version a new node is to install, and what to say where that is not the
+        leader's."""
+        have = next(
+            (n.version for n in self.fleet().nodes() if n.id == self.raft.leader_id), ""
+        ) or __version__  # fmt: skip
+        if self.demo or not self.config.updates.check:
+            return have, ""
+        version, other = await asyncio.to_thread(releases.join_release, have)
+        return version, releases.substituted(have, version) if other else ""
+
     async def check_releases(self) -> dict[str, Any]:
         """Ask now which OpsTend release is the newest."""
         record = await asyncio.to_thread(

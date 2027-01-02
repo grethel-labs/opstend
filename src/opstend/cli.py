@@ -144,7 +144,7 @@ def _self_update(args: argparse.Namespace) -> int:
 
     try:
         rel = updater.find(args.version) if args.version else updater.check(args.channel)
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, selfupdate.UpdateError, ValueError) as exc:
         return failed(f"could not read the releases: {exc}")
     if rel is None:
         # Asked for what already runs: a leader that took over asks again about a node

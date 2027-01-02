@@ -1,0 +1,20 @@
+{
+ "Dismiss": {
+  "de": "Ausblenden",
+  "es": "Descartar",
+  "fr": "Masquer",
+  "it": "Ignora"
+ },
+ "OpsTend {version} is out. It is a new major version: OpsTend does not install it by itself.": {
+  "de": "OpsTend {version} ist erschienen. Es ist eine neue Hauptversion: OpsTend installiert sie nicht von selbst.",
+  "es": "Se ha publicado OpsTend {version}. Es una nueva versión principal: OpsTend no la instala por sí solo.",
+  "fr": "OpsTend {version} est sorti. C'est une nouvelle version majeure : OpsTend ne l'installe pas de lui-même.",
+  "it": "È uscito OpsTend {version}. È una nuova versione principale: OpsTend non la installa da sé."
+ },
+ "The fleet's version {have} has no published release: this command installs {version}.": {
+  "de": "Zur Version {have} der Flotte gibt es keine veröffentlichte Ausgabe: Dieser Befehl installiert {version}.",
+  "es": "La versión {have} de la flota no tiene ninguna publicación: este comando instala {version}.",
+  "fr": "La version {have} de la flotte n'a pas de publication : cette commande installe {version}.",
+  "it": "La versione {have} della flotta non ha una pubblicazione: questo comando installa {version}."
+ }
+}

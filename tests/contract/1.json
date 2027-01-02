@@ -2864,6 +2864,10 @@
    "required": [],
    "body": []
   },
+  "POST /api/updates/major/dismiss": {
+   "required": [],
+   "body": []
+  },
   "POST /api/users": {
    "required": [
     "body:password",

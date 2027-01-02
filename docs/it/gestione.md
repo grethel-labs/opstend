@@ -937,6 +937,14 @@ release; i download vengono verificati allo stesso modo in entrambi i casi. Per
 disattivarlo imposta `updates.check: false`; `updates.channel: preview` offre anche le
 versioni preliminari (vedi [configurazione](../reference/config.md)).
 
+**Versioni principali.** Un'installazione si aggiorna solo all'interno della propria
+versione principale: un'installazione 1.x prende versioni 1.x, per quante ne esistano di
+successive. Una nuova versione principale viene segnalata una volta nella pagina degli
+aggiornamenti, con un collegamento alle note, e non è mai proposta come aggiornamento. Per
+prenderla comunque, nominatela: `sudo opstend self-update --version 2.0.0`. Il comando per un
+nuovo nodo installa la versione in esecuzione sulla flotta; `install.sh` di una versione 1.x
+senza `--version` installa la 1.x più recente.
+
 Un rollout aggiorna un controller alla volta: prima i nodi senza voto, il nodo che guida
 per ultimo. Su ogni nodo OpsTend
 

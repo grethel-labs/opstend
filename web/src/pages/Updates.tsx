@@ -17,7 +17,7 @@ import "./care.css";
 
 type Update = { id: string; target: string; kind: string; current: string; available: string; security: boolean; reboot: boolean; notes: string };
 type Wave = { index: number; targets: string[]; reason: string };
-type Own = { latest?: string; checked_at?: string; error?: string; versions: Record<string, string>; checking: boolean; lag?: Lag; proposed?: string; skipped?: string; wait_days?: number };
+type Own = { major?: string; major_url?: string; latest?: string; checked_at?: string; error?: string; versions: Record<string, string>; checking: boolean; lag?: Lag; proposed?: string; skipped?: string; wait_days?: number };
 type Data = { opstend?: Own; updates: Update[]; waves: Wave[]; names: Record<string, string>; plan_error: string | null; next_window: string; window: { days: string[]; start: string; duration_minutes: number; timezone: string } };
 
 export function Updates() {
@@ -154,6 +154,15 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
       return { ok: false, reason };
     }
   }
+  async function dismiss(): Promise<ActionResult> {
+    try {
+      await api.post("/api/updates/major/dismiss");
+      reload();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
   const lag = useLagSentence(own.lag);
   const tn = useTn();
   const failed = error ?? (own.error ? t("The releases could not be read: {error}", { error: own.error }) : null);
@@ -162,6 +171,13 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
       action={canAct && own.checking ? <Button id="updates/opstend/check" name={t("Check now")} icon="refresh" small effect="change" call="POST /api/updates/check" busy={busy} onPress={check} /> : undefined}>
       <div className="stack">
         {failed && <Note id="updates/opstend/error" alert>{failed}</Note>}
+        {own.major && (
+          <div className="row">
+            <Note id="updates/opstend/major">{t("OpsTend {version} is out. It is a new major version: OpsTend does not install it by itself.", { version: own.major })}</Note>
+            <Link id="updates/opstend/major/notes" name={t("Release notes")} href={own.major_url ?? ""} small look="plain" />
+            {canAct && <Button id="updates/opstend/major/dismiss" name={t("Dismiss")} small effect="change" call="POST /api/updates/major/dismiss" onPress={dismiss} />}
+          </div>
+        )}
         {own.latest && <Text id="updates/opstend/latest" name={t("Newest release")} value={own.latest}>{t("Newest release: {version}", { version: own.latest })}</Text>}
         <div className="row small muted">{Object.entries(own.versions).map(([node, version]) => <span key={node}>{node}: <span className="mono">{version || "–"}</span></span>)}</div>
         {lag && <Text id="updates/opstend/lag" name={t("Releases of OpsTend")} value={lag}>{lag}</Text>}
