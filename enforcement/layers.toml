@@ -301,4 +301,3 @@ folder = "tools"
 
 [crates.lab]
 folder = "tools"
-planned = true

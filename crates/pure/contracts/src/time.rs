@@ -28,6 +28,15 @@ impl Time {
         }
     }
 
+    /// The nearest time of the years 0 to 9999, for reading a clock, which must not fail.
+    ///
+    /// A limited time is no good time. Whether the clock can be believed is said by the port `Time`
+    /// (`plausible`), and deadlines and proofs go by that.
+    #[must_use]
+    pub fn clamped(seconds: i64) -> Self {
+        Self(seconds.clamp(FIRST, LAST))
+    }
+
     /// Seconds since 1970.
     #[must_use]
     pub fn unix(self) -> i64 {
@@ -187,6 +196,13 @@ mod tests {
         }
         assert!(Time::from_unix(LAST + 1).is_err());
         assert!(Time::from_unix(FIRST - 1).is_err());
+    }
+
+    #[test]
+    fn a_clock_outside_the_calendar_gives_its_first_or_last_second() {
+        assert_eq!(Time::clamped(5).unix(), 5);
+        assert_eq!(Time::clamped(i64::MIN).unix(), FIRST);
+        assert_eq!(Time::clamped(i64::MAX).unix(), LAST);
     }
 
     #[test]

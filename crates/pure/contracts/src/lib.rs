@@ -4,8 +4,11 @@
 
 pub mod blob;
 pub mod bounded;
+pub mod canonical;
 pub mod digest;
 pub mod error;
+#[cfg(test)]
+mod examples;
 pub mod failure;
 mod hex;
 pub mod history;
@@ -16,7 +19,9 @@ pub mod object_kind;
 pub mod observation;
 pub mod opaque;
 pub mod problem;
+pub mod purpose;
 pub mod secret;
 pub mod time;
+pub mod unknown;
 mod wire;
 pub mod word;

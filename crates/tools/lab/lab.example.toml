@@ -1,0 +1,23 @@
+# The local file of the lab runner. Copy it to a place outside the repository and put your own values in.
+# The addresses below are examples (RFC 5737).
+
+# Names the virtual machines: opstend-next-<owner>-<number>.
+owner = "demo"
+# The only numbers the lab touches: first_vmid up to first_vmid + count - 1.
+first_vmid = 9000
+count = 10
+# The machine with number first_vmid + n gets first_address + n.
+first_address = "192.0.2.10"
+prefix_len = 24
+gateway = "192.0.2.1"
+nameserver = "192.0.2.53"
+# An existing bridge and storage. The lab changes neither.
+bridge = "vmbr1"
+storage = "local-lvm"
+# Image, key, lock and known hosts are kept here.
+state_dir = "/var/tmp/opstend-lab"
+memory_mib = 2048
+cores = 2
+disk_gib = 16
+# Memory that must stay available on the host after a machine has started.
+keep_free_mib = 20480

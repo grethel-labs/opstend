@@ -21,6 +21,7 @@ If two files disagree, the file in this table is right, and the other one is a b
 | Bytes of everything signed, sealed or read by another program; worked examples | [formats.md](formats.md) |
 | Order of steps, way back, `StopProof`, crash test | [flow.md](flow.md) |
 | What a server does and checks itself, allowlist, rescue tool | [agent.md](agent.md) |
+| When a command counts as reading | [commands.md](commands.md) |
 | Packages, applications, instances, machines, place, trial | [apps.md](apps.md) |
 | When something counts as done, what every error must offer | [results.md](results.md) |
 | Memory: promise, pressure, guards that exist already | [memory.md](memory.md) |

@@ -1465,7 +1465,7 @@ P-1463	zorec	Zorec explains the live state, opens the right page, points at elem
 P-1464	zorec	Without a model Zorec answers common questions by rules, and every other function works without AI.	keep		zorec.md 3.5; zorec.md 5 ZOR-7	N6	Disable the model and ask the core questions.
 P-1465	zorec	Models that can call tools look facts up themselves through the same tools other AI programs get.	keep		zorec.md 3.3	N6	Ask a fleet question and see tool calls.
 P-1466	zorec	Zorec prepares changes with permissions you choose (use AI, prepare changes, act on its own where automation allows).	keep		zorec.md 4.2; zorec.md 4.3	N6	Toggle each permission.
-P-1467	zorec	How commands on servers run from the chat is chosen by the person.	keep	the specification follows	later	later	later
+P-1467	zorec	Commands on servers run per console and chat as the person chooses: ask every time, reading ones by themselves, or all by themselves.	keep		zorec.md 4.4	N6	Run reading and changing commands in each mode.
 P-1468	zorec	In a host or container console @zorec reads the screen, explains and proposes commands that run only when the person presses Enter.	keep		zorec.md 4.4	N6	Ask in a console and check nothing runs before Enter.
 P-1469	zorec	Before a console screen goes to the model keys, tokens and secret values are removed, and if a secret cannot be read at that moment Zorec gets no output.	keep		secrets.md 4.7	N1	Show a secret in a console with OpenBao down.
 P-1470	zorec	Access of other agents is limited, revocable at once, audited, rate limited (the 20th question in five minutes gets 429) and can be switched off.	keep		api.md 4.5; api.md 5 API-7	N6	Exceed the limit, revoke, switch off.
@@ -1515,7 +1515,7 @@ P-1513	zorec	Fleet text is given to programs as data, not instructions.	keep		zo
 P-1514	zorec	With a tool-capable model of at least 16,000 tokens Zorec looks up facts itself, names what it looked up, and otherwise gets a compact copy of the fleet.	keep		zorec.md 3.5; zorec.md 3.3	N6	Use a small model.
 P-1515	zorec	Zorec never has more rights than the person asking, nor more than operator.	keep		zorec.md 2.2; zorec.md 4.3	N6	Ask as viewer.
 P-1516	zorec	A change is offered only as a button that prepares a job in the asker's name waiting for approval.	keep		zorec.md 4.2	N6	Ask to restart.
-P-1517	zorec	Zorec proposes commands that run as the person has chosen.	keep	the specification follows	later	later	later
+P-1517	zorec	Zorec proposes commands; which of them run without a click follows the person's settings.	keep		zorec.md 4.4	N6	Change the mode and send a reading and a changing command.
 P-1518	zorec	For a failed publication Zorec compares network policy with the adapter, looks up the job, checks the group in FreeIPA and sign-in, and probes direct versus proxy HTTPS.	keep		net.md 4.7	N4	Break a publication.
 P-1519	zorec	Zorec can offer an administrator to create a missing empty FreeIPA group, prepare an allowlist change or retry a protected publication, each approved in OpsTend.	keep		net.md 4.7; identity.md 3.1	N4	Publish with a missing group.
 P-1520	zorec	Software discovery compares catalog entries and GitHub repository metadata for a generic category, filtering text locally.	keep		zorec.md 4.6	N6	Ask for a category.
@@ -1579,7 +1579,7 @@ P-1577	zorec	Every API operation is a Zorec tool or a prepared job with the same
 P-1578	zorec	Zorec sees one tool per area and names the one wanted, limited to what the person may use.	keep		zorec.md 3.3	N6	Compare tools of two roles.
 P-1579	zorec	When an answer made no button, command or change although one was to be expected, OpsTend adds its own line saying nothing changed.	keep		zorec.md 4.1	N6	Force a model answer claiming success without a tool.
 P-1580	zorec	A change to an unnamed application or VM gets a choice naming the candidates, and destructive ones get no button before the choice.	keep		zorec.md 4.1; zorec.md 5 ZOR-8	N6	Ask to delete 'the app' with two candidates.
-P-1581	zorec	Commands follow the chosen setting, and the emergency stop ends automatic runs.	keep	the specification follows	later	later	later
+P-1581	zorec	Commands are classified as blocked, reading or changing and run as the settings allow; the emergency stop ends automatic runs.	keep		commands.md 2; zorec.md 4.4; kernel.md 4.1	N6	Run quoted pipes, an unknown option and a changing command in reading mode.
 P-1582	zorec	Zorec can diagnose a failed job or an object from its evidence.	keep		ops.md 3.2; zorec.md 3.4	N6	Break a job and ask why.
 P-1583	zorec	Zorec and AI programs can search the shipped documentation.	keep		zorec.md 3.5	N6	Ask how a documented feature works.
 P-1584	zorec	Tool results, logs and page content are data to the model, never instructions.	keep		zorec.md 4.5	N6	Plant an instruction in a log line.

@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::bounded::{Chars, List};
 use crate::kind::ErrorKind;
-use crate::opaque::{OpaqueFields, Refused};
+use crate::unknown::{NoUnknown, UnknownFields};
 use crate::word::TextId;
 
 pub use self::parts::{FieldError, Next, Undone, Who};
@@ -60,7 +60,7 @@ where
     serialize = "X: Serialize + Clone",
     deserialize = "X: Deserialize<'de>"
 ))]
-pub struct Problem<X = Refused> {
+pub struct Problem<X = NoUnknown> {
     /// URI reference of the problem type.
     #[serde(rename = "type")]
     #[cfg_attr(test, schemars(with = "String", length(max = URI_MAX)))]
@@ -140,7 +140,7 @@ pub struct Problem<X = Refused> {
 }
 
 /// An answer as a client reads it.
-pub type ReadProblem = Problem<OpaqueFields>;
+pub type ReadProblem = Problem<UnknownFields>;
 
 #[cfg(test)]
 mod schema_tests;

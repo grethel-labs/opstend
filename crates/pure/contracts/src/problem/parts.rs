@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use super::{OPERATION_MAX, POINTER_MAX, Params, TARGET_MAX, present};
 use crate::bounded::Chars;
 use crate::kind::ErrorKind;
-use crate::opaque::Refused;
+use crate::unknown::NoUnknown;
 use crate::word::TextId;
 
 /// Something that was taken back, or that stayed changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(deny_unknown_fields, rename = "Undone"))]
-pub struct Undone<X = Refused> {
+pub struct Undone<X = NoUnknown> {
     /// Which text.
     #[cfg_attr(test, schemars(with = "String", length(max = TextId::MAX)))]
     pub text_id: TextId,
@@ -46,7 +46,7 @@ pub enum Who {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(deny_unknown_fields, rename = "Next"))]
-pub struct Next<X = Refused> {
+pub struct Next<X = NoUnknown> {
     /// Who can take it.
     pub who: Who,
     /// Which text.
@@ -81,7 +81,7 @@ pub struct Next<X = Refused> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(deny_unknown_fields, rename = "FieldError"))]
-pub struct FieldError<X = Refused> {
+pub struct FieldError<X = NoUnknown> {
     /// JSON pointer to the input.
     #[cfg_attr(test, schemars(with = "String", length(max = POINTER_MAX)))]
     pub pointer: Chars<POINTER_MAX>,
