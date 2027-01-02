@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 opstend-contracts.workspace = true
+opstend-sys.workspace = true
 thiserror.workspace = true
