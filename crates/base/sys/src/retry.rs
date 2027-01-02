@@ -96,6 +96,10 @@ impl Repeater {
                 return Err(GaveUp::Failed { source: error });
             };
             self.clock.sleep(pause).await;
+            if self.next_attempt().is_some() {
+                // Another call has sent the target to rest meanwhile.
+                return Err(GaveUp::Failed { source: error });
+            }
         }
     }
 
@@ -152,6 +156,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use futures_util::FutureExt;
     use opstend_contracts::id::Uuid;
     use opstend_contracts::kind::ErrorKind;
 
@@ -282,5 +287,17 @@ mod tests {
         let source = ErrorKind::Denied;
         assert!(matches!(error, Err(GaveUp::Failed { source: s }) if s == source));
         target.call(ErrorKind::Unavailable, 5).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_waits_for_its_next_attempt_gives_up_when_the_target_rests_meanwhile() {
+        let target = target(0);
+        let mut waits = Box::pin(target.call(ErrorKind::Unavailable, 2));
+        assert!(waits.as_mut().now_or_never().is_none());
+        // Other calls fail at the same time.
+        while target.repeater.failed().is_some() {}
+        let error = waits.await.unwrap_err();
+        assert!(matches!(error, GaveUp::Failed { .. }));
+        assert_eq!(target.asked.borrow().len(), 1);
     }
 }

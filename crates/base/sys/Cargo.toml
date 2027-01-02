@@ -11,8 +11,10 @@ description = "Clock, identifiers, programs, files and tasks of the system a pro
 workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 futures-util.workspace = true
 opstend-contracts.workspace = true
+regex.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
