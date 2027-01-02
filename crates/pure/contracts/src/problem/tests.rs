@@ -17,6 +17,6 @@ fn the_reading_form_keeps_unknown_fields_also_in_lists() {
     let read: ReadProblem = serde_json::from_str(NEWER).unwrap();
     assert!(!read.unknown.is_empty());
     let written = serde_json::to_string(&read).unwrap();
-    let compare = |text| serde_json::from_str::<crate::opaque::OpaqueFields>(text).unwrap();
+    let compare = |text| serde_json::from_str::<crate::unknown::UnknownFields>(text).unwrap();
     assert_eq!(compare(&written), compare(NEWER));
 }
