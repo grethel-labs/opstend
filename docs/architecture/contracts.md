@@ -23,7 +23,7 @@ pub enum Source { Node(NodeId), System(Uid<ExternalSystem>), Person(Uid<Person>)
 pub enum UnknownReason { Expired, Silent, NotSupported, NotReadYet, Unreadable, Contradiction }
 
 pub enum Can { Yes, No { reason: TextId, remedy: Option<Next> }, Unknown { reason: UnknownReason } }
-pub struct OpaqueFields(Vec<u8>);              // canonical JSON object, at most 64 KB; no reading function in pure crates
+pub struct OpaqueFields(Vec<u8>);              // canonical JSON object, at most 64 KB; pure crates do not read it, except EntryBody::content_as::<T>() for the crate `ledger`
 
 pub struct Failure { kind: ErrorKind, sub: Option<Word>, text_id: TextId, params: BTreeMap<Word, String>,  // at most 16
                      undone: Vec<Undone>, next: Vec<Next>, retry_after_s: Option<Seconds> }

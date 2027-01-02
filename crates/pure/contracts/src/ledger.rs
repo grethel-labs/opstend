@@ -1,5 +1,6 @@
 //! An entry of the signed ledger (`formats.md` 4). What its content means stands in the area of its type.
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::blob::Blob;
@@ -92,6 +93,14 @@ pub struct EntryBody {
     /// Fields this version does not know.
     #[serde(flatten)]
     pub unknown: OpaqueFields,
+}
+
+impl EntryBody {
+    /// Reads the content as the type that belongs to its entry. Refused is whatever that type refuses in text, so a
+    /// type with `deny_unknown_fields` reads only what this version understands whole.
+    pub fn content_as<T: DeserializeOwned>(&self) -> Result<T, Malformed> {
+        self.content.read()
+    }
 }
 
 /// An entry as it is stored and sent.

@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::canonical::{self, Key, Value};
 use crate::error::Malformed;
 
-/// A canonical JSON object of at most 64 KB. Pure code passes it on and never reads it.
+/// A canonical JSON object of at most 64 KB. Pure code passes it on and never reads it. The one exception is the content
+/// of a ledger entry, which every node judges itself: [`EntryBody::content_as`](crate::ledger::EntryBody::content_as).
 ///
 /// ```compile_fail,E0599
 /// use opstend_contracts::opaque::OpaqueFields;
@@ -38,6 +40,11 @@ impl OpaqueFields {
             return Err(Malformed::TooLong { max: Self::MAX });
         }
         Ok(fields)
+    }
+
+    /// Reads the fields as a type of ours.
+    pub(crate) fn read<T: DeserializeOwned>(&self) -> Result<T, Malformed> {
+        T::deserialize(Value::Object(self.0.clone()))
     }
 
     /// Whether there is no field.

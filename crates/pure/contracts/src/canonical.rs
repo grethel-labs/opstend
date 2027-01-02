@@ -4,6 +4,7 @@
 //! it is, never normalised.
 
 mod read;
+mod typed;
 mod write;
 
 use std::cmp::Ordering;
