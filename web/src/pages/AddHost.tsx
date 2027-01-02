@@ -507,10 +507,11 @@ function AuthorityNote() {
 function CommandCard({ onBack }: { onBack: () => void }) {
   const t = useT();
   const [command, setCommand] = useState<string | null>(null);
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    api.post<{ command: string }>("/api/onboarding/command").then((r) => setCommand(r.command), (e) => setError(String((e as Error).message)));
+    api.post<{ command: string; note?: string }>("/api/onboarding/command").then((r) => { setCommand(r.command); setNote(r.note ?? ""); }, (e) => setError(String((e as Error).message)));
   }, []);
   return (
     <Section id="systems/add/command" name={t("Run a command yourself")} sub={t("Paste it on the new host. The token works once, for 30 minutes.")} action={<Back id="systems/add/command" onBack={onBack} />}>
@@ -518,6 +519,7 @@ function CommandCard({ onBack }: { onBack: () => void }) {
       {command && (
         <div className="stack">
           <pre className="cmdout" data-testid="join-command">{command}</pre>
+          {note && <Warn>{note}</Warn>}
           <AuthorityNote />
           <div className="row"><Button id="systems/add/command/copy" name={copied ? t("Copied") : t("Copy")} look="primary" icon="copy" effect="look" onPress={() => navigator.clipboard?.writeText(command).then(() => setCopied(true), () => undefined)} /></div>
         </div>

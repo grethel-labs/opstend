@@ -1848,6 +1848,24 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(409, tr("The demo does not ask for releases."))
         return await rt.check_releases()
 
+    @app.post("/api/updates/major/dismiss")
+    async def dismiss_major(_: Session = Depends(operator)) -> dict[str, Any]:
+        """Put away the note about a new major version of OpsTend until a later one."""
+        found = releases.known(rt.store.meta(releases.META)).get("major")
+        if found:
+            await rt.write(
+                {"op": "meta", "key": releases.MAJOR_SEEN, "value": releases.line(found)}
+            )
+        return {"dismissed": bool(found)}
+
+    def major_said() -> dict[str, Any]:
+        """A later major version, until it was put away. It is only told: naming its
+        version is how one takes it."""
+        found = releases.known(rt.store.meta(releases.META)).get("major")
+        if not found or rt.store.meta(releases.MAJOR_SEEN) == releases.line(found):
+            return {"major": ""}
+        return {"major": found, "major_url": releases.notes_url(found)}
+
     def own_update_said() -> dict[str, Any]:
         """How far the fleet lags behind OpsTend's releases, and which one it would
         propose (`own_update`); empty where nothing was looked up."""
@@ -1892,6 +1910,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "opstend": {
                 **releases.known(rt.store.meta(releases.META)),
                 **own_update_said(),
+                **major_said(),
                 "wait_days": rt.policy.own_update_wait_days,
                 "versions": {n.name: n.version for n in f.nodes()},
                 "checking": rt.config.updates.check and not rt.demo,
@@ -2611,13 +2630,18 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 ),
             ) from exc
         rt.audit.record(s.user, "cluster.token", "cluster")
-        url = "https://github.com/grethel-labs/opstend/releases/latest/download/install.sh"
+        version, said = await rt.join_release()
+        url = releases.install_url(version)
         return {
             "token": token,
             "valid_minutes": 30,
-            "command": f"curl -fsSL {url} | $(command -v sudo || echo env) sh -s -- --join {token}",
-            # What a second node changes about who decides.
-            "warnings": vote_notes.joining(rt.store, list(rt.raft.voters)),
+            "command": f"curl -fsSL {url} | $(command -v sudo || echo env) sh -s -- --join {token}"
+            f" --version {version}",
+            # What a second node changes about who decides, and which version it gets.
+            "warnings": [
+                *vote_notes.joining(rt.store, list(rt.raft.voters)),
+                *([said] if said else []),
+            ],
         }
 
     @app.get("/api/policy")

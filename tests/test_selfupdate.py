@@ -462,7 +462,7 @@ def test_without_the_api_the_release_pages_tell_the_newest_release():
                 200,
                 text='<feed><entry><link href="https://github.com/x/y/releases/tag/v0.6.0-rc.1"/>',
             )
-        if request.method == "HEAD" and request.url.path.endswith("/SHA256SUMS"):
+        if request.method == "HEAD":
             return httpx.Response(
                 200 if "/v0.5.1/" in request.url.path or "rc" in request.url.path else 404
             )

@@ -16,16 +16,20 @@ from typing import Any
 import httpx
 
 from opstend.core.models import Node, Update
+from opstend.i18n import tr
 from opstend.updates.selfupdate import (
     PYTHON,
+    REPO,
     RUNTIME_FEATURE,
     Layout,
     SelfUpdater,
+    UpdateError,
     newer,
     should_move,
 )
 
 META = "releases"  # {"latest": "1.2.3" | "", "checked_at": iso, "error": str, "channel": str}
+MAJOR_SEEN = "releases.major_seen"  # the major version whose note a person put away
 # From this feature on, a node can be updated from the web app.
 FEATURE = "self-update"
 
@@ -45,6 +49,7 @@ def look(
     try:
         updater = SelfUpdater(Layout(), "0.0.0", client=client)
         found = updater.listed(since, channel) if since else None
+        major = updater.newer_major
         if found is not None:
             kept = [[r.version, r.published] for r in found]
         if found:
@@ -52,11 +57,49 @@ def look(
         else:
             newest = updater.check(channel)
             record["latest"] = newest.version if newest else ""
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        if updater.newer_major or major:
+            record["major"] = updater.newer_major or major
+    except (httpx.HTTPError, UpdateError, ValueError, KeyError, TypeError) as exc:
         record["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        if (before or {}).get("major"):
+            record["major"] = (before or {})["major"]
     if kept is not None:
         record["releases"] = kept
     return record
+
+
+def install_url(version: str) -> str:
+    """The installer of this release."""
+    return f"https://github.com/{REPO}/releases/download/v{version}/install.sh"
+
+
+def notes_url(version: str) -> str:
+    return f"https://github.com/{REPO}/releases/tag/v{version}"
+
+
+def substituted(have: str, version: str) -> str:
+    """What to tell where a new node gets another version than the fleet runs."""
+    return tr(
+        "The fleet's version {have} has no published release: this command installs {version}.",
+        have=have,
+        version=version,
+    )
+
+
+def join_release(version: str, client: httpx.Client | None = None) -> tuple[str, bool]:
+    """The version a new node is to install, given the fleet's: that one, or, where it has
+    no published release, the newest of the same major (then True). Where GitHub cannot be
+    asked, the fleet's."""
+    updater = SelfUpdater(
+        Layout(), "0.0.0", client=client or httpx.Client(timeout=10, follow_redirects=True)
+    )
+    try:
+        if updater.published(version):
+            return version, False
+        newest = updater.check()
+    except (httpx.HTTPError, UpdateError, ValueError, KeyError, TypeError):
+        return version, False
+    return (newest.version, True) if newest else (version, False)
 
 
 def oldest(versions: Iterable[str]) -> str:
@@ -73,6 +116,11 @@ def oldest(versions: Iterable[str]) -> str:
 
 def known(meta: str | None) -> dict[str, Any]:
     return dict(json.loads(meta or "{}"))
+
+
+def line(version: str) -> str:
+    """The major version of a release, as text."""
+    return version.partition(".")[0]
 
 
 def behind(version: str, latest: str) -> bool:

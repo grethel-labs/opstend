@@ -74,6 +74,15 @@ def no_release_downloads(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_release_lookup_for_new_nodes(monkeypatch):
+    """The command for a new node asks GitHub whether the fleet's version is released;
+    tests never do."""
+    from opstend.updates import releases
+
+    monkeypatch.setattr(releases, "join_release", lambda version, client=None: (version, False))
+
+
+@pytest.fixture(autouse=True)
 def no_package_manager_of_this_machine(monkeypatch):
     """Preparing a computer takes its lock and looks whether it installs something; a test
     has neither /run nor this machine's package manager (test_one_preparation.py)."""

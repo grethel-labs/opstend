@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import platform
@@ -49,6 +50,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from opstend import __version__
 
 REPO = "grethel-labs/opstend"
 IDENTITY = f"https://github.com/{REPO}/.github/workflows/release.yml@refs/heads/main"
@@ -186,6 +189,11 @@ def should_move(info: Any) -> bool:
 
 
 LIST_PAGES = 5  # pages of 100 releases read to see how far a node lags
+# An installation updates itself only within this major version.
+# (An unstamped build of the source counts as the first, 1.x.)
+OWN_MAJOR = max(1, int(__version__.split(".")[0]))
+TAG_TRIES = 10  # tags asked for their release before giving up
+MAX_REFS = 4 * 1024 * 1024  # bytes of the repository's list of refs
 
 
 @dataclass
@@ -210,15 +218,20 @@ def limited(resp: httpx.Response) -> bool:
     )
 
 
-def pick_release(releases: list[dict[str, Any]], channel: str = "stable") -> Release | None:
+def pick_release(
+    releases: list[dict[str, Any]], channel: str = "stable", any_major: bool = False
+) -> Release | None:
+    """The newest of these releases; without `any_major`, none beyond our own major."""
     best: Release | None = None
     for rel in releases:
         if rel.get("draft") or (rel.get("prerelease") and channel == "stable"):
             continue
         version = str(rel.get("tag_name", "")).lstrip("v")
         try:
-            parse_version(version)
+            major = parse_version(version)[0]
         except ValueError:
+            continue
+        if major > OWN_MAJOR and not any_major:
             continue
         assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
         wheel = f"opstend-{version}-py3-none-any.whl"
@@ -276,6 +289,17 @@ def expected_hash(sums: str, name: str) -> str:
         ):
             return parts[0]
     raise UpdateError(f"{name} is not listed in SHA256SUMS")
+
+
+def _same_major(wheel: bytes, version: str) -> None:
+    """The package must be of the major version its name says."""
+    if not zipfile.is_zipfile(io.BytesIO(wheel)):
+        return
+    with zipfile.ZipFile(io.BytesIO(wheel)) as z:
+        for name in z.namelist():
+            found = re.fullmatch(r"opstend-((\d+)[^/]*)\.dist-info/METADATA", name)
+            if found and int(found.group(2)) != parse_version(version)[0]:
+                raise UpdateError(f"the package holds {found.group(1)}, not {version}")
 
 
 def verify_signature(data: bytes, bundle: bytes) -> None:
@@ -633,17 +657,42 @@ class SelfUpdater:
         self.announce_seconds: float = ANNOUNCE_SECONDS
         # The service's list of running jobs (`hold`); without it, nothing is waited for.
         self.holds: Path | None = None
+        # The newest release of a later major version the last look came across.
+        self.newer_major = ""
 
     def check(self, channel: str = "stable") -> Release | None:
-        resp = self.client.get(
-            f"https://api.github.com/repos/{REPO}/releases", params={"per_page": 20}
-        )
-        if limited(resp):
-            rel = self._newest_without_api(channel)
-        else:
+        """The release to update to, or None where nothing newer is published. Raises
+        where that cannot be told."""
+        self.newer_major = ""
+        rel = None
+        for page in range(1, LIST_PAGES + 1):
+            resp = self.client.get(
+                f"https://api.github.com/repos/{REPO}/releases",
+                params={"per_page": 100, "page": page},
+            )
+            if limited(resp):
+                rel = self._newest_without_api(channel)
+                break
             resp.raise_for_status()
-            rel = pick_release(resp.json(), channel)
+            batch = resp.json()
+            self._note_major(batch, channel)
+            rel = pick_release(batch, channel)
+            if rel or len(batch) < 100:
+                break
+        else:
+            rel = self._newest_without_api(channel)
         return rel if rel and newer(rel.version, self.current) else None
+
+    def _note_major(self, releases: list[dict[str, Any]], channel: str) -> None:
+        found = pick_release(releases, channel, any_major=True)
+        if found is not None:
+            self._saw(found.version)
+
+    def _saw(self, version: str) -> None:
+        if parse_version(version)[0] > OWN_MAJOR and (
+            not self.newer_major or newer(version, self.newer_major)
+        ):
+            self.newer_major = version
 
     def listed(self, since: str, channel: str = "stable") -> list[Release] | None:
         """Every release newer than `since`, with when it was published, newest first;
@@ -659,6 +708,7 @@ class SelfUpdater:
                 return None
             resp.raise_for_status()
             batch = resp.json()
+            self._note_major(batch, channel)
             older = False
             for entry in batch:
                 rel = pick_release([entry], channel)
@@ -676,7 +726,8 @@ class SelfUpdater:
         """GitHub's API allows 60 questions an hour per address without an account -
         quickly used up where many machines share one. The release pages have no such
         limit: `releases/latest` points to the newest stable release, the Atom feed
-        lists all of them, newest first. The signature check stays the same.
+        lists the last ones, newest first. Where those name a later major version, the
+        repository's tags tell what there is of ours. The signature check stays the same.
         """
         if channel == "stable":
             resp = self.client.get(
@@ -690,13 +741,50 @@ class SelfUpdater:
             tag = found.group(1) if found else ""
         version = tag.lstrip("v")
         try:
-            parse_version(version)
+            major = parse_version(version)[0]
         except ValueError:
-            return None
-        return self._published(version)
+            return self._newest_tag(channel)
+        if major > OWN_MAJOR:
+            self._saw(version)
+            return self._newest_tag(channel)
+        return self.published(version) or self._newest_tag(channel)
 
-    def _published(self, version: str) -> Release | None:
-        """The release of this version by its download addresses, if they exist."""
+    def _newest_tag(self, channel: str) -> Release | None:
+        """The newest published release of our major among the repository's tags. A tag
+        alone is no release (still being built, withdrawn, a draft), so each is asked."""
+        data = bytearray()
+        with self.client.stream(
+            "GET",
+            f"https://github.com/{REPO}.git/info/refs",
+            params={"service": "git-upload-pack"},
+        ) as resp:
+            resp.raise_for_status()
+            for chunk in resp.iter_bytes():
+                data += chunk
+                if len(data) > MAX_REFS:
+                    raise UpdateError("the list of the repository's tags is too long")
+        own: list[str] = []
+        for raw in re.findall(rb" refs/tags/v([0-9A-Za-z.+-]+)\n", bytes(data)):
+            version = raw.decode()
+            try:
+                key = parse_version(version)
+            except ValueError:
+                continue
+            if key[0] <= OWN_MAJOR and (channel != "stable" or key[3] == (1,)):
+                own.append(version)
+        if not own:
+            raise UpdateError("could not look up the releases of this major version")
+        ahead = sorted((v for v in own if newer(v, self.current)), key=parse_version, reverse=True)
+        for version in ahead[:TAG_TRIES]:
+            rel = self.published(version)
+            if rel is not None:
+                return rel
+        if len(ahead) > TAG_TRIES:
+            raise UpdateError("could not look up the releases: none of the newest tags has one")
+        return None
+
+    def published(self, version: str) -> Release | None:
+        """The release of this version by its download addresses, if all files exist."""
         base = f"https://github.com/{REPO}/releases/download/v{version}"
         rel = Release(
             version,
@@ -705,25 +793,26 @@ class SelfUpdater:
             f"{base}/SHA256SUMS.sigstore.json",
             "-" in version,
         )
-        resp = self.client.head(rel.sums_url)
-        if resp.status_code == 404:
-            return None
-        resp.raise_for_status()
+        for url in (rel.sums_url, rel.sums_bundle_url, rel.wheel_url):
+            resp = self.client.head(url)
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
         return rel
 
     def find(self, version: str) -> Release | None:
         """Exactly this release, if it is newer than what runs. Naming a version
-        includes previews.
+        includes previews and later major versions.
         """
         parse_version(version)
         resp = self.client.get(f"https://api.github.com/repos/{REPO}/releases/tags/v{version}")
         if resp.status_code == 404:
             return None
         if limited(resp):
-            rel = self._published(version)
+            rel = self.published(version)
         else:
             resp.raise_for_status()
-            rel = pick_release([resp.json()], "preview")
+            rel = pick_release([resp.json()], "preview", any_major=True)
         return rel if rel and self._wanted(rel.version) else None
 
     def _wanted(self, version: str) -> bool:
@@ -778,6 +867,7 @@ class SelfUpdater:
         wheel = self._get(rel.wheel_url, MAX_WHEEL)
         if hashlib.sha256(wheel).hexdigest() != expected_hash(sums.decode(), rel.wheel_name):
             raise UpdateError("checksum mismatch; the download was altered or incomplete")
+        _same_major(wheel, rel.version)
         work = self.layout.root / "downloads"
         work.mkdir(parents=True, exist_ok=True)
         path = work / rel.wheel_name

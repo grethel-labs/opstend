@@ -933,6 +933,13 @@ páginas de las versiones; las descargas se verifican igual en ambos casos. Para
 desactivarlo, pon `updates.check: false`; `updates.channel: preview` también ofrece las
 versiones preliminares (ver [configuración](../reference/config.md)).
 
+**Versiones principales.** Una instalación solo se actualiza dentro de su propia versión
+principal: una instalación 1.x toma versiones 1.x, por muchas posteriores que haya. Una nueva
+versión principal se avisa una vez en la página de actualizaciones, con un enlace a sus notas,
+y nunca se propone como actualización. Para tomarla de todos modos, nómbrela: `sudo opstend
+self-update --version 2.0.0`. El comando para un nodo nuevo instala la versión que ejecuta la
+flota; `install.sh` de una versión 1.x sin `--version` instala la 1.x más reciente.
+
 Un despliegue actualiza un controlador cada vez: primero los nodos sin voto, el nodo que
 dirige al final. En cada nodo, OpsTend
 

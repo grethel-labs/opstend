@@ -175,13 +175,29 @@ if [ -n "$WHEEL_FILE" ]; then
   cp "$WHEEL_FILE" "$TMP/$WHEEL"
   say "installing local wheel $WHEEL"
 else
+  # newest-release: begin
+  MAJOR=1  # without --version, only releases of this major version are installed
   if [ "$VERSION" = "latest" ]; then
     # The release page points to the newest release; unlike GitHub's API it has no
     # limit for addresses without an account (60 an hour, shared behind one router).
     fetch "https://github.com/$REPO/releases/latest" "$TMP/latest.html"
     VERSION="$(printf '%s' "$FETCHED" | sed -n 's|.*/tag/v\{0,1\}\([^/]*\)$|\1|p')"
     [ -n "$VERSION" ] || die "could not find the latest release"
+    if [ "${VERSION%%.*}" != "$MAJOR" ]; then
+      # A later major version is newest: the tags name ours. A tag alone is no release.
+      say "OpsTend $VERSION is out; this script installs the newest $MAJOR.x (to take $VERSION, add --version $VERSION)"
+      fetch "https://github.com/$REPO.git/info/refs?service=git-upload-pack" "$TMP/refs"
+      VERSION=""; tries=0
+      for tag in $(sed -n "s|.* refs/tags/v\($MAJOR\.[0-9]*\.[0-9]*\)\$|\1|p" "$TMP/refs" | sort -t. -k2,2nr -k3,3nr); do
+        tries=$((tries + 1)); [ "$tries" -le 10 ] || break
+        if fetch "https://github.com/$REPO/releases/download/v$tag/SHA256SUMS" "$TMP/probe" optional >/dev/null; then
+          VERSION="$tag"; break
+        fi
+      done
+      [ -n "$VERSION" ] || die "could not find a release of OpsTend $MAJOR.x"
+    fi
   fi
+  # newest-release: end
   BASE="https://github.com/$REPO/releases/download/v$VERSION"
   WHEEL="opstend-$VERSION-py3-none-any.whl"
   say "downloading OpsTend $VERSION"

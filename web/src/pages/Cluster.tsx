@@ -11,7 +11,8 @@ import { HostBox } from "../look/drawings";
 import "./systems/systems.css";
 
 type Node = { id: string; name: string; address: string; version: string; state: string; voter: boolean; half_vote?: boolean; site: string; labels: Record<string, string>; last_seen: string; capacity: { cpu_cores: number; memory_mb: number }; usage: { cpu_pct: number | null; memory_mb: number | null } };
-const INSTALL = "curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | $(command -v sudo || echo env) sh";
+/** The installer of the release the cluster runs, not of the newest one. */
+const install = (version: string) => `curl -fsSL https://github.com/grethel-labs/opstend/releases/download/v${version}/install.sh | $(command -v sudo || echo env) sh -s -- --version ${version}`;
 /** Healthy last: what needs a look stands first. */
 const RANK: Record<string, number> = { down: 0, suspect: 1, joining: 2, draining: 2, healthy: 3 };
 const TONE: Record<string, Tone> = { down: "bad", suspect: "warn", joining: "info", draining: "info", healthy: "ok" };
@@ -127,7 +128,7 @@ export function Cluster() {
         {data.candidates.length === 0 ? (
           <div className="item">
             <span className="muted">{t("No new systems found. New nodes appear here as soon as the OpsTend agent runs there.")}</span>
-            <div className="mono small">{INSTALL}</div>
+            <div className="mono small">{install((data.nodes.find((n) => n.id === data.raft.leader) ?? data.nodes[0]).version)}</div>
           </div>
         ) : (
           <List id="cluster/new/list" name={t("New nodes and systems")} items={data.candidates} idOf={(c) => `${c.address}-${c.kind}`} nameOf={(c) => c.name ?? c.address}>
