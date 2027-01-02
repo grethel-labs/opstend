@@ -284,7 +284,7 @@ class MakeVm:
         VM: while it runs, or could be started again, a second Directory of the same name
         would follow, and both would take writes."""
         lost = current(self.rt)
-        if not lost:
+        if not lost or standing(self.rt):
             return None
         asked = {"action": "alive", "vmid": lost["vmid"], "address": lost["network"]}
         others = [item["node"] for item in servers(self.rt)]
