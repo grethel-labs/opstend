@@ -65,7 +65,7 @@ A flow has at most one `turning` step. Before it all steps are `reversible`, aft
 | `exited` | receipt of the server that held the epoch, also for an instance that never started | "epoch ended" was in its journal before |
 | `powered_off` | receipt of the host, naming the machine by its mark, or the power control of the machine, read back as off | autostart is off or the server is fenced |
 | `lease_expired` | lease record of the leader ([agent.md](agent.md) 4.5) | the instance had a lease, and its server has confirmed the present history |
-| `declared_dead` | approval of a person naming the server | the same order closes the server's ledger entry and revokes its certificate; on return it may only be taken apart |
+| `declared_dead` | approval of a person naming the server | the same order closes the server's ledger entry with `dead: true` and revokes its certificate; on return it may only be taken apart |
 
 A proof **spends its epoch**: afterwards the server starts the subject only with a higher one. `NoHolder` replaces it under the condition in [kernel.md](kernel.md) 4.3.
 For storage shared by several servers, `exited` and `declared_dead` are not enough: storage (`Fence`), host or power supply must provide the proof ([storage.md](storage.md) 4.3).

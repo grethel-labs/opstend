@@ -286,7 +286,7 @@ def build():
     once = {"format": "once-proof/v1", "fleet": FLEET, "history": H1, "orders": [{"request": ORDER, "plan": X["plan"]["plan_digest"]}], "grants": [{"node": n, "request": ORDER, "content": D("once-content", c), "value": b64u(seed("value " + n))} for n, c in zip(NODES, content)]}
     X["once_contents"] = content
     X["once_proof"] = signed("once-proof", once, [lambda g: es.sign(g, HOST)]); X["once_proof_command_line"] = signed("once-proof", once, [lambda g: plain(cli, "command_line", g)])
-    close2 = {"closes": 2}; plan2 = dict(plan, ledger=[{"entry_type": "close", "subject": T("Node", NODES[0]), "content": close2}]); pd2 = D("plan", plan2)
+    close2 = {"closes": 2, "dead": False}; plan2 = dict(plan, ledger=[{"entry_type": "close", "subject": T("Node", NODES[0]), "content": close2}]); pd2 = D("plan", plan2)
     e5 = entry(5, e4["digest"], H1, "close", T("Node", NODES[0]), close2, pd2)
     once2 = dict(once, orders=[{"request": ORDER2, "plan": pd2}], grants=[dict(x, request=ORDER2, value=b64u(seed("value 2 " + x["node"]))) for x in once["grants"]]); od2 = D("once-proof", once2)
     X["joint"] = {"plan": plan2, "plan_digest": pd2, "entry": e5, "once_proof": {"purpose": "once-proof", "signed": once2, "digest": od2}, "signed_digest": D("joint", {"ledger": e5["digest"], "once": od2}),

@@ -140,4 +140,8 @@ pub trait LedgerView {
 
     /// Whether another entry ended this one. Also true for a number that does not exist.
     fn is_closed(&self, no: Number) -> bool;
+
+    /// Whether this `close` ended the newest entry of a node and says `dead: true`. Without that word it is an orderly
+    /// leave. It is also false once a later entry let the node in again.
+    fn declares_dead(&self, no: Number) -> bool;
 }

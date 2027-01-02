@@ -176,6 +176,12 @@ const ROWS: &[(&str, &str, Risk, Permission)] = &[
     ),
     (
         "changes_person",
+        r##""person":@,"rights":[],"sudo":true,"on_nodes":false"##,
+        Serious,
+        Entry(EntryType::Account),
+    ),
+    (
+        "changes_person",
         r##""person":@,"rights":[],"sudo":false,"on_nodes":true"##,
         Noticeable,
         Entry(EntryType::Account),
