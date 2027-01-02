@@ -11,6 +11,8 @@ use super::{Ended, Executable, Program, Programs, table};
 use crate::clock::{Clock, Moment, Pending, SystemClock, within};
 use crate::error::SysError;
 use crate::ids::SystemIds;
+use crate::lanes::Limits;
+use crate::pool::Pool;
 
 const SHELL: Executable = Executable::any("/bin/sh");
 const SHORT: Duration = Duration::from_millis(300);
@@ -109,6 +111,21 @@ async fn a_secret_arrives_through_the_standard_input_only() {
     let finished = programs().run(program).await.unwrap();
     assert_eq!(finished.out, b"hunter-2");
     assert!(!String::from_utf8_lossy(&finished.err).contains("hunter-2"));
+}
+
+/// `busy` would say that nothing was done, but the program has run.
+#[tokio::test]
+async fn a_full_pool_changes_no_result_and_leaves_no_process() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut programs = programs();
+    programs.looks = Pool::new(Limits {
+        running: 0,
+        waiting: 0,
+    });
+    let program = stubborn(folder.path(), "echo done").grace(SHORT);
+    let finished = programs.run(program).await.unwrap();
+    assert_eq!(finished.out, b"done\n");
+    assert!(left(folder.path()).is_empty());
 }
 
 #[tokio::test]

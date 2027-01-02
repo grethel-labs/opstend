@@ -31,10 +31,16 @@ use self::tree::{MARK, Tree};
 use crate::clock::{Clock, within};
 use crate::error::SysError;
 use crate::ids::Ids;
+use crate::lanes::Limits;
+use crate::pool::Pool;
 
 const DEADLINE: Duration = Duration::from_secs(10);
 const GRACE: Duration = Duration::from_secs(5);
 const OUTPUT_MAX: usize = 1024 * 1024;
+const LOOKS: Limits = Limits {
+    running: 4,
+    waiting: 1000,
+};
 const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 enum Input {
@@ -174,12 +180,15 @@ pub struct Finished {
 pub struct Programs {
     clock: Arc<dyn Clock>,
     ids: Arc<dyn Ids>,
+    /// For looking through the processes. If it is full, the program is killed from the thread of the caller.
+    looks: Pool,
 }
 
 impl Programs {
     #[must_use]
     pub fn new(clock: Arc<dyn Clock>, ids: Arc<dyn Ids>) -> Self {
-        Self { clock, ids }
+        let looks = Pool::new(LOOKS);
+        Self { clock, ids, looks }
     }
 
     /// Runs the program to its end. When this returns, nothing of it runs any more.
@@ -194,7 +203,7 @@ impl Programs {
             let source = io::Error::from(ErrorKind::InvalidData);
             return Err(SysError::Processes { source });
         };
-        let mut tree = Tree::of(path, leader, mark)?;
+        let mut tree = Tree::of(path, leader, mark, self.looks.clone())?;
         let mut outputs = (child.stdout.take(), child.stderr.take());
         let work = talk(&mut child, &mut outputs, &mut tree, clock, &program);
         let result = within(clock, program.deadline, work).await;
