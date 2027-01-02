@@ -6,6 +6,12 @@
   "text_id": "node.not_found",
   "params": {},
   "undone": [],
-  "next": [],
+  "next": [
+    {
+      "who": "nobody",
+      "text_id": "node.nothing_to_do",
+      "params": {}
+    }
+  ],
   "retry_after_s": -1
 }

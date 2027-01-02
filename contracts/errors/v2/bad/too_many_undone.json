@@ -172,5 +172,11 @@
       "complete": true
     }
   ],
-  "next": []
+  "next": [
+    {
+      "who": "nobody",
+      "text_id": "node.nothing_to_do",
+      "params": {}
+    }
+  ]
 }

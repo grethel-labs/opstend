@@ -102,7 +102,7 @@ Base `/api/v2`, JSON, TLS 1.3. `{kind}` is the plural in lower case (`applicatio
 | --- | --- |
 | `params` | map of at most 16 names to short texts, the values of the placeholders |
 | `undone[]` | `{text_id, params, complete}`; `complete: false` names something that stayed changed. An empty list means that nothing had been changed |
-| `next[]` | `{who: person / administrator / program / system, text_id, params, operation?, target?}`; first the best way out. Never empty: [results.md](results.md) 2 |
+| `next[]` | `{who: person / administrator / program / system / nobody, text_id, params, operation?, target?}`; first the best way out. Never empty: [results.md](results.md) 2 |
 | `fields[]` | `{pointer, kind, text_id, params}` |
 | `retry_after_s` | seconds, same value as the header `Retry-After` |
 

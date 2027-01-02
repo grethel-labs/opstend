@@ -137,20 +137,22 @@ pub(crate) mod opt {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::fmt::Debug;
-
     use serde::Serialize;
     use serde::de::DeserializeOwned;
 
     /// Reads the text and expects the same text back.
+    #[track_caller]
     pub(crate) fn comes_back<T: DeserializeOwned + Serialize>(text: &str) -> T {
         let read: T = serde_json::from_str(text).unwrap();
-        assert_eq!(serde_json::to_string(&read).unwrap(), text);
+        let same = serde_json::to_string(&read).unwrap() == text;
+        assert!(same, "{} came back changed", std::any::type_name::<T>());
         read
     }
 
-    pub(crate) fn refuses<T: DeserializeOwned + Debug>(text: &str) {
-        let read = serde_json::from_str::<T>(text);
-        assert!(read.is_err(), "{text} became {read:?}");
+    /// A failure names the line of the test and not the text: what is read may hold something secret.
+    #[track_caller]
+    pub(crate) fn refuses<T: DeserializeOwned>(text: &str) {
+        let refused = serde_json::from_str::<T>(text).is_err();
+        assert!(refused, "{} was read", std::any::type_name::<T>());
     }
 }
