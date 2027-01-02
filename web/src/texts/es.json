@@ -1,0 +1,7 @@
+{
+  "seen.known": "{value} ({source})",
+  "seen.unknown.never_read": "Desconocido: todavía no se ha leído.",
+  "seen.unknown.unreachable": "Desconocido: la fuente no respondió.",
+  "seen.unknown.unreadable": "Desconocido: no se pudo entender la respuesta.",
+  "seen.unknown.expired": "Desconocido: la última respuesta es demasiado antigua."
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+  "plugins": ["react", "typescript", "unicorn", "oxc", "import", "jsx-a11y"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/set-state-in-effect": "error",
+    "react/set-state-in-render": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/purity": "error",
+    "react/immutability": "error",
+    "react/refs": "error",
+    "react/static-components": "error",
+    "react/no-array-index-key": "error",
+    "react/no-danger": "error",
+    "react/jsx-no-literals": ["error", { "noStrings": false, "ignoreProps": true, "allowedStrings": ["·", "–", "/", ":"] }],
+    "react/forbid-elements": ["error", { "forbid": [
+      { "element": "button", "message": "W-10: use an element of the design library." },
+      { "element": "input", "message": "W-10: use an element of the design library." },
+      { "element": "select", "message": "W-10: use an element of the design library." },
+      { "element": "textarea", "message": "W-10: use an element of the design library." },
+      { "element": "a", "message": "W-10: use an element of the design library." }
+    ] }],
+
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": false }],
+    "typescript/only-throw-error": "error",
+    "typescript/no-deprecated": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description", "minimumDescriptionLength": 10 }],
+
+    "import/no-cycle": "error",
+    "import/no-default-export": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+
+    "no-console": "error",
+    "no-eval": "error",
+    "no-empty": ["error", { "allowEmptyCatch": false }],
+    "max-lines": ["error", { "max": 300, "skipBlankLines": true, "skipComments": true }],
+    "max-lines-per-function": ["error", { "max": 120, "skipBlankLines": true, "skipComments": true }],
+    "max-params": ["error", { "max": 4 }],
+    "max-depth": ["error", { "max": 4 }],
+
+    "no-restricted-globals": ["error",
+      { "name": "fetch", "message": "W-3: use the generated client." },
+      { "name": "localStorage", "message": "W-7: use the preferences module." },
+      { "name": "sessionStorage", "message": "W-7: use the preferences module." },
+      { "name": "WebSocket", "message": "W-3: use the event stream module." },
+      { "name": "EventSource", "message": "W-3: use the event stream module." }
+    ],
+    "no-restricted-imports": ["error", {
+      "paths": [
+        { "name": "react", "importNames": ["useMemo", "useCallback", "memo", "forwardRef"], "message": "W-6: the React compiler does this." },
+        { "name": "@tanstack/react-query", "importNames": ["useQuery", "useMutation", "useQueryClient"], "message": "W-3: use the hooks of src/data." }
+      ]
+    }]
+  },
+  "overrides": [
+    { "files": ["src/data/**"], "rules": {
+      "no-restricted-imports": "off",
+      "no-restricted-globals": ["error",
+        { "name": "localStorage", "message": "W-7: use the preferences module." },
+        { "name": "sessionStorage", "message": "W-7: use the preferences module." }
+      ]
+    } },
+    { "files": ["src/preferences/**"], "rules": {
+      "no-restricted-globals": ["error", { "name": "fetch", "message": "W-3: use the generated client." }]
+    } },
+    { "files": ["src/**/*.test.ts", "src/**/*.test.tsx", "e2e/**"], "plugins": ["vitest"], "rules": {
+      "max-lines-per-function": "off",
+      "react/jsx-no-literals": "off",
+      "vitest/no-focused-tests": "error",
+      "vitest/no-disabled-tests": "error"
+    } },
+    { "files": ["*.config.ts"], "rules": { "import/no-default-export": "off" } }
+  ],
+  "env": { "browser": true, "es2024": true },
+  "ignorePatterns": ["dist", "src/api/generated"]
+}
