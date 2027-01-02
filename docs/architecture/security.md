@@ -196,10 +196,10 @@ Programs and Zorec may tighten at most a tenth of all openings per hour; above a
 | Sealing | age with ML-KEM-768 and X25519, AES-256 or ChaCha20 |
 | Web certificates, client CA | ECDSA P-384, until browsers and OpenBao accept more |
 | Passkeys | ES256, EdDSA, RS256 |
-| Digests | SHA-384; SHA-256 where a format prescribes it |
+| Digests | SHA-384; SHA-256 where a format prescribes it. Pure crates compute them with `sha2` |
 | API tokens | 256 random bits, stored as a digest |
 
-One crate holds all of it. The **receiver** sets the minimum suite. A change runs: understand → trust both → sign both → mandatory → remove. A late server has 90 days; an old chain is then valid 12 months, only for renewing.
+One crate holds everything that uses a key. The **receiver** sets the minimum suite. A change runs: understand → trust both → sign both → mandatory → remove. A late server has 90 days; an old chain is then valid 12 months, only for renewing.
 
 **Releases:** nothing below the safety floor starts. The blocklist has its own key, only warns for system services, and replaces at most a third of the running programs per day.
 

@@ -52,7 +52,7 @@ The folder **is** the layer. `xtask layers` reads the path of each crate and ref
 
 | Folder | Own crates from | External crates only here |
 | --- | --- | --- |
-| `pure` | `pure`, as in 2.3, without cycles | only `serde`, `thiserror`, `zeroize` |
+| `pure` | `pure`, as in 2.3, without cycles | only `serde`, `sha2` (digests without a key), `thiserror`, `zeroize` |
 | `base` | `pure`, `base` | `store`: rusqlite · `crypto`: aws-lc-rs, age · `socket`: hyper · `http`: rustls, hyper, reqwest |
 | `drivers` | `contracts`, `ports`, `base` without `store`; never another driver | client libraries of the foreign system |
 | `kernel` | `pure`, `base` | – |
