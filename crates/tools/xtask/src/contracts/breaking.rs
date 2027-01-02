@@ -1,7 +1,9 @@
-//! C-5: within a major version a contract only grows, by optional fields and by values that name a capability.
+//! C-5: within a released major version a contract only grows, by optional fields and by values that name a
+//! capability.
 
 use std::collections::BTreeMap;
 
+use super::released::is_open;
 use super::schema::{Schema, schemas};
 use crate::finding::Finding;
 use crate::tree::Input;
@@ -62,6 +64,9 @@ fn compare(old: &Schema, new: &Schema) -> Vec<String> {
     if limits.into_iter().any(|(o, n)| shrunk(o, n)) {
         found.push("a maximum got smaller".to_owned());
     }
+    if new.min_items > old.min_items {
+        found.push("a list needs more entries".to_owned());
+    }
     found
 }
 
@@ -74,7 +79,10 @@ pub(super) fn check(input: &Input) -> Vec<Finding> {
         .map(|(_, path, schema)| (path, schema))
         .collect();
     let mut found = Vec::new();
-    for (_, path, old) in schemas(base) {
+    let fixed = schemas(base)
+        .into_iter()
+        .filter(|(_, path, _)| !is_open(base, path));
+    for (_, path, old) in fixed {
         let (Ok(old), Some(Ok(now))) = (old, new.get(&path)) else {
             found.push(Finding::new(
                 "C-5",

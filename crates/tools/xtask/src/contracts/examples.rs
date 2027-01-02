@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use opstend_contracts::problem::{Problem, ReadProblem};
 use serde::{Deserialize, Serialize};
 
+use super::released::is_open;
 use super::schema::schemas;
 use crate::finding::Finding;
 use crate::tree::{Input, Tree};
@@ -160,14 +161,15 @@ fn one(tree: &Tree, name: &str, schema: &str, types: &Types) -> Vec<Finding> {
     found
 }
 
-/// A merged example stays as it is.
+/// A merged example of a released version stays as it is.
 fn lost(input: &Input) -> Vec<Finding> {
     let Some(base) = &input.base else {
         return Vec::new();
     };
     let old = base
         .below("contracts/")
-        .filter(|(p, _)| p.contains("/good/") || p.contains("/bad/"));
+        .filter(|(p, _)| p.contains("/good/") || p.contains("/bad/"))
+        .filter(|(p, _)| !is_open(base, p));
     old.filter(|(path, text)| {
         !input
             .head

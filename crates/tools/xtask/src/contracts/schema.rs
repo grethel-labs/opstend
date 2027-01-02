@@ -36,6 +36,7 @@ pub(crate) struct Schema {
     pub(crate) pattern: Option<String>,
     pub(crate) format: Option<String>,
     pub(crate) max_length: Option<u64>,
+    pub(crate) min_items: Option<u64>,
     pub(crate) max_items: Option<u64>,
     pub(crate) max_properties: Option<u64>,
     pub(crate) minimum: Option<i64>,

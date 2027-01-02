@@ -8,7 +8,7 @@ use crate::finding::Finding;
 use crate::pr::Pr;
 use crate::repo::Repo;
 use crate::tree::{Input, Tree};
-use crate::{contracts, layers, pr, public, rules, texts, words};
+use crate::{checks, contracts, layers, pr, public, rules, texts, words};
 
 /// `base/` is the merge base, `changed` the changed paths; the rest is the checked tree.
 fn input(case: &Tree, today: &str) -> Input {
@@ -46,7 +46,7 @@ fn findings(check: &str, case: &Tree, input: &Input) -> Result<Vec<Finding>, Str
         "layers" => layers::check(input),
         "contracts" => contracts::check(input),
         "texts" => texts::check(input),
-        "release" => texts::release(input),
+        "release" => checks::release(input),
         "words" => words::check(input),
         "public" => public::check(input, &public::names(case.get("names").unwrap_or_default())),
         "pr" => {

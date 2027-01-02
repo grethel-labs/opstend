@@ -239,10 +239,11 @@ enum Op { Flush,    Stop { grace_ms: u32 } }   // BAD: serde accepts unknown fie
 **C-4 Names.** Fields are `snake_case`, times are RFC 3339 in UTC, durations and sizes name their unit (`grace_ms`, `retry_after_s`, `size_bytes`), identifiers are strings.
 
 **C-5 Versions grow.** Within a major version only optional fields, new operations and new capabilities are added. A new value of an enum needs a capability that the other side announced. Too old is the answer `too_old`, never a guess from an error text. *Class 15*
+`CHANGES.md` of every version says `Not released.` until the first release that ships it, then `Released.` for ever. Before that, fields, values and examples may still change; the merge base decides, so no change frees itself. A release with an open contract is refused.
 
 **C-6 One error shape.** HTTP errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and our members `kind` (one of 14), `sub`, `text_id`, `params`, `undone`, `next`, `retry_after_s`, `fields[]` (input errors); their form stands in [api.md](api.md) 3.2. Programs read `kind`, never `detail`. Raw text of a foreign program stays in the log. *Class 5*
 
-**C-7 Examples are the proof.** Each schema has `good/` and `bad/` examples; good ones come back unchanged, bad ones are refused by every language. Merged examples of a major version stay forever. *Class 15*
+**C-7 Examples are the proof.** Each schema has `good/` and `bad/` examples; good ones come back unchanged, bad ones are refused by every language. Merged examples of a released major version stay forever. *Class 15*
 
 **C-8 Every operation** says its risk, its repeat class and whether it needs approval. *Class 6, 11*
 

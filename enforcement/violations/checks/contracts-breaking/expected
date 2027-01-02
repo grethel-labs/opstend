@@ -6,3 +6,5 @@ contracts/x/v1/schema.json:0 C-5
 contracts/x/v1/schema.json:0 C-7
 contracts/y/v1/schema.json:0 C-5
 contracts/y/v1/schema.json:0 C-7
+contracts/z/v1/schema.json:0 C-5
+contracts/z/v1/schema.json:0 C-7
