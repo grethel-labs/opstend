@@ -2,6 +2,8 @@
 //! needs the proof checks it again.
 
 mod no_holder;
+mod owned;
+mod permit;
 mod stop;
 
 use serde::Serialize;
@@ -17,6 +19,8 @@ use crate::signed::{Format, Signed, Verifier};
 use crate::word::Word;
 
 pub use self::no_holder::{NoHolder, Nobody};
+pub use self::owned::OwnedBy;
+pub use self::permit::{Challenge, LedgerPermit, OncePermit, Permitted};
 pub use self::stop::{Expected, How, Leader, LeaseRecord, StopEvidence, StopProof};
 
 fn refused(kind: ErrorKind, sub: Word) -> Refused {
