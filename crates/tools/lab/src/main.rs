@@ -74,10 +74,8 @@ fn parse(mut words: impl Iterator<Item = OsString>) -> Option<Command> {
 }
 
 fn value<T: std::str::FromStr>(words: &mut impl Iterator<Item = OsString>) -> Option<T> {
-    match words.next()?.to_str()?.parse() {
-        Ok(value) => Some(value),
-        Err(_unreadable) => None,
-    }
+    // An unreadable value is no value; the usage is printed.
+    words.next()?.to_str()?.parse().into_iter().next()
 }
 
 fn job(mut words: impl Iterator<Item = OsString>) -> Option<run::Job> {
