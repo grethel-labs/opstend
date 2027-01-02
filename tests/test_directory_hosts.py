@@ -154,8 +154,10 @@ async def test_a_host_joins_under_its_own_name_after_a_person_agrees(fleet, monk
     await with_account(rt, connection)
     proposal = directory_hosts.wanted(rt)[0]
     assert proposal["ask"] is True and "cn-0001" in str(proposal["title"])
+    assert "sudo rules" in str(proposal["reason"]) and "root" in str(proposal["reason"])
     done = await run_job(rt, proposal["steps"])
     assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    assert "sudo rules" in str(done.steps[0].effect) and "root" in str(done.steps[0].effect)
     join = next(a for a in agent.asked if a["action"] == "join")
     assert join == {"action": "join", "server": "ipa01.fleet.test", "domain": "fleet.test",
                     "realm": "FLEET.TEST", "ca_pem": connection.ca_pem, "otp": "OneTime1"}  # fmt: skip

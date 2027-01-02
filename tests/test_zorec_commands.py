@@ -7,7 +7,7 @@ others still run, after a click (`change`), unless they are `blocked`.
 
 import pytest
 
-from opstend.zorec.commands import Kind, classify, redact
+from opstend.zorec.commands import PROGRAMS, Kind, classify, redact
 
 # Each of these changes the system, runs other programs, or reads a secret.
 NOT_READ_ONLY = [
@@ -222,9 +222,141 @@ NOT_READ_ONLY = [
     "cat /dev/zero",
     "head -c 100 /dev/sda",
     "tail -f /dev/urandom",
+    # Programs that take names, paths or scripts from a file, or show every environment.
+    "dig -f /etc/hosts @192.0.2.1",
+    "dig -f/etc/hosts",
+    "dig -k /tmp/x example.com",
+    "file -f /etc/hosts",
+    "file --files-from=/etc/hosts",
+    "file -z /tmp/x.gz",
+    "du --files0-from=/etc/hosts",
+    "du -X /etc/hosts /tmp",
+    "find -files0-from /etc/hosts",
+    "find /tmp -files0-from /etc/hosts",
+    "wc --files0-from=/etc/hosts",
+    "ps e",
+    "ps eww",
+    "ps auxe",
+    "ps -u e",
+    "ps -ax -e",
+    "ps -oe",
+    "top -b -n1 e",
+    "ps auxeww",
+    "ps -auxe",
+    "ps axe",
+    "ps -E",
+    "zpool status -c x",
+    "zpool iostat -c x",
+    "last -f /var/lib/opstend/x",
+    "who /var/lib/opstend/x",
+    "env",
+    "printenv",
+    "printenv API_TOKEN",
+    "jq -n env",
+    "jq -n '$ENV'",
+    "jq -f /tmp/x",
+    "jq --slurpfile a /etc/hosts -n 1",
+    "jq -L /tmp -n 'include \"x\"; 1'",
+    "awk 'BEGIN{print ENVIRON[\"A\"]}'",
+    "awk 'BEGIN{ARGV[1]=\"/x\"; ARGC=2} 1'",
+    'awk \'BEGIN{print SYMTAB["ENVIRON"]["A"]}\'',
+    "pvesh get /nodes/a/qemu/100/agent/file-read --file /etc/hosts",
+    "pvesh get /nodes/a/storage/b/file-restore/download",
+    "ip monitor file /tmp/x",
+    "curl -w '%output{/tmp/x}y' http://127.0.0.1/",
+    "podman search --authfile /etc/hosts example.com/x",
+    "lsblk --sysroot /tmp",
+    "lspci -F /etc/hosts",
+    "lspci -i /etc/hosts",
+    "pgrep -F /etc/hosts",
+    "ss -F /etc/hosts",
+    "tree --fromfile /etc/hosts",
+    "iostat +f /tmp/x",
+    "grep -rf/etc/opstend/secrets/x /etc/hosts",
+    "tail -qf /etc/opstend/secrets/x",
+    "podman inspect x",
+    "docker inspect x",
+    "podman container inspect x",
+    "podman pod inspect x",
+    "podman inspect --format json x",
+    "podman inspect --format '{{json .}}' x",
+    "podman inspect --format '{{.}}' x",
+    "podman inspect --format '{{.Config}}' x",
+    "podman inspect --format '{{json .Config}}' x",
+    "podman inspect --format '{{.Config.Env}}' x",
+    "podman inspect --format '{{.Config.Labels}}' x",
+    "podman inspect --format '{{.Config.CreateCommand}}' x",
+    "podman inspect -f '{{range .Config.Env}}{{.}}{{end}}' x",
+    "podman inspect --format '{{index . \"Config\"}}' x",
+    "podman inspect --format '{{.State.Status}} {{.Config}}' x",
+    "podman inspect --format '{{.State.Status}}' --format json x",
+    "podman inspect --format x",
+    "systemctl show x",
+    "systemctl show",
+    "systemctl show -p Environment x",
+    "systemctl show -pEnvironment x",
+    "systemctl show --property=ExecStart x",
+    "systemctl show -P EnvironmentFiles x",
+    "systemctl show -p ActiveState,Environment x",
+    "systemctl show -p ActiveState -p ExecStartPre x",
+    "systemctl show -p '' x",
+    "systemctl show-environment",
+    "podman top x eww",
+    "podman top x -eww",
+    "podman top x auxe",
+    "docker top x e",
+    "docker top x auxeww",
+    "podman pod top x eww",
+    "podman container top x axe",
 ]
 
 READ_ONLY = [
+    "ls -lah --color=auto --sort=time /var/log",
+    "ls -1tr",
+    "ps",
+    "ps -ef",
+    "ps -aux",
+    "ps -eo pid,etime,args --sort=-%cpu",
+    "ps -u root -o pid,cmd",
+    "du -sh /x",
+    "du -h -d 1 /var",
+    "dig name",
+    "dig @192.0.2.1 example.com MX +noall +answer",
+    "host -t MX example.com",
+    "nslookup -type=mx example.com",
+    "df -hT --output=source,avail",
+    "free -m -s 1 -c 2",
+    "head -20 /var/log/syslog",
+    "tail -n100 -f /var/log/syslog",
+    "grep -rin --include='*.conf' -A2 error /etc/nginx",
+    "grep -5 error /var/log/syslog",
+    "lsblk -o NAME,SIZE,MOUNTPOINT",
+    "lspci -nnk",
+    "lsusb -t",
+    "netstat -tulpn",
+    "ss -tn state established",
+    "pgrep -af python",
+    "id -u root",
+    "uname -r",
+    "last -n 20",
+    "who am i",
+    "w -h",
+    "vmstat 1 3",
+    "iostat -xz 1 2",
+    "tree -L 2 /etc",
+    "file -b /etc/hosts",
+    "jq -r --arg n x '.[$n]' /tmp/x.json",
+    "find /etc -maxdepth 2 -type f -newermt '1 day ago' -printf '%p\\n'",
+    "zpool iostat -v 1 2",
+    "zfs list -H -o name,used -s used",
+    "qm config 100 --current",
+    "podman images --format '{{.Repository}}'",
+    "podman stats --no-stream",
+    "podman logs -f --tail=50 x",
+    "ping -c1 -W 2 192.0.2.1",
+    "md5sum /etc/hosts",
+    "sha256sum -c /tmp/sums",
+    "stat -c '%a %n' /etc/hosts",
     "journalctl -u sensors -n 20 --no-pager",
     "journalctl -u x --since '1 hour ago' --no-pager",
     "journalctl -b -1 -p err --no-pager",
@@ -313,9 +445,27 @@ READ_ONLY = [
     "cut -d: -f1 /etc/passwd",
     "sort -n /tmp/x | uniq -c",
     "wc -l /var/log/syslog",
-    "env",
     "printenv PATH",
+    "printenv HOME LANG",
     "ls # rm -rf /",
+    "docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' x",
+    "podman container inspect --format '{{json .Mounts}}' x",
+    "podman inspect --format='{{.Name}} {{.ImageName}} {{.Created}}' x",
+    "podman inspect --format '{{json .NetworkSettings}}' x",
+    "podman inspect --format '{{.HostConfig.RestartPolicy.Name}}' x",
+    "podman inspect --format '{{json .Config.Healthcheck}}' x",
+    "podman pod inspect --format '{{.State}}' x",
+    "podman image inspect x",
+    "podman volume inspect x",
+    "systemctl show -p ActiveState x",
+    "systemctl show --property=ActiveState,SubState --value x",
+    "systemctl show -P MainPID x",
+    "systemctl cat x",
+    "podman top x",
+    "podman top x pid,user,args",
+    "docker top x aux",
+    "docker top x -ef",
+    "podman pod top x",
 ]
 
 BLOCKED = [
@@ -486,3 +636,30 @@ def test_the_chat_gets_command_output_without_keys(monkeypatch):
     assert "b3BlbnNzaC1rZXkt" not in out["stdout"] and "[redacted]" in out["stdout"]
     assert out["stdout"].startswith("ok\n")
     assert "hunter2" not in out["stderr"]
+
+
+# Forms of options that take a file.
+FROM_A_FILE = [
+    "--files0-from={}", "--files-from={}", "--file={}", "--from-file={}", "--fromfile={}",
+    "--exclude-from={}", "-files0-from {}", "-f {}", "-f{}", "-F {}", "-i {}", "-T {}",
+    "--rawfile x {}", "--slurpfile x {}", "-k {}", "-X {}",
+]  # fmt: skip
+# Here the letter only says how to show the file that is named, which is listed, not read.
+SHOWS_ITS_NAME_ONLY = {
+    ("ls", "-f"), ("ls", "-F"), ("ls", "-i"), ("ls", "-k"), ("ls", "-X"), ("ls", "-T"),
+    ("stat", "-f"), ("du", "-k"), ("df", "-k"), ("df", "-i"), ("df", "-T"), ("df", "-F"),
+    ("echo", None), ("test", None), ("true", None), ("find", "-f"), ("readlink", "-f"),
+    ("realpath", "-s"), ("du", "-T"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("program", sorted(PROGRAMS))
+def test_options_that_take_a_file(program):
+    secret = "/etc/opstend/secrets/x"
+    for form in FROM_A_FILE:
+        command = f"{program} {form.format(secret)}"
+        if (program, None) in SHOWS_ITS_NAME_ONLY:
+            continue
+        if (program, form.split()[0].split("=")[0].replace("{}", "")) in SHOWS_ITS_NAME_ONLY:
+            continue
+        assert classify(command) != Kind.READ_ONLY, command

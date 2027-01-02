@@ -92,7 +92,8 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
             "title": tr("Enroll {host} in the Directory", host=_name(rt, host_id)),
             "reason": tr(
                 "People of the Directory can then sign in on it with their own account, "
-                "and it gets a host key and trusts the Directory's certificates"
+                "and it gets a host key and trusts the Directory's certificates. The Directory's "
+                "sudo rules apply there too: whoever manages the Directory can become root on it"
             ),
             "steps": [Step(action=ENROLL, params={"host": host_id})],
         })  # fmt: skip
@@ -169,7 +170,8 @@ class Enroll:
             raise JobError(tr("The target changed after the preview. Create a new preview."))
         return tr(
             "{host} joins the Directory's realm under its own name; people of the Directory "
-            "can sign in on it. Time keeping and the host name stay as they are.",
+            "can sign in on it. The Directory's sudo rules apply there too: whoever manages the "
+            "Directory can become root on it. Time keeping and the host name stay as they are.",
             host=_name(self.rt, params["host"]),
         )
 
