@@ -155,11 +155,11 @@ mod tests {
     #[test]
     fn a_target_with_an_unknown_field_or_kind_is_refused() {
         let uid = r#""uid":"0a0a0a0a-0000-4000-8000-000000000001""#;
-        for text in [
-            format!(r#"{{"kind":"Node",{uid},"x":1}}"#),
-            format!(r#"{{"kind":"node",{uid}}}"#),
+        for (case, text) in [
+            ("field", format!(r#"{{"kind":"Node",{uid},"x":1}}"#)),
+            ("kind", format!(r#"{{"kind":"node",{uid}}}"#)),
         ] {
-            assert!(serde_json::from_str::<Target>(&text).is_err(), "{text}");
+            assert!(serde_json::from_str::<Target>(&text).is_err(), "{case}");
         }
     }
 }

@@ -24,5 +24,11 @@
     "p16": ""
   },
   "undone": [],
-  "next": []
+  "next": [
+    {
+      "who": "nobody",
+      "text_id": "node.nothing_to_do",
+      "params": {}
+    }
+  ]
 }

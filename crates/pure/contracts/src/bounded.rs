@@ -143,6 +143,78 @@ impl<'a, T, const MAX: usize> IntoIterator for &'a List<T, MAX> {
     }
 }
 
+/// A list of one to `MAX` entries. The first one is given when it is built, so an empty one does not compile.
+///
+/// ```compile_fail,E0061
+/// use opstend_contracts::bounded::NonEmpty;
+/// let none: NonEmpty<u8> = NonEmpty::new();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    try_from = "List<T, MAX>",
+    into = "List<T, MAX>",
+    bound(
+        serialize = "T: Serialize + Clone",
+        deserialize = "T: Deserialize<'de>"
+    )
+)]
+pub struct NonEmpty<T, const MAX: usize = 256> {
+    first: T,
+    rest: Vec<T>,
+}
+
+impl<T, const MAX: usize> NonEmpty<T, MAX> {
+    /// A list with this one entry.
+    pub fn new(first: T) -> Self {
+        Self {
+            first,
+            rest: Vec::new(),
+        }
+    }
+
+    /// The first entry, which is always there.
+    pub fn first(&self) -> &T {
+        &self.first
+    }
+
+    /// The entries, one after the other.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        std::iter::once(&self.first).chain(&self.rest)
+    }
+
+    /// Adds an entry, or refuses it if the list is full.
+    pub fn push(&mut self, entry: T) -> Result<(), Malformed> {
+        if self.rest.len() + 1 >= MAX {
+            return Err(Malformed::TooLong { max: MAX });
+        }
+        self.rest.push(entry);
+        Ok(())
+    }
+}
+
+impl<T, const MAX: usize> TryFrom<List<T, MAX>> for NonEmpty<T, MAX> {
+    type Error = Malformed;
+
+    fn try_from(list: List<T, MAX>) -> Result<Self, Malformed> {
+        let mut entries = list.0.into_iter();
+        let first = entries.next().ok_or(Malformed::Form {
+            what: "list with at least one entry",
+        })?;
+        Ok(Self {
+            first,
+            rest: entries.collect(),
+        })
+    }
+}
+
+impl<T, const MAX: usize> From<NonEmpty<T, MAX>> for List<T, MAX> {
+    fn from(list: NonEmpty<T, MAX>) -> Self {
+        let mut entries = list.rest;
+        entries.insert(0, list.first);
+        Self(entries)
+    }
+}
+
 /// Values under at most `MAX` names, 256 if nothing else is said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -188,7 +260,7 @@ impl<K, V, const MAX: usize> From<Map<K, V, MAX>> for BTreeMap<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chars, List, Map, Text};
+    use super::{Chars, List, Map, NonEmpty, Text};
 
     #[test]
     fn a_text_counts_bytes_and_chars_counts_characters() {
@@ -205,6 +277,18 @@ mod tests {
         assert!(list.push(3).is_err());
         assert_eq!(list.as_slice(), [1, 2]);
         assert!(List::<u8, 1>::try_from(vec![1, 2]).is_err());
+    }
+
+    #[test]
+    fn a_list_that_needs_an_entry_is_never_empty_and_keeps_its_order() {
+        let read = |text| serde_json::from_str::<NonEmpty<u8, 2>>(text);
+        assert!(read("[]").is_err());
+        assert!(read("[1,2,3]").is_err());
+        let mut list = NonEmpty::<u8, 2>::new(1);
+        assert!(list.push(2).is_ok());
+        assert!(list.push(3).is_err());
+        assert_eq!(serde_json::to_string(&list).unwrap(), "[1,2]");
+        assert_eq!(read("[1,2]").unwrap(), list);
     }
 
     #[test]

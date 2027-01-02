@@ -62,8 +62,9 @@
       }
     },
     "next": {
-      "description": "What can be done now, the best way out first.",
+      "description": "What can be done now, the best way out first. If there is nothing to do, one entry says why.",
       "type": "array",
+      "minItems": 1,
       "maxItems": 32,
       "items": {
         "$ref": "#/$defs/next"
@@ -205,7 +206,8 @@
             "person",
             "administrator",
             "program",
-            "system"
+            "system",
+            "nobody"
           ]
         },
         "text_id": {
