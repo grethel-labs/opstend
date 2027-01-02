@@ -1,0 +1,9 @@
+[package]
+name = "opstend-crypto"
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = "1"
+age = "1"

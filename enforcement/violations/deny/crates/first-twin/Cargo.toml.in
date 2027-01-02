@@ -1,0 +1,8 @@
+[package]
+name = "first-twin"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+twin = { path = "../../stubs/twin-one", version = "1" }

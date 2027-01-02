@@ -1,8 +1,0 @@
-{
- "{name} is not running right now; a backup or an update may be under way. Try again in a moment.": {
-  "de": "{name} läuft gerade nicht; vielleicht läuft eine Sicherung oder ein Update. Versuche es gleich noch einmal.",
-  "es": "{name} no está en marcha ahora mismo; puede que haya una copia de seguridad o una actualización en curso. Vuelve a intentarlo en un momento.",
-  "fr": "{name} n'est pas en cours d'exécution pour le moment ; une sauvegarde ou une mise à jour est peut-être en cours. Réessayez dans un instant.",
-  "it": "{name} non è in esecuzione in questo momento; forse è in corso un backup o un aggiornamento. Riprova tra poco."
- }
-}

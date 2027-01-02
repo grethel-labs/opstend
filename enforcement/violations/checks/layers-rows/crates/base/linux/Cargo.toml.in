@@ -1,0 +1,5 @@
+[package]
+name = "opstend-linux"
+
+[dependencies]
+opstend-http = "1"

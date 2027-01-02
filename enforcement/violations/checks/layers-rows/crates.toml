@@ -1,0 +1,95 @@
+[crates.flow]
+folder = "pure"
+may = []
+
+[crates.describe]
+folder = "pure"
+may = []
+
+[crates.ledger]
+folder = "pure"
+may = []
+
+[crates.contracts]
+folder = "pure"
+may = []
+
+[crates.ports]
+folder = "pure"
+may = []
+
+[crates.sys]
+folder = "base"
+
+[crates.crypto]
+folder = "base"
+
+[crates.socket]
+folder = "base"
+
+[crates.client]
+folder = "base"
+
+[crates.podman]
+folder = "drivers"
+
+[crates.volumes]
+folder = "drivers"
+
+[crates.caddy]
+folder = "drivers"
+
+[crates.libvirt]
+folder = "drivers"
+
+[crates.kernel]
+folder = "kernel"
+
+[crates.areas]
+folder = "modules"
+
+[crates.api]
+folder = "edge"
+
+[crates.root-common]
+folder = "agent"
+
+[crates.root-net]
+folder = "agent"
+also = ["agent/root-common"]
+
+[crates.root-general]
+folder = "agent"
+also = ["agent/root-common"]
+
+[crates.net-part]
+folder = "agent"
+
+[crates.zorec]
+folder = "zorec"
+
+[crates.broker]
+folder = "services"
+
+[crates.control]
+folder = "bin"
+
+[crates.xtask]
+folder = "tools"
+
+[crates.device]
+folder = "extensions"
+
+[crates.linux]
+folder = "base"
+
+[crates.store]
+folder = "base"
+planned = true
+
+[crates.restic]
+folder = "drivers"
+planned = true
+
+[crates.targets]
+folder = "drivers"

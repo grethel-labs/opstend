@@ -1,0 +1,10 @@
+{
+  "type": "about:blank",
+  "title": "Not found",
+  "status": 404,
+  "kind": "not_found",
+  "text_id": "Node Not Found",
+  "params": {},
+  "undone": [],
+  "next": []
+}

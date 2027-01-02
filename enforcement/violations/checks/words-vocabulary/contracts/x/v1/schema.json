@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "T",
+  "description": "d",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "job_id": {
+      "description": "d",
+      "type": "string",
+      "maxLength": 5
+    }
+  }
+}

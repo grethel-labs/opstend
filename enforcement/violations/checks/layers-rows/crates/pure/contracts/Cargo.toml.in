@@ -1,0 +1,10 @@
+[package]
+name = "opstend-contracts"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = "1"
+thiserror = "1"
+zeroize = "1"

@@ -1,0 +1,8 @@
+[package]
+name = "opstend-podman"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-libvirt = "1"

@@ -1,0 +1,13 @@
+[[place]]
+rule = "R-22"
+file = "crates/base/a/src/gone.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "not used any more"
+
+[[debt]]
+rule = "G-5"
+file = "crates/base/a/src/b.rs"
+exception = "clippy::too_many_lines"
+count = 1
+reason = "debt without an issue"

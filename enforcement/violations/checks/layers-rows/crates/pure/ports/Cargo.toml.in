@@ -1,0 +1,5 @@
+[package]
+name = "opstend-ports"
+
+[lints]
+workspace = true

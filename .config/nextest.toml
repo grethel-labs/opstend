@@ -1,0 +1,10 @@
+# Draft: .config/nextest.toml
+[profile.default]
+retries = 0                                            # T-5
+slow-timeout = { period = "5s", terminate-after = 2 }  # T-4: a pure test that needs 10 s is stuck
+leak-timeout = { period = "500ms", result = "fail" }   # T-4: a test ends its tasks and processes
+fail-fast = false
+
+[profile.milestone]
+retries = 0
+slow-timeout = { period = "60s", terminate-after = 10 }

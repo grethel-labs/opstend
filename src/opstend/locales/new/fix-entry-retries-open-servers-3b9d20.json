@@ -1,8 +1,0 @@
-{
- "The rules for public access are not yet set on {hosts}; OpsTend keeps trying until they are confirmed.": {
-  "de": "Die Regeln für den öffentlichen Zugang sind auf {hosts} noch nicht gesetzt; OpsTend versucht es erneut, bis sie bestätigt sind.",
-  "es": "Las reglas del acceso público todavía no están aplicadas en {hosts}; OpsTend lo sigue intentando hasta que se confirmen.",
-  "fr": "Les règles de l'accès public ne sont pas encore appliquées sur {hosts} ; OpsTend réessaie jusqu'à leur confirmation.",
-  "it": "Le regole per l'accesso pubblico non sono ancora impostate su {hosts}; OpsTend riprova finché non sono confermate."
- }
-}

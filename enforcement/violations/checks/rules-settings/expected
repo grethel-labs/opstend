@@ -1,0 +1,5 @@
+#= T-5
+crates/pure/clippy.toml:0 R-7
+.config/nextest.toml:0 T-5
+Cargo.toml:0 R-14
+.gitleaksignore:0 G-4

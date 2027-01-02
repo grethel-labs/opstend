@@ -1,8 +1,0 @@
-{
- "The virtual machine {name} was begun for it on {host} and never used. “Clean up” removes it.": {
-  "de": "Die virtuelle Maschine {name} wurde dafür auf {host} begonnen und nie benutzt. „Aufräumen“ entfernt sie.",
-  "es": "La máquina virtual {name} se empezó para ello en {host} y nunca se usó. «Limpiar» la elimina.",
-  "fr": "La machine virtuelle {name} a été commencée pour cela sur {host} et n'a jamais servi. « Nettoyer » la supprime.",
-  "it": "La macchina virtuale {name} è stata iniziata per questo su {host} e mai usata. «Ripulisci» la rimuove."
- }
-}

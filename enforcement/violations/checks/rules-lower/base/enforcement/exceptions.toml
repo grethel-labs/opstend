@@ -1,0 +1,6 @@
+[[place]]
+rule = "R-10"
+file = "crates/base/a/src/lib.rs"
+exception = "clippy::exit"
+count = 2
+reason = "sample"

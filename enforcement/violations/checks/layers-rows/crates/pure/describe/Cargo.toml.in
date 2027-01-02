@@ -1,0 +1,8 @@
+[package]
+name = "opstend-describe"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-flow = "1"

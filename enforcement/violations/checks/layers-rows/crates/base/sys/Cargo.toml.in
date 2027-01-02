@@ -1,0 +1,8 @@
+[package]
+name = "opstend-sys"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-api = "1"

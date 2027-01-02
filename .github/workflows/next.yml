@@ -1,0 +1,173 @@
+name: Next
+
+# The gate of the rewrite. The only required check is `gate`.
+on:
+  pull_request:
+    branches: [next]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  push:
+    branches: [next]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: next-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - name: Rust
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=()
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
+          cargo xtask fast --part rust "${base[@]}"
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - name: Web
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=()
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
+          cargo xtask fast --part web "${base[@]}"
+
+  repo:
+    name: Repository rules and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-repo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - name: Repository rules and secret scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          OPSTEND_FORBIDDEN_NAMES: ${{ secrets.FORBIDDEN_NAMES }}
+        run: |
+          base=()
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
+          cargo xtask fast --part repo "${base[@]}"
+
+  violations:
+    name: Violations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-violations-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - name: Violations
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base=()
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
+          cargo xtask violations "${base[@]}"
+
+  pr:
+    name: Pull request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-pr-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - name: Pull request
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          base=()
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
+          cargo xtask pr "${base[@]}"
+
+  gate:
+    name: gate
+    needs: [rust, web, repo, violations, pr]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job is green
+        env:
+          EVENT: ${{ github.event_name }}
+          RUST: ${{ needs.rust.result }}
+          WEB: ${{ needs.web.result }}
+          REPO: ${{ needs.repo.result }}
+          VIOLATIONS: ${{ needs.violations.result }}
+          PR: ${{ needs.pr.result }}
+        run: |
+          echo "rust=$RUST web=$WEB repo=$REPO violations=$VIOLATIONS pr=$PR"
+          for result in "$RUST" "$WEB" "$REPO" "$VIOLATIONS"; do
+            [ "$result" = success ] || exit 1
+          done
+          if [ "$EVENT" = pull_request ]; then [ "$PR" = success ]; else [ "$PR" = skipped ]; fi

@@ -2,5 +2,4 @@
 
 Report vulnerabilities privately through
 [GitHub security advisories](https://github.com/grethel-labs/opstend/security/advisories/new).
-Fixes are made in the newest release. The design and trust boundaries are described in
-[docs/security.md](docs/security.md).
+Fixes for released versions are made in the newest 1.x release on the `main` branch.

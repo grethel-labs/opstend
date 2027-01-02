@@ -1,0 +1,8 @@
+[package]
+name = "opstend-broker"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-areas = "1"

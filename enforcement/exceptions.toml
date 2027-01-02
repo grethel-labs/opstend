@@ -1,0 +1,38 @@
+# Every exception from a rule (G-4), compared with the source by `xtask rules`.
+# A place is a banned call that is the job of its file; `count` is an upper limit, and a new place comes in a
+# pull request that changes nothing outside enforcement/.
+# A debt is a broken rule that somebody will repair, with an issue; `count` is exact and may only go down.
+# There is no debt.
+
+[[place]]
+rule = "R-22"
+file = "crates/tools/xtask/src/shell/clock.rs"
+exception = "clippy::disallowed_methods"
+count = 2
+reason = "the clocks of the task runner: step times and today's date"
+
+[[place]]
+rule = "R-23"
+file = "crates/tools/xtask/src/shell/env.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "the task runner reads its environment once"
+
+[[place]]
+rule = "R-24"
+file = "crates/tools/xtask/src/shell/program.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "the task runner starts the tools it runs"
+
+[[place]]
+rule = "R-26"
+file = "crates/tools/xtask/src/shell/files.rs"
+exception = "clippy::disallowed_methods"
+count = 2
+reason = "throwaway copies below the target folder"
+
+[[deny]]
+id = "syn@2"
+reason = "zeroize_derive still uses syn 2"
+until = "2027-07-01"

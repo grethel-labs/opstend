@@ -1,0 +1,8 @@
+[package]
+name = "opstend-flow"
+
+[lints]
+workspace = true
+
+[dependencies]
+tokio = "1"

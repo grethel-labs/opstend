@@ -1,0 +1,41 @@
+{
+  "type": "urn:opstend:error:conflict:changed_since_plan",
+  "title": "The order changed",
+  "status": 409,
+  "detail": "Order o-17 changed since it was read.",
+  "instance": "/orders/o-17",
+  "kind": "conflict",
+  "text_id": "order.conflict",
+  "params": {
+    "order": "o-17"
+  },
+  "undone": [
+    {
+      "text_id": "order.undone.copy",
+      "params": {
+        "node": "n-1"
+      },
+      "complete": true
+    }
+  ],
+  "next": [
+    {
+      "text_id": "order.next.read_again",
+      "params": {},
+      "who": "person"
+    }
+  ],
+  "sub": "changed_since_plan",
+  "order": "o-17",
+  "fields": [
+    {
+      "pointer": "/name",
+      "kind": "invalid",
+      "text_id": "input.too_long",
+      "params": {
+        "max": "64"
+      }
+    }
+  ],
+  "retry_after_s": 5
+}

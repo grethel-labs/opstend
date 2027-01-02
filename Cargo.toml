@@ -1,0 +1,99 @@
+[workspace]
+resolver = "3"
+members = ["crates/pure/contracts", "crates/tools/xtask"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+opstend-contracts = { path = "crates/pure/contracts" }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "1"
+zeroize = { version = "1", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"                      # R-25; only the crate `crypto` has its own [lints] table
+unreachable_pub = "deny"                    # R-5
+unused_must_use = "deny"                    # R-9
+unfulfilled_lint_expectations = "deny"      # G-4: an exception that is no longer needed must go
+unexpected_cfgs = "deny"                    # no feature or cfg that does not exist
+non_ascii_idents = "forbid"                 # G-1
+
+[workspace.lints.cargo]
+missing_lints_inheritance = "deny"          # R-1
+unused_dependencies = "deny"                # R-27
+unused_workspace_dependencies = "deny"      # R-27
+
+[workspace.lints.clippy]
+# The groups correctness, suspicious, style, complexity and perf.
+all = { level = "deny", priority = -1 }
+
+# No panic in product code (R-10)
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+exit = "deny"
+
+# No lost error, no lost answer (R-9, R-11, R-12)
+let_underscore_must_use = "deny"
+unused_result_ok = "deny"
+map_err_ignore = "deny"
+wildcard_enum_match_arm = "deny"
+iter_over_hash_type = "deny"                # R-22: no order from a hash map
+
+# Numbers keep their value (R-14)
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+
+# Calls with a meaning (R-15)
+fn_params_excessive_bools = "deny"
+
+# Async (R-17, R-18, R-20)
+await_holding_lock = "deny"
+await_holding_invalid_type = "deny"
+undocumented_unsafe_blocks = "deny"           # R-25, for the crate `crypto`
+large_futures = "deny"
+unused_async = "deny"
+infinite_loop = "deny"
+
+# Output only through tracing (R-21)
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+
+# Banned calls, types and macros from clippy.toml
+disallowed_methods = "deny"
+disallowed_types = "deny"
+disallowed_macros = "deny"
+
+# Size (G-5)
+too_many_lines = "deny"
+too_many_arguments = "deny"
+excessive_nesting = "deny"
+
+# Shape of modules (R-4)
+mod_module_files = "deny"
+wildcard_imports = "deny"
+
+# Exceptions need `#[expect(..., reason = "...")]` (G-4)
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+# Tests (T-7)
+ignore_without_reason = "deny"
+
+[profile.release]
+overflow-checks = true                      # R-14
+panic = "unwind"                            # R-20: a panic ends one task, its owner reports it

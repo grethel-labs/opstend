@@ -1,0 +1,5 @@
+[package]
+name = "opstend-http"
+
+[lints]
+workspace = true

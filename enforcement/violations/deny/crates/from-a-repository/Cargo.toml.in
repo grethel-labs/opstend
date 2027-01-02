@@ -1,0 +1,8 @@
+[package]
+name = "from-a-repository"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+from-git = { git = "{{GIT_REPO}}" }

@@ -1,0 +1,8 @@
+[package]
+name = "opstend-areas"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-api = "1"
