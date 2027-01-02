@@ -284,39 +284,39 @@ In S1 exist `hello`, `ask`, `run`, `cancel`, `close_order`, `capabilities`, `wat
 
 ## 5. Effects
 
-Closed list. The module states them, the kernel computes the risk, and the agent computes its own ones from the operation and refuses if they differ. **Proof:** `–` nothing on a server; a number is the row of the allowlist ([agent.md](agent.md) 4.1); otherwise the ledger entry, or `once`.
+Closed list. The module states them, the kernel computes the risk, and the agent computes its own ones from the operation and refuses if they differ. `Effect::risk` and `Effect::permission` hold the two right columns, and a test compares the list of names with this table. **Proof:** `–` nothing on a server; a number is the row of the allowlist ([agent.md](agent.md) 4.1); otherwise the ledger entry, or `once`.
 
 | Effect | Fields | Risk | Proof |
 | --- | --- | --- | --- |
 | `reads` | `target, what` | light | 1 |
 | `renames` | `target` (name, label, schedule, note) | light | – |
 | `starts` | `instance, role, epoch` | light | 3 |
-| `interrupts` | `target, seconds, people` | light; whole server noticeable | 3 |
+| `interrupts` | `target, duration_s, people: bool` | light; whole server noticeable | 3 |
 | `tightens` | `subject, side` | light | 2 |
 | `halts` | `level, scope` | light; `everything` serious | 2; `once` |
 | `releases_halt` | `halt` | noticeable, only a person | – |
-| `installs` | `package, version, digest, publisher` | noticeable | 4; unknown publisher `package` |
+| `installs` | `package, version?, digest, publisher?` (missing: unknown) | noticeable | 4; unknown publisher `package` |
 | `sets_value` | `target, field` | noticeable | 6 |
 | `runs_action` | `target, action, writes` | noticeable if it writes, else light | 6 |
 | `uses_place` | `target, node, deputy` | noticeable; no deputy serious | 3; `node` |
 | `opens` | `subject, side, target, direction, size` | small noticeable, large serious | 5; `opening` |
 | `lowers_distance` | `subject, distance, until` | serious | `opening` |
 | `replaces_data` | `volume, old_kept_until` | noticeable | 8 |
-| `deletes` | `target, final` | `final` serious, else noticeable | `once` or `close`; 8 |
+| `deletes` | `target, final: bool` | `final` serious, else noticeable | `once` or `close`; 8 |
 | `cleans_up` | `target` (caches, replaced data) | light | 8 |
-| `shortens_keeping` | `target, from, to` | serious | `once` |
+| `shortens_keeping` | `target, from_s, to_s` | serious | `once` |
 | `gives_volume` | `volume, to_owner` | serious | `once` |
 | `prepares_disk` | `disk` | serious | `once` |
 | `admits_node` | `node, role, deputies[]` | serious | `node` |
 | `removes_node` | `node, dead` | serious | `close` |
-| `changes_person` | `person, rights[], sudo` | serious; without new rights noticeable | `account` for servers, else – |
+| `changes_person` | `person, rights[] (new ones), sudo, on_nodes` | serious; without new rights noticeable | `account` for servers, else – |
 | `changes_key` | `key, how` | serious | `key` |
-| `trusts` | `publisher, kind` | serious | `publisher` |
+| `trusts` | `publisher, trust` (five kinds of [security.md](security.md) 2.3) | serious | `publisher` |
 | `grants_program` | `program, rights[]` | serious | `opening` |
 | `reveals_secret` | `reference` | serious | – |
-| `renews` | `certificate or key or access` | light | 9 |
-| `runs_command` | `node, class: reading / changing / console` | reading noticeable, else serious; inside an open command window noticeable | `opening`; `once` for changing and console without it |
-| `changes_network` | `node, cuts_management: yes / no / unknown` | noticeable; `yes` and `unknown` serious | 5; `once` if it cuts or widens |
+| `renews` | `target` (certificate, access, node for its keys) | light | 9 |
+| `runs_command` | `node, class: reading / changing / console, in_window` | reading noticeable, else serious; inside an open command window noticeable | `opening`; `once` for changing and console without it |
+| `changes_network` | `node, cuts_management: yes / no / unknown, widens` | noticeable; `yes` and `unknown` serious | 5; `once` if it cuts or widens |
 | `changes_device` | `system, object` | noticeable | `opening` of the driver |
 | `updates_system` | `node, restart, way_back` | noticeable | 7 |
 | `removes_packages` | `node, names[]` | serious | `once` |
@@ -325,7 +325,8 @@ Closed list. The module states them, the kernel computes the risk, and the agent
 | `adopts` | `guest, mode` | noticeable | 10 |
 | `updates_opstend` | `part, version` | noticeable | 4 |
 | `sends_out` | `target, data_class` | noticeable | – |
-| `costs` | `amount, currency` | noticeable; above the limit it always asks | – |
+| `costs` | `amount` (smallest unit)`, currency` | noticeable; above the limit it always asks | – |
+| `exceeds_memory` | `instance, node, missing_bytes, may_end[]` | serious; `start_order` and `claim` take more than the budget only with it ([options.md](options.md) 5) | `once` |
 
 A new effect is a new row here, a new variant, and a class in the allowlist, in the same pull request. An update of an application has `installs`, `interrupts` and `replaces_data`; the highest risk counts.
 

@@ -122,6 +122,14 @@ pub struct Target {
     pub uid: Uuid,
 }
 
+impl Target {
+    /// Whether it is a whole node.
+    #[must_use]
+    pub fn is_node(&self) -> bool {
+        self.kind == KindName::Node
+    }
+}
+
 impl<K: Kind> From<Uid<K>> for Target {
     fn from(uid: Uid<K>) -> Self {
         Self {
