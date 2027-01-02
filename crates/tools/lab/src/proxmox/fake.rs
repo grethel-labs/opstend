@@ -38,6 +38,25 @@ fn answer(code: i32, stdout: &str, stderr: &str) -> Output {
 }
 
 impl Fake {
+    fn create(world: &mut World, number: u32, options: &[&str]) -> Output {
+        if world.guests.contains_key(&number) {
+            return answer(255, "", "already exists");
+        }
+        let value = |key: &str| {
+            let at = options.iter().position(|w| *w == key);
+            at.and_then(|i| options.get(i + 1))
+                .copied()
+                .unwrap_or_default()
+        };
+        let guest = Guest {
+            name: value("--name").to_owned(),
+            description: value("--description").to_owned(),
+            ..Guest::default()
+        };
+        world.guests.insert(number, guest);
+        answer(0, "", "")
+    }
+
     pub(crate) fn with_guest(number: u32, name: &str, description: &str) -> Self {
         let fake = Self::default();
         fake.0.borrow_mut().guests.insert(
@@ -76,25 +95,10 @@ impl Fake {
             Ok(number) => number,
             Err(error) => return answer(255, "", &error.to_string()),
         };
-        let missing = format!("Configuration file 'qemu-server/{number}.conf' does not exist\n");
         if *verb == "create" {
-            if world.guests.contains_key(&number) {
-                return answer(255, "", "already exists");
-            }
-            let value = |key: &str| {
-                let at = rest.iter().position(|w| *w == key);
-                at.and_then(|i| rest.get(i + 1))
-                    .copied()
-                    .unwrap_or_default()
-            };
-            let guest = Guest {
-                name: value("--name").to_owned(),
-                description: value("--description").to_owned(),
-                ..Guest::default()
-            };
-            world.guests.insert(number, guest);
-            return answer(0, "", "");
+            return Self::create(world, number, rest);
         }
+        let missing = format!("Configuration file 'qemu-server/{number}.conf' does not exist\n");
         let Some(guest) = world.guests.get_mut(&number) else {
             return answer(2, "", &missing);
         };
@@ -176,10 +180,9 @@ impl Runner for Fake {
                 "",
             ),
             ("/usr/sbin/pvesm", ["list", "local-lvm", "--vmid", number]) => {
-                let guest = number.parse().ok().and_then(|n: u32| world.guests.get(&n));
-                let orphan = number
-                    .parse()
-                    .is_ok_and(|n: u32| world.orphans.contains(&n));
+                let number: u32 = number.parse().expect("a number");
+                let guest = world.guests.get(&number);
+                let orphan = world.orphans.contains(&number);
                 let row = if orphan || guest.is_some_and(|g| g.disks) {
                     "local-lvm:vm-disk-0 raw images 1 1\n"
                 } else {

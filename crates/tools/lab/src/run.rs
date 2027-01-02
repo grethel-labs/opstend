@@ -13,6 +13,13 @@ use crate::shell::{files, out};
 
 /// Deletes a machine of this lab and proves that nothing of it is left.
 pub(crate) fn remove(door: &Proxmox<'_>, vm: VmId) -> Outcome<()> {
+    if let Presence::Foreign(why) = door.look(vm)? {
+        let why = why.to_owned();
+        return Err(LabError::Foreign {
+            vm: vm.number(),
+            why,
+        });
+    }
     if door.look(vm)? == Presence::Ours {
         // A run that was broken off may have left a lock behind.
         if door.act(vm, Action::PowerOff).is_err() {

@@ -59,3 +59,16 @@ fn disks_without_a_machine_count_as_not_deleted() {
     assert!(error.to_string().contains("disks"), "{error}");
     assert_eq!(fake.changes(), Vec::<String>::new());
 }
+
+#[test]
+fn removing_a_foreign_machine_is_refused() {
+    let config = example();
+    let fake = Fake::with_guest(9000, "somebody-else", MARK);
+    let door = Proxmox {
+        runner: &fake,
+        config: &config,
+    };
+    assert!(remove(&door, config.vm(9000).unwrap()).is_err());
+    assert_eq!(fake.changes(), Vec::<String>::new());
+    assert!(fake.guest(9000).is_some());
+}

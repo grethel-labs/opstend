@@ -117,39 +117,33 @@ impl Proxmox<'_> {
         }
     }
 
+    fn new_machine(&self, vm: VmId) -> Vec<String> {
+        let config = self.config;
+        let options = [
+            ("--name", config.name(vm)),
+            ("--description", config.mark()),
+            ("--memory", config.memory_mib().to_string()),
+            ("--balloon", "0".to_owned()),
+            ("--cores", config.cores().to_string()),
+            ("--cpu", "host".to_owned()),
+            ("--ostype", "l26".to_owned()),
+            ("--net0", format!("virtio,bridge={}", config.bridge())),
+            ("--scsihw", "virtio-scsi-single".to_owned()),
+            ("--serial0", "socket".to_owned()),
+            ("--onboot", "0".to_owned()),
+        ];
+        options
+            .into_iter()
+            .flat_map(|(key, value)| [key.to_owned(), value])
+            .collect()
+    }
+
     fn command(&self, vm: VmId, action: Action<'_>) -> (&'static str, u32, Vec<String>) {
         let config = self.config;
         let storage = config.storage();
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect();
         match action {
-            Action::Create => (
-                "create",
-                120,
-                words(&[
-                    "--name",
-                    &config.name(vm),
-                    "--description",
-                    &config.mark(),
-                    "--memory",
-                    &config.memory_mib().to_string(),
-                    "--balloon",
-                    "0",
-                    "--cores",
-                    &config.cores().to_string(),
-                    "--cpu",
-                    "host",
-                    "--ostype",
-                    "l26",
-                    "--net0",
-                    &format!("virtio,bridge={}", config.bridge()),
-                    "--scsihw",
-                    "virtio-scsi-single",
-                    "--serial0",
-                    "socket",
-                    "--onboot",
-                    "0",
-                ]),
-            ),
+            Action::Create => ("create", 120, self.new_machine(vm)),
             Action::ImportDisk { image } => (
                 "set",
                 600,

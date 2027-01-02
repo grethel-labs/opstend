@@ -20,12 +20,14 @@ use crate::shell::{files, out};
 
 const USAGE: &str = "usage: opstend-lab run <local file> <program> [file to copy]...
        opstend-lab sweep <local file>
+       opstend-lab remove <local file> <number>
 `run` makes a machine, runs `<program> before` in it, cuts the power, runs `<program> after` and deletes it.
-`sweep` deletes what an earlier run left behind.";
+`sweep` deletes what an earlier run left behind, `remove` one machine of this lab.";
 
 enum Command {
     Run { config: PathBuf, job: run::Job },
     Sweep { config: PathBuf },
+    Remove { config: PathBuf, number: u32 },
 }
 
 fn parse(mut words: impl Iterator<Item = OsString>) -> Option<Command> {
@@ -39,6 +41,14 @@ fn parse(mut words: impl Iterator<Item = OsString>) -> Option<Command> {
             Some(Command::Run { config, job })
         }
         "sweep" => words.next().is_none().then_some(Command::Sweep { config }),
+        "remove" => {
+            let number = match words.next()?.to_str()?.parse() {
+                Ok(number) => number,
+                Err(_not_a_number) => return None,
+            };
+            let command = Command::Remove { config, number };
+            words.next().is_none().then_some(command)
+        }
         _ => None,
     }
 }
@@ -58,6 +68,16 @@ fn execute(command: &Command) -> Outcome<()> {
                 runner: &runner,
                 config: &config,
             })
+        }
+        Command::Remove { config, number } => {
+            let config = load(config)?;
+            let vm = config.vm(*number)?;
+            let _lock = files::lock(config.state_dir())?;
+            let door = proxmox::Proxmox {
+                runner: &runner,
+                config: &config,
+            };
+            run::remove(&door, vm)
         }
     }
 }
