@@ -69,7 +69,7 @@ fn node() -> Object<Node> {
     )
 }
 
-fn all() -> Vec<AnyObject> {
+pub(crate) fn all() -> Vec<AnyObject> {
     vec![node().into(), application().into(), instance().into()]
 }
 
