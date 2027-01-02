@@ -1,5 +1,6 @@
 //! Real files in a folder of their own, and a writer killed at every step.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -7,6 +8,9 @@ use std::time::Duration;
 
 use opstend_contracts::kind::ErrorKind;
 
+use opstend_testkit::fs::{CrashFs, FsError, Reached, every_crash};
+
+use super::steps::{Disk, write_whole};
 use super::{Access, FOLDER, FileName, Folder, LOCK, steps};
 use crate::clock::SystemClock;
 use crate::error::SysError;
@@ -265,4 +269,60 @@ async fn a_writer_killed_anywhere_leaves_the_old_file_or_the_new_one() {
         }
     }
     assert_eq!(seen, ["old", "old", "old", "old", "new", "new"]);
+}
+
+/// The same steps on a file system in memory that forgets what was not synced.
+impl Disk for CrashFs {
+    type File = String;
+    type Error = FsError;
+
+    fn clear(&mut self, new: &str) -> Result<(), FsError> {
+        match CrashFs::remove(self, new) {
+            Err(FsError::NotFound(_)) => Ok(()),
+            other => other,
+        }
+    }
+
+    fn create(&mut self, new: &str) -> Result<String, FsError> {
+        CrashFs::create(self, new)?;
+        Ok(new.to_owned())
+    }
+
+    fn fill(&mut self, file: &mut String, bytes: &[u8]) -> Result<(), FsError> {
+        self.append(file, bytes)
+    }
+
+    fn sync_file(&mut self, file: &String) -> Result<(), FsError> {
+        self.sync(file)
+    }
+
+    fn replace(&mut self, new: &str, name: &str) -> Result<(), FsError> {
+        self.rename(new, name)
+    }
+
+    fn sync_names(&mut self) -> Result<(), FsError> {
+        self.sync_folder("")
+    }
+}
+
+#[test]
+fn a_power_cut_anywhere_leaves_the_old_file_or_the_new_one() {
+    let mut before = CrashFs::new();
+    write_whole(&mut before, &name("a"), b"old").unwrap();
+    // Left by an earlier writer.
+    before.create(&name("a").while_writing()).unwrap();
+    let mut seen = BTreeSet::new();
+    let work = |fs: &mut CrashFs| write_whole(fs, &name("a"), b"new content");
+    every_crash(&before, work, |left, reached, _| {
+        let content = left.read("a").map(<[u8]>::to_vec);
+        seen.insert((reached == Reached::Done, content));
+    })
+    .unwrap();
+    let some = |bytes: &[u8]| Some(bytes.to_vec());
+    let expected = [
+        (false, some(b"new content")),
+        (false, some(b"old")),
+        (true, some(b"new content")),
+    ];
+    assert_eq!(seen, BTreeSet::from(expected));
 }

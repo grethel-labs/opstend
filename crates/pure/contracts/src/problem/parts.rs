@@ -40,6 +40,8 @@ pub enum Who {
     Program,
     /// OpsTend itself.
     System,
+    /// There is nothing to do, and the text says why.
+    Nobody,
 }
 
 /// One way out.

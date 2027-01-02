@@ -5,7 +5,7 @@ mod values;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::bounded::{Chars, List};
+use crate::bounded::{Chars, List, NonEmpty};
 use crate::kind::ErrorKind;
 use crate::unknown::{NoUnknown, UnknownFields};
 use crate::word::TextId;
@@ -98,9 +98,9 @@ pub struct Problem<X = NoUnknown> {
     /// What was undone. Empty if nothing had been changed.
     #[cfg_attr(test, schemars(with = "Vec<Undone>", length(max = MESSAGES_MAX)))]
     pub undone: List<Undone<X>, MESSAGES_MAX>,
-    /// What can be done now, the best way out first.
-    #[cfg_attr(test, schemars(with = "Vec<Next>", length(max = MESSAGES_MAX)))]
-    pub next: List<Next<X>, MESSAGES_MAX>,
+    /// What can be done now, the best way out first. If there is nothing to do, one entry says why.
+    #[cfg_attr(test, schemars(with = "Vec<Next>", length(min = 1, max = MESSAGES_MAX)))]
+    pub next: NonEmpty<Next<X>, MESSAGES_MAX>,
     /// The finer kind, such as `changed_since_plan`.
     #[serde(
         default,

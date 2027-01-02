@@ -4,4 +4,8 @@ pub mod clock;
 pub mod error;
 pub mod files;
 pub mod ids;
+pub mod lanes;
+pub mod pool;
 pub mod process;
+pub mod retry;
+pub mod tasks;

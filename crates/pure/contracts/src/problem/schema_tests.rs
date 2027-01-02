@@ -26,6 +26,7 @@ struct Node {
     choices: Vec<String>,
     max_length: Option<u64>,
     max_items: Option<u64>,
+    min_items: Option<u64>,
     minimum: Option<i64>,
     maximum: Option<i64>,
 }
@@ -63,7 +64,11 @@ fn describe(node: &Node, root: &Node, path: &str, out: &mut BTreeSet<String>) {
         .iter()
         .chain(node.one_of.iter().filter_map(|n| n.constant.as_ref()));
     out.extend(choices.map(|c| format!("{path} choice {c}")));
-    let bounds = [("maxLength", node.max_length), ("maxItems", node.max_items)];
+    let bounds = [
+        ("maxLength", node.max_length),
+        ("maxItems", node.max_items),
+        ("minItems", node.min_items),
+    ];
     out.extend(
         bounds
             .iter()

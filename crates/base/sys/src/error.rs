@@ -4,6 +4,7 @@ use std::io;
 use std::path::PathBuf;
 
 use opstend_contracts::kind::ErrorKind;
+use tokio::sync::{AcquireError, TryAcquireError};
 
 /// What went wrong between us and the system.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +28,23 @@ pub enum SysError {
         #[source]
         source: io::Error,
     },
+    #[error("the queue is full")]
+    Busy {
+        #[source]
+        source: TryAcquireError,
+    },
+    #[error("there are queues for {max} targets already")]
+    TooManyTargets { max: usize },
+    #[error("the queue is closed")]
+    Closed {
+        #[source]
+        source: Option<AcquireError>,
+    },
+    #[error("the work ended with a panic")]
+    Panicked {
+        #[source]
+        source: tokio::task::JoinError,
+    },
     #[error("the processes of this computer are not readable")]
     Processes {
         #[source]
@@ -47,6 +65,8 @@ pub enum SysError {
     FileTooLarge { path: PathBuf, max: u32 },
     #[error("{} belongs to somebody else", path.display())]
     NotOurs { path: PathBuf },
+    #[error("these tasks did not end when asked: {}", names.join(", "))]
+    TasksLeft { names: Vec<&'static str> },
     #[error("{left} processes of {program} do not end")]
     StillRunning { program: &'static str, left: usize },
 }
@@ -57,15 +77,19 @@ impl SysError {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::ProgramMissing { .. } => ErrorKind::Unsupported,
+            Self::Busy { .. } | Self::TooManyTargets { .. } => ErrorKind::Busy,
+            Self::Closed { .. } => ErrorKind::Aborted,
             Self::Deadline { .. } => ErrorKind::Timeout,
             Self::File { source, .. } => of_file(source.kind()),
             Self::Random { .. }
             | Self::Start { .. }
+            | Self::Panicked { .. }
             | Self::Pipe { .. }
             | Self::Processes { .. }
             | Self::TooMuchOutput { .. }
             | Self::FileTooLarge { .. }
             | Self::NotOurs { .. }
+            | Self::TasksLeft { .. }
             | Self::StillRunning { .. } => ErrorKind::Failed,
         }
     }

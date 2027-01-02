@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use opstend_contracts::time::{Seconds, Time};
+use opstend_contracts::time::Time;
+use opstend_sys::clock::{Clock, Moment, Pending};
 
 #[derive(Debug)]
 struct State {
@@ -33,22 +34,6 @@ impl FakeClock {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The time of day, in whole seconds.
-    #[must_use]
-    pub fn now(&self) -> Time {
-        let state = self.state();
-        match u32::try_from(state.passed.as_secs()) {
-            Ok(seconds) => state.start.after(Seconds::new(seconds)),
-            Err(_beyond_the_last_time) => state.start.after(Seconds::new(u32::MAX)),
-        }
-    }
-
-    /// Monotonic time since the start.
-    #[must_use]
-    pub fn monotonic(&self) -> Duration {
-        self.state().passed
-    }
-
     /// Moves the time and wakes every sleeper whose time has come.
     pub fn advance(&self, by: Duration) {
         let due: Vec<Waker> = {
@@ -63,19 +48,35 @@ impl FakeClock {
         };
         due.into_iter().for_each(Waker::wake);
     }
+}
 
-    /// Ready once the clock has advanced by `time` from now.
-    pub fn sleep(&self, time: Duration) -> Sleep {
-        Sleep {
-            clock: self.clone(),
-            until: self.monotonic().saturating_add(time),
+impl Clock for FakeClock {
+    fn unix_ms(&self) -> u64 {
+        let state = self.state();
+        let start = u64::try_from(state.start.unix());
+        let passed = u64::try_from(state.passed.as_millis());
+        match (start, passed) {
+            (Ok(start), Ok(passed)) => start.saturating_mul(1000).saturating_add(passed),
+            // Like the system clock, it cannot stand before 1970.
+            (Err(_before_1970), _) => 0,
+            (Ok(_), Err(_too_far)) => u64::MAX,
         }
+    }
+
+    fn moment(&self) -> Moment {
+        Moment::from_start(self.state().passed)
+    }
+
+    fn sleep_until(&self, end: Moment) -> Pending<'_, ()> {
+        Box::pin(Sleep {
+            clock: self.clone(),
+            until: end.since(Moment::from_start(Duration::ZERO)),
+        })
     }
 }
 
 #[derive(Debug)]
-#[must_use = "a sleep does nothing until it is awaited"]
-pub struct Sleep {
+struct Sleep {
     clock: FakeClock,
     until: Duration,
 }

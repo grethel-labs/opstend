@@ -80,7 +80,8 @@ fn address_answers(door: &Proxmox<'_>, vm: VmId) -> Outcome<bool> {
             detail: output.said(),
         });
     }
-    // An entry that a machine just left is STALE and has failed the ping above.
+    // The ping turns an old entry into DELAY or PROBE, so a machine that just left counts as taken for a
+    // moment: the safe side.
     let live = ["REACHABLE", "PERMANENT", "DELAY", "PROBE"];
     Ok(live.iter().any(|state| output.stdout.contains(state)))
 }

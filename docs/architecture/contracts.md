@@ -29,7 +29,7 @@ pub struct Failure { kind: ErrorKind, sub: Option<Word>, text_id: TextId, params
                      undone: Vec<Undone>, next: Vec<Next>, retry_after_s: Option<Seconds> }
 pub struct Undone { text_id: TextId, params: BTreeMap<Word, String>, complete: bool }
 pub struct Next { who: Who, text_id: TextId, params: BTreeMap<Word, String>, operation: Option<Word>, target: Option<Target> }
-pub enum Who { Person, Administrator, Program, System }
+pub enum Who { Person, Administrator, Program, System, Nobody }       // Nobody: nothing to do, the text says why
 pub struct Target { kind: KindName, uid: Uuid }   // KindName: enum of the 35 kinds
 ```
 
@@ -69,7 +69,7 @@ pub struct Refused { kind: ErrorKind, sub: Option<Word> }
 Every signed type also has the fields `format` and `fleet`; `format` accepts its own name only. `Sorted<T>` is a list in the order [formats.md](formats.md) demands, each key once; another order is refused, not repaired.
 `Signature::made_over(purpose, digest)` applies the rule of `joint` and says over which digest the signature must have been made. Every `Verifier` starts with it.
 **Unknown fields** are refused in what a person or leader signs. `EntryHead`, `EntryBody`, `Receipt` and `Failure` with what they hold keep them in `unknown`, so digests still fit after an update or its way back. Such a field is passed on and never changes a decision.
-A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is the one inside.
+A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is the one inside. `Problem.next` is a `NonEmpty<Next>`, a list that cannot be built without an entry; `Failure.next` may be empty.
 `Fork` means equal counter and other digest. It is never treated as less or greater.
 `Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<Spec, Status>` per kind, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
 **JSON:** structs are objects with `snake_case` names, and fields of the types `Seconds` and `Bytes` end in `_s` and `_bytes`. Enums without fields are texts. Enums with fields are objects with the variant in `kind` (C-2); a single unnamed value stands in `value`, such as `{"kind": "node", "value": "…"}`. So no variant has a field of its own called `kind`. `Option` is left out when empty.
