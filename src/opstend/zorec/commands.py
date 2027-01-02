@@ -576,8 +576,19 @@ def _command_read_only(words: list[_Word]) -> bool:
             return False
         return _command_read_only(words[2:])
     rule = PROGRAMS.get(prog)
-    return rule is not None and rule(words[1:])
+    if rule is None or not rule(words[1:]):
+        return False
+    # For every program that may show what is in a file: the protected paths apply.
+    args = words[1:]
+    if prog in DEVICE_FACTS:
+        args = [w for w in args if not w.text.startswith("/dev/")]
+    return prog in NAMES_ONLY or not _reads_secret(args)
 
+
+# Programs that only print the names they are given, or facts about them.
+NAMES_ONLY = _words("ls stat du df echo true test find readlink realpath")
+# Programs that tell facts about a device without showing what is stored on it.
+DEVICE_FACTS = _words("smartctl lsblk blkid")
 
 # --- secrets -----------------------------------------------------------------------------
 
@@ -688,10 +699,13 @@ Rule = Callable[[list[_Word]], bool]
 
 @dataclass(frozen=True)
 class _Options:
-    """Options a program accepts: flags, and options that take a value."""
+    """Options a program accepts: flags, options that take a value, long flags that may
+    carry one (`--color=auto`), and whether a number is an option (`head -20`)."""
 
     flags: frozenset[str]
     values: frozenset[str]
+    optional: frozenset[str] = frozenset()
+    numbers: bool = False
 
     def parse(self, args: list[_Word]) -> tuple[list[tuple[str, str]], list[_Word]] | None:
         """(option, value) pairs and the plain words, or None for an option not listed."""
@@ -710,9 +724,12 @@ class _Options:
                     if i >= len(args):
                         return None
                     value = args[i].text
-                elif name not in self.values and (name not in self.flags or eq):
-                    return None
+                elif name not in self.values and name not in self.optional:
+                    if name not in self.flags or eq:
+                        return None
                 options.append((name, value))
+            elif self.numbers and re.fullmatch(r"-\d+", a):
+                options.append((a, ""))
             elif a.startswith("-") and len(a) > 1:
                 found = self.short(a, args[i + 1].text if i + 1 < len(args) else None)
                 if found is None:
@@ -744,42 +761,30 @@ class _Options:
         return pairs, 0
 
 
-def _opts(flags: str = "", values: str = "") -> _Options:
-    return _Options(_words(flags), _words(values))
+def _opts(
+    flags: str = "",
+    values: str = "",
+    *,
+    letters: str = "",
+    optional: str = "",
+    numbers: bool = False,
+) -> _Options:
+    """`letters`: short flags, written together."""
+    short = frozenset("-" + c for c in letters)
+    return _Options(_words(flags) | short, _words(values), _words(optional), numbers)
 
 
-def _refuses(args: list[_Word], refused: frozenset[str]) -> bool:
-    """Whether any of these options is given, also inside combined short options."""
-    short = {n[1] for n in refused if len(n) == 2}
-    for w in args:
-        a = w.text
-        if a == "--":
-            return False
-        if a.startswith("--"):
-            if a.partition("=")[0] in refused:
-                return True
-        elif a.startswith("-") and len(a) > 1 and set(a[1:]) & short:
-            return True
-    return False
+def _any(_args: list[_Word]) -> bool:
+    """Programs that only print their words or answer with their exit code."""
+    return True
 
 
-def _free(refused: str = "", reads: bool = False, plain: int | None = None) -> Rule:
-    """A program whose options cannot change anything, except those in `refused`. With
-    `reads`, it shows what is in the files it is given."""
-    names = _words(refused)
-
-    def rule(args: list[_Word]) -> bool:
-        if _refuses(args, names):
-            return False
-        if plain is not None and len([a for a in args if not a.text.startswith("-")]) > plain:
-            return False
-        return not (reads and _reads_secret(args))
-
-    return rule
+def _as_word(text: str) -> _Word:
+    return _Word(text, text, True)
 
 
 def _strict(options: _Options, plain: int | None = None) -> Rule:
-    """A program with only the listed options."""
+    """A program with only the listed options: one it does not know needs a click."""
 
     def rule(args: list[_Word]) -> bool:
         parsed = options.parse(args)
@@ -809,17 +814,33 @@ def _verbs(
     return rule
 
 
+GREP = _opts(
+    "--ignore-case --invert-match --line-number --count --files-with-matches "
+    "--files-without-match --no-filename --with-filename --only-matching --quiet --silent "
+    "--no-messages --word-regexp --line-regexp --extended-regexp --fixed-strings "
+    "--basic-regexp --perl-regexp --recursive --dereference-recursive --null-data --text "
+    "--null --byte-offset --line-buffered",
+    "-e --regexp -f --file -m --max-count -A --after-context -B --before-context -C "
+    "--context -d --directories -D --devices --include --exclude --exclude-dir "
+    "--binary-files --label",
+    letters="ivnclLhHoqswxEFGPrRzaIZbTU",
+    optional="--color --colour",
+    numbers=True,
+)
+
+
 def _grep(always_recursive: bool = False) -> Rule:
     def rule(args: list[_Word]) -> bool:
-        texts = [w.text for w in args]
+        parsed = GREP.parse(args)
+        if parsed is None:
+            return False
         recursive = always_recursive or any(
-            a in ("--recursive", "--dereference-recursive", "--directories=recurse")
-            or (a.startswith("-") and not a.startswith("--") and bool(set(a[1:]) & {"r", "R"}))
-            or (a == "-d" and b == "recurse")
-            or a == "-drecurse"
-            for a, b in zip(texts, [*texts[1:], ""], strict=True)
+            name in ("-r", "-R", "--recursive", "--dereference-recursive")
+            or (name in ("-d", "--directories") and value == "recurse")
+            for name, value in parsed[0]
         )
-        return not _reads_secret(args, recursive)
+        given = [_as_word(value) for _, value in parsed[0] if value]
+        return not _reads_secret([*args, *given], recursive)
 
     return rule
 
@@ -860,7 +881,8 @@ def _sed(args: list[_Word]) -> bool:
 
 AWK = _opts("", "-F -v --field-separator --assign")
 # Words of an awk program that run commands, write files or load code.
-AWK_UNSAFE = re.compile(r"system|getline|[|>@]")
+# Also built-in variables that reach outside the program.
+AWK_UNSAFE = re.compile(r"system|getline|ENVIRON|PROCINFO|SYMTAB|FUNCTAB|ARGV|ARGC|[|>@]")
 
 
 def _awk(args: list[_Word]) -> bool:
@@ -871,11 +893,29 @@ def _awk(args: list[_Word]) -> bool:
     return not AWK_UNSAFE.search(program.text) and not _reads_secret(files)
 
 
-FIND_ACTIONS = _words("-delete -exec -execdir -ok -okdir -fprint -fprint0 -fprintf -fls")
+# The tests and actions of `find` that only look, and those of them followed by a value.
+FIND_FLAGS = _words(
+    "-empty -print -print0 -ls -prune -not -a -o -and -or -xdev -mount -follow -nouser "
+    "-nogroup -readable -writable -executable -daystart -quit -true -false -depth -H -L -P"
+)
+FIND_VALUES = _words(
+    "-name -iname -path -ipath -regex -iregex -type -xtype -size -mtime -mmin -atime -amin "
+    "-ctime -cmin -newer -anewer -cnewer -user -group -uid -gid -perm -maxdepth -mindepth "
+    "-printf -links -inum -samefile -lname -ilname -regextype -used"
+)
 
 
 def _find(args: list[_Word]) -> bool:
-    return not any(w.text in FIND_ACTIONS for w in args)
+    value = False
+    for w in args:
+        a = w.text
+        if value:
+            value = False
+        elif a in FIND_VALUES or re.fullmatch(r"-newer[aBcm][aBcmt]", a):
+            value = True
+        elif a.startswith("-") and a not in FIND_FLAGS:
+            return False
+    return True
 
 
 CURL = _opts(
@@ -895,6 +935,8 @@ def _curl(args: list[_Word]) -> bool:
         return False
     options, plain = parsed
     for name, value in options:
+        if name in ("-w", "--write-out") and "%output" in value:
+            return False  # writes a file
         if name in ("-o", "--output") and value not in ("/dev/null", "-"):
             return False
         if name in ("-H", "--header", "-w", "--write-out") and value.startswith("@"):
@@ -966,7 +1008,7 @@ def _journalctl(args: list[_Word]) -> bool:
 SYSTEMCTL_READ = _words(
     "status show cat list-units list-unit-files list-timers list-sockets list-dependencies "
     "list-jobs list-paths list-automounts list-machines is-active is-enabled is-failed "
-    "is-system-running get-default show-environment"
+    "is-system-running get-default"
 ) | {""}
 SYSTEMCTL_CHANGES = _words(
     "start stop restart reload try-restart reload-or-restart try-reload-or-restart "
@@ -1006,12 +1048,88 @@ PODMAN_CHANGES = _words(
 )
 
 
+_PODMAN_FLAGS = (
+    "--all --quiet --no-trunc --no-stream --timestamps --latest --size --external --noheading "
+    "--no-heading --no-reset --digests --noheader"
+)
+_PODMAN_VALUES = "--format --filter --tail -n --since --until --sort --interval --type"
+PODMAN = _opts(_PODMAN_FLAGS, _PODMAN_VALUES + " -f", letters="aqtls", optional="--stream --follow")
+PODMAN_LOGS = _opts(_PODMAN_FLAGS, _PODMAN_VALUES, letters="aqtlf", optional="--stream --follow")
+
+
+# `systemctl show` only for named properties.
+def _systemctl(args: list[_Word]) -> bool:
+    if not _verbs(SYSTEMCTL_READ, SYSTEMCTL, SYSTEMCTL_CHANGES)(args):
+        return False
+    options, plain = SYSTEMCTL.parse(args) or ([], [])
+    if not plain or plain[0].text != "show":
+        return True
+    named = [value for name, value in options if name in ("-p", "--property", "-P")]
+    return bool(named) and all(
+        value and "Environment" not in value and "Exec" not in value for value in named
+    )
+
+
+# The fields `inspect` of a container or a pod may be asked for.
+INSPECT_FIELDS = _words(
+    "State Name Id ID Image ImageName Created RestartCount Mounts NetworkSettings HostConfig"
+)
+INSPECT_ACTION = re.compile(r"\{\{\s*(?:json\s+)?\.(\w+(?:\.\w+)*)\s*\}\}")
+INSPECT = _opts("--size --latest", "--format -f --type", letters="sl")
+
+
+def _inspect(args: list[_Word]) -> bool:
+    parsed = INSPECT.parse(args)
+    if parsed is None:
+        return False
+    formats = [value for name, value in parsed[0] if name in ("--format", "-f")]
+
+    def harmless(template: str) -> bool:
+        fields = INSPECT_ACTION.findall(template)
+        rest = INSPECT_ACTION.sub("", template)
+        return (
+            bool(fields)
+            and "{{" not in rest
+            and "}}" not in rest
+            and all(
+                f.split(".")[0] in INSPECT_FIELDS or f.split(".")[:2] == ["Config", "Healthcheck"]
+                for f in fields
+            )
+        )
+
+    return bool(formats) and all(harmless(f) for f in formats)
+
+
+# `top`: its own column names, and the two usual forms of docker.
+TOP_COLUMNS = _words(
+    "args capeff comm etime group hgroup hpid huser label nice pcpu pgid pid ppid rgroup "
+    "ruser seccomp state time tty user vsz rss"
+)
+
+
+def _container_top(args: list[_Word]) -> bool:
+    texts = [w.text for w in args if w.text not in ("-l", "--latest")]
+    if len(texts) == len(args):
+        texts = texts[1:]  # the container
+    if texts in (["aux"], ["-ef"]):
+        return True
+    return all(set(t.split(",")) <= TOP_COLUMNS for t in texts)
+
+
 def _podman(args: list[_Word]) -> bool:
     texts = [w.text for w in args]
     if not texts or texts[0] not in PODMAN_READ:
         return False  # also options of podman itself: other machines, folders, programs
     subverbs = PODMAN_READ[texts[0]]
     if subverbs is not None and (len(texts) < 2 or texts[1] not in subverbs):
+        return False
+    verb = 1 if subverbs is None else 2
+    if texts[:verb] in (["inspect"], ["container", "inspect"], ["pod", "inspect"]):
+        return _inspect(args[verb:])
+    if texts[:verb] in (["top"], ["container", "top"], ["pod", "top"]):
+        return _container_top(args[verb:])
+    options = PODMAN_LOGS if "logs" in texts[:2] else PODMAN
+    if options.parse(args) is None:
         return False
     return not any(t.partition("=")[0] in PODMAN_CHANGES for t in texts)
 
@@ -1036,7 +1154,7 @@ def _ip(args: list[_Word]) -> bool:
     i = 0
     while i < len(texts) and texts[i].startswith("-"):
         name = texts[i].lstrip("-").partition("=")[0]
-        if name in ("n", "netns"):
+        if name in ("n", "netns"):  # the namespace it looks into
             i += 2
             continue
         if name not in IP_OPTIONS:
@@ -1048,7 +1166,7 @@ def _ip(args: list[_Word]) -> bool:
     if rest and not rest[0].startswith("-") and rest[0] not in IP_READ:
         # `ip link s` is `ip link set`: abbreviations of commands do not count.
         return False
-    return not any(t in IP_CHANGES for t in rest)
+    return not any(t in IP_CHANGES or t == "file" for t in rest)  # `monitor file X`
 
 
 WG_FIELDS = _words(
@@ -1068,17 +1186,149 @@ def _wg(args: list[_Word]) -> bool:
     return len(texts) < 3 or texts[2] in WG_FIELDS
 
 
-def _getent(args: list[_Word]) -> bool:
-    plain = [w.text for w in args if not w.text.startswith("-")]
-    return bool(plain) and plain[0] not in ("shadow", "gshadow")
+# Flags of jq, and the parts of its language that need a click.
+JQ_FLAGS = _words(
+    "--raw-output --compact-output --null-input --exit-status --slurp --sort-keys "
+    "--raw-input --tab --join-output --monochrome-output --color-output --ascii-output"
+) | {"-" + c for c in "rcnesSMCjRa"}
+JQ_UNSAFE = re.compile(r"(?<![.\w\"])env\b|\$ENV|\bimport\b|\binclude\b|\bmodulemeta\b")
 
 
-def _top(args: list[_Word]) -> bool:
-    return any(w.text.startswith("-") and "b" in w.text for w in args)
+def _jq(args: list[_Word]) -> bool:
+    rest = list(args)
+    program: _Word | None = None
+    files: list[_Word] = []
+    while rest:
+        word = rest.pop(0)
+        a = word.text
+        if a in ("--arg", "--argjson"):
+            if len(rest) < 2:
+                return False
+            rest = rest[2:]
+        elif a == "--indent":
+            rest = rest[1:]
+        elif a.startswith("-") and len(a) > 1:
+            if a.startswith("--") and a not in JQ_FLAGS:
+                return False
+            if not a.startswith("--") and any("-" + c not in JQ_FLAGS for c in a[1:]):
+                return False
+        elif program is None:
+            program = word
+        else:
+            files.append(word)
+    return not (program and JQ_UNSAFE.search(program.text)) and not _reads_secret(files)
+
+
+# `ps` takes options with a dash and without one, and reads a dash cluster the second way
+# when the first makes no sense.
+PS = _opts(
+    "--forest --no-headers --headers --cumulative --deselect",
+    "-o -p -C -u -U -g -G -t -q -s --sort --format --pid --ppid --user --cols --columns "
+    "--width --lines --rows",
+    letters="eAafFljHLTwMycNVd",
+)
+PS_PLAIN = _words("a u x f w l j v s h r m T L n S")
+PS_TAKES_VALUE = _words("o p U q O")
+
+
+def _ps(args: list[_Word]) -> bool:
+    if not all(w.plain for w in args):
+        return False
+    dashed: list[_Word] = []
+    value = False
+    for w in args:
+        a = w.text
+        if value:
+            dashed.append(w)
+            value = False
+        elif a.startswith("-"):
+            letters = a[1:]
+            if not a.startswith("--") and "e" in letters and ("x" in letters or "u" in letters):
+                if not re.fullmatch(r"-e[a-zA-Z]*o.*", a):
+                    return False
+            if len(letters) > 1 and set(letters) <= set("auxfw"):
+                continue  # `ps -aux`: read as `ps aux`
+            dashed.append(w)
+            value = a in PS.values or (a[1:2] != "-" and f"-{a[-1]}" in PS.values)
+        elif a.isdigit() or re.fullmatch(r"\d+(,\d+)*", a):
+            continue
+        elif set(a) <= {*"".join(PS_PLAIN), *"".join(PS_TAKES_VALUE)}:
+            if a[-1] in PS_TAKES_VALUE:
+                value = True
+            elif set(a) & PS_TAKES_VALUE:
+                return False
+        else:
+            return False
+    parsed = PS.parse(dashed)
+    if parsed is None:
+        return False
+    # When `ps` cannot make sense of the line as written (an `x`, a user it does not find),
+    # it reads all of it the other way, where an `e` means something else.
+    texts = [w.text for w in args]
+    dashes = [t for t in texts if t.startswith("-") and t[1:2] != "-" and len(t) > 1]
+    if any(
+        re.fullmatch(r"[auxfwljvshrmTLnSoOpUqeE]*[eE][auxfwljvshrmTLnSoOpUqeE]*", t) for t in texts
+    ):
+        return False
+    if any(re.fullmatch(r"-[a-zA-Z]*o[a-zA-Z]*[eE][a-zA-Z]*", t) for t in dashes):
+        return False  # no such column: read the other way
+    if not any("e" in t for t in dashes):
+        return True
+    return not any("x" in t or t in ("-u", "-p", "-U") for t in dashes)
+
+
+# The variables `printenv` may show without a click.
+PLAIN_VARIABLES = _words("PATH HOME SHELL USER LOGNAME LANG LC_ALL TERM TZ PWD HOSTNAME")
+
+
+def _printenv(args: list[_Word]) -> bool:
+    return bool(args) and all(w.text in PLAIN_VARIABLES for w in args)
 
 
 def _env(args: list[_Word]) -> bool:
-    return not args  # with arguments it runs a program
+    return False  # always a click
+
+
+def _nslookup(args: list[_Word]) -> bool:
+    option = re.compile(r"-(type|query|querytype|port|timeout|retry|class)=\w+|-debug")
+    return all(not w.text.startswith("-") or option.fullmatch(w.text) for w in args)
+
+
+def _iostat(args: list[_Word]) -> bool:
+    options = _opts("--human", "-j -o", letters="xdckmtyzhNpst")
+    parsed = options.parse(args)
+    return parsed is not None and not any(w.text.startswith("+") for w in parsed[1])
+
+
+def _who(args: list[_Word]) -> bool:
+    parsed = _opts(letters="abdHlpqrsTtuwm").parse(args)
+    # A plain word is a file to read the sessions from, except in `who am i`.
+    return parsed is not None and [w.text for w in parsed[1]] in ([], ["am", "i"])
+
+
+def _top(args: list[_Word]) -> bool:
+    parsed = _opts(values="-n -d -p -u -U -o -w -E", letters="bcH1iSe").parse(args)
+    return parsed is not None and ("-b", "") in parsed[0] and not parsed[1]
+
+
+def _pvesh(args: list[_Word]) -> bool:
+    parsed = _opts(
+        "--noborder --noheader --quiet --human-readable --full --recursive --current",
+        "--output-format --type --limit --start --since --until --vmid --node --content "
+        "--enabled --userid --errors --typefilter --timeframe --cf",
+    ).parse(args)
+    if parsed is None:
+        return False
+    plain = [w.text for w in parsed[1]]
+    if not plain or plain[0] not in ("get", "ls", "usage"):
+        return False
+    # These paths read files inside a guest or a backup, or open a way in.
+    return not any(re.search(r"agent|file-restore|download|websocket|proxy", p) for p in plain)
+
+
+def _getent(args: list[_Word]) -> bool:
+    plain = [w.text for w in args if not w.text.startswith("-")]
+    return bool(plain) and plain[0] not in ("shadow", "gshadow")
 
 
 RPM = _opts(
@@ -1104,34 +1354,184 @@ DNF = _verbs(
     ),
 )
 
+READS_LINES = _opts("--lines --words --bytes --chars --max-line-length", letters="lwcmL")
+HEAD = _opts(
+    "--quiet --silent --verbose --retry --zero-terminated",
+    "-n --lines -c --bytes --pid -s --sleep-interval",
+    letters="qvzfF",
+    optional="--follow",
+    numbers=True,
+)
+SUMS = _opts(
+    "--binary --text --tag --status --quiet --strict --zero --warn --check --ignore-missing",
+    letters="btczw",
+)
+ZPOOL = _opts(values="-o -T", letters="vxLPpHlqrwnyig")
+ZFS = _opts(values="-o -t -s -S -d", letters="HprhiaL")
+GUEST = _opts("--full --verbose --current --pretty", "--snapshot")
+
+
+def _verbs_of(read: str, options: _Options) -> Rule:
+    return _verbs(_words(read), options)
+
+
 PROGRAMS: dict[str, Rule] = {
-    # Programs that only show things about the machine.
-    **dict.fromkeys(
-        _words(
-            "ls stat du df free uptime ps pgrep id whoami uname lsblk lscpu lsusb lspci lsmod "
-            "which type dig nslookup host netstat readlink realpath echo true test vmstat "
-            "iostat last w who nproc arch printenv"
-        ),
-        _free(),
+    # Programs that only show things about the machine: each with the options it knows.
+    "ls": _strict(
+        _opts(
+            "--all --almost-all --human-readable --recursive --directory --si --inode "
+            "--size --group-directories-first --full-time --classify --reverse --numeric-uid-gid",
+            "-I -T -w --time-style --block-size --ignore --hide --width --tabsize",
+            letters="1aAbBcCdFgGhHiklLmnNopqQrRsStuUvxXZf",
+            optional="--color --sort --time --quoting-style --format --indicator-style",
+        )
     ),
-    "ping": _free("-f"),
+    "stat": _strict(
+        _opts("--dereference --file-system --terse", "-c --format --printf", letters="fLt")
+    ),
+    "du": _strict(
+        _opts(
+            "--summarize --human-readable --total --all --bytes --apparent-size --si "
+            "--one-file-system --dereference",
+            "-d --max-depth -t --threshold --block-size -B --exclude",
+            letters="shcaxbkmSlLP",
+            optional="--time",
+        )
+    ),
+    "df": _strict(
+        _opts(
+            "--total --human-readable --inodes --local --portability --print-type --all",
+            "-t -x -B --type --exclude-type --block-size",
+            letters="hHTiaklP",
+            optional="--output",
+        )
+    ),
+    "free": _strict(
+        _opts(
+            "--human --si --total --wide --mebi --gibi",
+            "-s -c --seconds --count",
+            letters="hmgbktwl",
+        )
+    ),
+    "uptime": _strict(_opts("--pretty --since", letters="ps")),
+    "ps": _ps,
+    "pgrep": _strict(
+        _opts(
+            "--list-full --list-name --full --newest --oldest --count",
+            "-u -U -P -g -G -t -d -s",
+            letters="alfxnocivw",
+        )
+    ),
+    "id": _strict(_opts("--user --group --groups --name", letters="ugGnrza")),
+    "whoami": _strict(_opts()),
+    "uname": _strict(
+        _opts(
+            "--all --kernel-release --kernel-name --machine --operating-system --nodename",
+            letters="asnrvmpio",
+        )
+    ),
+    "lsblk": _strict(
+        _opts(
+            "--json --list --fs --nodeps --paths --bytes --output-all",
+            "-o -e -I -x -E -w -N --output --sort",
+            letters="abdfiJlmnpPrsStDzOTAM",
+        )
+    ),
+    "lscpu": _strict(_opts("--json --extended --parse", letters="aBbcJxyep")),
+    "lsusb": _strict(_opts("--verbose --tree", "-s -d", letters="vt")),
+    "lspci": _strict(_opts(values="-s -d", letters="vnktDmbqx")),
+    "lsmod": _strict(_opts()),
+    "which": _strict(_opts("--all", letters="a")),
+    "type": _strict(_opts(letters="atpPf")),
+    "dig": _strict(_opts(values="-x -t -p -c -q -b", letters="46umrhv")),
+    "nslookup": _nslookup,
+    "host": _strict(_opts(values="-t -c -N -R -W -p -m", letters="avlrsdin46CUVwT")),
+    "netstat": _strict(
+        _opts(
+            "--tcp --udp --listening --numeric --programs --all --route --interfaces "
+            "--statistics --extend",
+            letters="tulnparsieoc46WxgvFC",
+        )
+    ),
+    "readlink": _strict(_opts("--canonicalize", letters="femnqz")),
+    "realpath": _strict(
+        _opts("--relative-base --relative-to", "--relative-base --relative-to", letters="emsqzLP")
+    ),
+    "echo": _any,
+    "true": _any,
+    "test": _any,
+    "vmstat": _strict(
+        _opts("--active --stats --disk --wide --timestamp", "-S -p --unit", letters="asdwtnfm")
+    ),
+    "iostat": _iostat,
+    "last": _strict(_opts(values="-n -s -t -p", letters="adFiRwx", numbers=True)),
+    "w": _strict(_opts("--no-header --short", letters="hsufio")),
+    "who": _who,
+    "nproc": _strict(_opts("--all", "--ignore"), plain=0),
+    "arch": _strict(_opts(), plain=0),
+    "printenv": _printenv,
+    "ping": _strict(
+        _opts(values="-c -i -W -w -I -s -t -M -Q -S -l -p -m", letters="46nqDORUvabdLr")
+    ),
     # Programs that show what is in files: never a secret, never a device.
-    **dict.fromkeys(
-        _words("cat head tail wc cut tr column md5sum sha1sum sha256sum sha512sum jq"),
-        _free(reads=True),
+    "cat": _strict(
+        _opts(
+            "--number --number-nonblank --show-all --show-ends --show-tabs --squeeze-blank",
+            letters="AbeEnstTuv",
+        ),
     ),
-    "sort": _free(
-        "-o --output --compress-program -T --temporary-directory --files0-from", reads=True
+    "head": _strict(HEAD),
+    "tail": _strict(HEAD),
+    "wc": _strict(READS_LINES),
+    "cut": _strict(
+        _opts(
+            "--complement --only-delimited",
+            "-d -f -c -b --delimiter --fields --characters --bytes --output-delimiter",
+            letters="snz",
+        ),
     ),
-    "uniq": _free(reads=True, plain=1),  # a second file is where it writes
+    "tr": _strict(_opts("--complement --delete --squeeze-repeats", letters="cCdst")),
+    "column": _strict(
+        _opts(
+            "--table --json",
+            "-s -o -c -N -R -H -O --separator --output-separator",
+            letters="tnxJeL",
+        ),
+    ),
+    **dict.fromkeys(_words("md5sum sha1sum sha256sum sha512sum"), _strict(SUMS)),
+    "jq": _jq,
+    "sort": _strict(
+        _opts(
+            "--numeric-sort --reverse --unique --human-numeric-sort --version-sort --check "
+            "--merge --ignore-case --stable --zero-terminated",
+            "-k -t -S --key --field-separator --buffer-size --parallel",
+            letters="nruhVfbdgMscCzmiR",
+        ),
+    ),
+    # A second file is where `uniq` writes.
+    "uniq": _strict(
+        _opts("--count --repeated --unique --ignore-case", "-f -s -w", letters="cduiDz"),
+        plain=1,
+    ),
     **dict.fromkeys(_words("grep egrep fgrep zgrep"), _grep()),
     "rgrep": _grep(always_recursive=True),
     "sed": _sed,
     **dict.fromkeys(_words("awk gawk mawk"), _awk),
     "find": _find,
-    "tree": _free("-o -R --fromfile"),
-    "file": _free("-C --compile"),
-    "ss": _free("-K --kill -D --diag -F --filter"),
+    "tree": _strict(
+        _opts("--dirsfirst --noreport --du", "-L -I -P --filelimit", letters="adfhspugDFJinCx")
+    ),
+    "file": _strict(
+        _opts("--brief --mime --mime-type --mime-encoding --dereference", letters="biLhkrN"),
+    ),
+    "ss": _strict(
+        _opts(
+            "--tcp --udp --listening --numeric --processes --all --summary --extended --info "
+            "--no-header",
+            "-f -A --family --query",
+            letters="tulnpaseix46rmoH0wdb",
+        )
+    ),
     "env": _env,
     "date": _date,
     "hostname": _strict(
@@ -1173,7 +1573,7 @@ PROGRAMS: dict[str, Rule] = {
         plain=0,
     ),
     "top": _top,
-    "systemctl": _verbs(SYSTEMCTL_READ, SYSTEMCTL, SYSTEMCTL_CHANGES),
+    "systemctl": _systemctl,
     "podman": _podman,
     "docker": _podman,
     "ip": _ip,
@@ -1222,11 +1622,11 @@ PROGRAMS: dict[str, Rule] = {
     "rpm": _rpm,
     "dnf": DNF,
     "yum": DNF,
-    "qm": _verbs(_words("list status config pending showcmd listsnapshot") | {""}),
-    "pct": _verbs(_words("list status config pending listsnapshot df")),
-    "pvesh": _verbs(_words("get ls usage")),
-    "zpool": _verbs(_words("status list iostat get history")),
-    "zfs": _verbs(_words("list get")),
+    "qm": _verbs(_words("list status config pending showcmd listsnapshot") | {""}, GUEST),
+    "pct": _verbs_of("list status config pending listsnapshot df", GUEST),
+    "pvesh": _pvesh,
+    "zpool": _verbs_of("status list iostat get history", ZPOOL),
+    "zfs": _verbs_of("list get", ZFS),
 }
 
 
