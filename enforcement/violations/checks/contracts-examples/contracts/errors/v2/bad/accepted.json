@@ -6,5 +6,5 @@
   "text_id": "node.not_found",
   "params": {},
   "undone": [],
-  "next": []
+  "next": [{ "who": "system", "text_id": "a.b", "params": {} }]
 }

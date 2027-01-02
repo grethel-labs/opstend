@@ -121,6 +121,7 @@ Also hard without a rule of their own: oxlint category `correctness` with `jsx-a
 | C-5 | `xtask contracts` against the merge base; the API with an OpenAPI comparison such as [oasdiff](https://github.com/oasdiff/oasdiff) | fast | field removed; new value of a choice without its capability; released version opened again; release with an open version | shown for contracts; the comparison of the API to build (N1) |
 | C-6 | test over all routes and error kinds | fast | route answers with plain text | to build (N1, with the first route) |
 | C-7 | good and bad examples in Rust and TypeScript; deleted examples against the merge base | fast | example deleted; `Not released.` added in the same change | shown |
+| C-7 | `contracts/formats/v1/examples.json` stays as it is once its version is released | fast | changed digest in a released example | to build (N1, before the first release) |
 | T-1, T-9 | | reading | | |
 | T-2 | field in the pull request | reading | | |
 | T-3 | registry of fakes: each names its suite, a test compares | fast | fake without suite | to build (N1, with the first fake) |
