@@ -34,7 +34,7 @@ The secret of an access is 256 random bits with the prefix `ot2_`, shown once; o
 | Part | Fields |
 | --- | --- |
 | Kind | `kind, area, page` (one of the ten areas), `meaning` (text id), `spec` and `status` as JSON Schema |
-| Field additions | `shape: measure / state / history / relation / text / change / effects`, `unit, of, usual {from, days}, better, reads, leads_to, original, ref, secret, observed`, `ai: none / tighten / full` |
+| Field additions | `shape: measure / state / history / relation / text / change / effects`, `unit, of, usual {from, days}, better, reads, leads_to, original, ref, secret, observed`, `ai: none / tighten / full`, `sees: all / admins` |
 | Conditions | `type, reads, helps` |
 | Columns | `path, prio` |
 | Operations | `name, class, needs` (verb), `input, output, effects[], risk_floor, repeat, undo {kind, until}` or a reason why not, `gesture, person_only, verbs, asks` |
@@ -102,7 +102,7 @@ Base `/api/v2`, JSON, TLS 1.3. `{kind}` is the plural in lower case (`applicatio
 | --- | --- |
 | `params` | map of at most 16 names to short texts, the values of the placeholders |
 | `undone[]` | `{text_id, params, complete}`; `complete: false` names something that stayed changed. An empty list means that nothing had been changed |
-| `next[]` | `{who: person / administrator / program / system, text_id, params, operation?, target?}`; first the best way out. An empty list means that nobody can do anything |
+| `next[]` | `{who: person / administrator / program / system, text_id, params, operation?, target?}`; first the best way out. Never empty: [results.md](results.md) 2 |
 | `fields[]` | `{pointer, kind, text_id, params}` |
 | `retry_after_s` | seconds, same value as the header `Retry-After` |
 
@@ -179,7 +179,7 @@ An order of a program waits for a person, or runs by a `Rule` whose `holder` is 
 
 **Signing name.** Proofs are signed only under `sign.<zone>` ([net.md](net.md) 4.2). Under a published name the page shows, and approves up to `noticeable`; a `serious` approval answers `denied/signing_name_required`, and `next` leads to the same order under the signing name, from outside over the VPN. The command line is the other way. The two names share no session.
 
-**Locked persons.** If the approver of a waiting order is locked, the order goes back to `waiting(person)` and says why. Approved orders of a person who leaves in the ordinary way run on and are shown.
+**Locked persons.** If the approver of a waiting order is locked, the order goes back to `waiting(person)` and says why.
 
 ### 4.3 Files and Git
 
@@ -198,7 +198,7 @@ An order of a program waits for a person, or runs by a `Rule` whose `holder` is 
 | Fleet | `login, logout, get, explain, do <operation>, apply, diff, export, orders, approve, decline, undo, logs, console, ssh, setup, ask` |
 | Short forms | `restore <application> --at yesterday`, `halt`, `release` |
 | This server | `opstend local …`: status, why, ledger, log, start, stop, rollback, detach, attach, rebuild ([agent.md](agent.md)) |
-| Trying out | `demo` with invented data, clearly marked |
+| Trying out | `demo` with invented data, clearly marked; online: [documentation.md](documentation.md) 3 |
 
 Output: table, JSON or YAML. Exit codes: 0 done, 1 failed, 2 wrong input, 3 waits for approval, 4 not reachable. `do` shows the five lines and asks once; without a terminal it needs `--yes`, which never covers `serious`. `approve` computes the content itself from the objects and signs with the ML-DSA key of the person: the second way for large openings.
 `setup --apply <file>` runs the same setup without questions.
@@ -217,6 +217,7 @@ Both sit in `edge/mcp` and work without Zorec, except `ask_zorec`.
 
 - `ask_zorec` takes at most 20 questions in 5 minutes per access, then `busy/rate_limited`. The same `request_id` (12 to 80 characters) returns the same answer.
 - An approval is never asked through these ways; the answer carries a link.
+- The card, read without sign-in, says only name and version.
 - The switch "work for other AI agents" turns Zorec off for programs; the tools stay. Every call is in the audit log with access, tool and target.
 - Ready connections (skill package, connector for issue systems) are generated from the same descriptions.
 
@@ -225,14 +226,14 @@ Both sit in `edge/mcp` and work without Zorec, except `ask_zorec`.
 | No. | Invariant |
 | --- | --- |
 | API-1 | Every kind and operation is reachable by page, command, file or tool, or the description says why not |
-| API-2 | No answer has an error without `kind`, `text_id`, `undone` and `next` |
+| API-2 | No answer has an error without `kind`, `text_id`, `undone` and a filled `next` |
 | API-3 | The same `Idempotency-Key` with the same content gives the same order, also after a change of leader |
 | API-4 | A preview changes nothing, stores nothing and is not an order |
 | API-5 (security) | No access of a program approves, reveals a secret or opens a console |
 | API-6 (security) | No secret of an access is stored or logged, only its digest |
 | API-7 (security) | After a revocation or lock the next request is refused |
 | API-8 (security) | A changing browser request without own origin and header token is refused |
-| API-9 (security) | Lists, events, graph and errors never show that a hidden object exists |
+| API-9 (security) | Lists, events, graph and errors never show that a hidden object exists; nor does the agent card |
 | API-10 | A client that missed events notices it |
 | API-11 | No input, however wrong, gives a 500 answer. A 500 is always a `failed` that names its operation and what was undone |
 | API-12 (security) | Opening an approval link changes nothing |

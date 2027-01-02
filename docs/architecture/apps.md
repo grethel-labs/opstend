@@ -23,7 +23,7 @@ Fields, not kinds: **Release** `{number, digests, values, secret_versions, limit
 | `run` | `running`, or `stopped {by, reason}`; survives restart, update, backup, restore and move |
 | `recovery` | `off`, `ask` (default), `automatic`; see 4.6 |
 | instance `role` | `live` (at most one), `pilot`, `trial`, `kept {replaced or branch}`, `build` |
-| `rank` of application and machine | `required, production, people, unknown, test, throwaway, first_to_go`; who gives way under memory pressure ([agent.md](agent.md) 4.4). Found guests start as `unknown` |
+| `rank` of application and machine | `required, production, people, unknown, test, throwaway, first_to_go`; who gives way under memory pressure ([memory.md](memory.md) 2). Found guests start as `unknown` |
 | machine `kind` | `server, app, shared, workstation, appliance, workshop, foreign` |
 | `management` | `observe`, `maintain` (agent inside), `own` |
 | `trust` | `ours`, `checked`, `foreign`, `self_built` |
@@ -49,7 +49,7 @@ A signed OCI artefact, so a package needs no own server. Strict: an unknown fiel
 | --- | --- |
 | Identity | `apiVersion, kind (app, machine, driver, module, look, language), id, version, summary, notes, architectures` |
 | Parts | `units[]` with image by digest, command, environment, volumes, secrets, devices, limits, health, start order; program variants |
-| Values | `settings {type, default, minimum, secret, generate, help, trial value}`, `first_start {download_gb, wait}` |
+| Values | `settings {type, default, minimum, secret, generate, form (plain, argon2id), from, help, trial value}`, `files[] {path, text}`, `first_start {download_gb, wait}` |
 | Needs | `requires {memory, disk, cpu_features, runtime and kernel version, devices, reach, labels}`, `prefers {with, apart_from}`, `uses` |
 | Offers | `ports, web, panel, provides, sign_in (oidc, forward_auth, none), closed_paths, proxy_protocol, actions {input, preview, role, secret, read}` |
 | Rights | `egress, devices, neighbours, nested_containers`, each with `purpose` and `trial` |
@@ -57,6 +57,7 @@ A signed OCI artefact, so a package needs no own server. Strict: an unknown fiel
 | Backup | `backup {consistency: live / pause / command, include[], exclude[], export {command, load}, proof}`; meaning in [backup.md](backup.md) 2. Required as soon as a volume has class `keep` |
 
 Compose and existing Quadlets are imported into this form. Refused with a remedy: privileged mode, host network, host paths, own host ports.
+`from` builds a value from others; it is as secret as its most secret part. With `form: argon2id` the hash is made when the value is set, and the server may read only the hash. `files[]` are configuration files up to 16 KB with settings as placeholders; with a secret inside only in memory.
 The rights list is computed from the package. Images are scanned for secrets and risky settings; the preview names the finding, never the value.
 
 ## 3. Ports
@@ -112,6 +113,7 @@ Events: `apps.instance.ready, .ended, .unreachable` · `apps.trial.finished` · 
 ### 4.1 Installing and removing
 
 - **One page:** place with reason, who reaches it, rights in sentences, backup, updates, cost, obstacles with remedy. Asked are only required values and large openings. The click on "Install" is the approval.
+- **Flaws:** the images are checked before ([ops.md](ops.md) 4.5). A critical or exploited one, or missing, incomplete or outdated data, waits for a person, who sees the list.
 - **Values:** minimum of the package, then the person's value, then the default. An update keeps the person's value; if it is below a new minimum, it is raised and named.
 - **Discard** removes only what the order created, and the name is free at once.
 - **Final removal** checks all obstacles before the first deletion and reaches every place: backups, secrets, names, openings, findings. Proof and silent servers: [ledger.md](ledger.md) 4.
@@ -133,18 +135,7 @@ Publishing without sign-in includes the move to this place in the same order. A 
 
 ### 4.3 Memory promise
 
-```
-assignable = RAM − own use − reserve − GPU memory taken from RAM
-free       = assignable − sum of claims
-```
-
-- Own use is system, agent and control plane, as measured. The reserve is 15 %, at least 512 MB, at most 8 GiB (unproven).
-- **Every** start needs a claim, also trial, build, workshop and model. Move and update count both instances while both exist.
-- A claim is the usual need from the package, after 14 days as measured; the limit is higher. A machine counts with its whole size, its guests count against the machine.
-- Own graphics memory is a second budget per card.
-- Trials and builds share a cap: the larger of 25 % and the smaller of 8 GB and 50 %.
-- Too little: `unavailable/exhausted` with need, free, holders and remedies: other server, later, pause an application.
-- What exists is adopted even if it promises too much; nothing is stopped.
+Every start needs a claim: [memory.md](memory.md) 1. Starting without enough memory: [options.md](options.md) 5.
 
 ### 4.4 Trial
 
@@ -202,7 +193,7 @@ Servers and applications of version 1.x arrive the same way (assumption A5).
 
 ### 4.8 Bindings
 
-Kinds are `service`, `login`, `directory.read` and `directory.manage` (needs approval). A package names what it `uses`; the proposal offers a fitting provider that exists, or installs one as a sub-order that runs first. A package the secrets store itself needs gets its first secrets from the root part of its server, which hands them over once the store answers. `bind` creates an own account at the provider and delivers address, CA and credential as a secret. `renew` keeps the old credential until the new one was used; `secrets.reload` says how the consumer takes it over. `unbind` runs on removal. A provider with consumers is not removed; they are named.
+Kinds are `service`, `login`, `directory.read` and `directory.manage` (needs approval). A package names what it `uses`; the proposal offers a fitting provider that exists, or installs one as a sub-order that runs first. A package the secrets store itself needs gets its first secrets from the root part of its server, which hands them over once the store answers. `bind` creates an own account at the provider and delivers address, CA and credential as a secret. `renew` keeps the old credential until the new one was used; `secrets.reload` says how the consumer takes it over. `unbind` runs on removal. A provider with consumers is not removed; they are named. Another provider for the same place: [options.md](options.md) 7.
 
 ## 5. Invariants
 
@@ -217,12 +208,13 @@ Kinds are `service`, `login`, `directory.read` and `directory.manage` (needs app
 | APP-7 | `run: stopped` outlives every flow |
 | APP-8 | Discarding removes nothing that existed before |
 | APP-9 | Adopting changes nothing except the mark |
-| APP-10 (security) | More rights than before wait for a person or an administrator's rule |
+| APP-10 (security) | More rights than before wait for a person or an administrator's rule; a critical or exploited flaw at installation waits for a person |
 | APP-11 | An ID range belongs to one owner for ever |
 | APP-12 (security) | Openings of a `kept` instance have ended |
 | APP-13 | An image needed for a way back is not deleted |
 | APP-14 | A branch with data of people is never deleted without a proof and its own verified point |
 | APP-15 | `automatic` exists only with three votes and a proven lease |
+| APP-16 (security) | With `form: argon2id` the password itself never reaches a server of the application |
 
 ## 6. Patterns
 
@@ -232,13 +224,13 @@ P1 · P2 · P3 · P5 · P6 · P7 · P8 · P13 · P16 · P17 · P18 of [patterns.
 
 | Level | Cases |
 | --- | --- |
-| 2 | budget, value precedence, place, verdict table; two claims at once |
+| 2 | value precedence, composed values, place, verdict table |
 | 3 | every variant of flow.md 4.2; removal with a silent server |
 | 4, 5 | every 1.x package is read, or refused with its line; driver suites |
 | 6 | move with a late answer; two orders for the last memory; control plane away for 20 minutes, with and without a takeover |
 | 7, 8 | install, fail, correct, discard; adopt and release a guest; crash restart; stop that ends in a kill; application of 1.x taken over with all data |
 | 9 | one-page install with one click; each failure has its three buttons |
-| 10 | trial that tries to reach out; package with hidden rights; false publisher |
+| 10 | trial that tries to reach out; package with hidden rights; false publisher; image with an exploited flaw; server searched for the password behind `argon2id` |
 | 11 | ten updates in parallel without exceeding the budget |
 | 13 | mutations of verdict and budget |
 
@@ -250,7 +242,7 @@ P1 · P2 · P3 · P5 · P6 · P7 · P8 · P13 · P16 · P17 · P18 of [patterns.
 | N2 | move, recovery, place, bindings across servers |
 | N3 | Proxmox guests, adoption, machine operations, outer machine |
 | N4 | checks from `published`, publishing with move |
-| N5 | self-built software, rings, rights rules |
+| N5 | self-built software, rings, rights rules, flaws before installation |
 | N6 | workshop, workstations, drivers as packages |
 
 ## 9. Limits

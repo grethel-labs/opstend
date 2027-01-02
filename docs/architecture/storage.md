@@ -18,7 +18,7 @@ Module `storage`. Desired fields are written by orders, status by the module fro
 | `StorageTarget` | `kind, address, access` (reference), `delete_access` (optional reference), `site, max_parallel, quota`, `keep` (optional: own retention, [backup.md](backup.md) 4.2) | `capabilities[], reachable_from[], free, refuses_delete: always / until / no, lane_holder, checked_at` | until removed; refused while it holds the only verified copy of something |
 | `Volume` | `owner, class, size_limit, folders[] {name, purpose or person, quota}, running_copy {to, every}, accepted_risks[] {what, by, at}` | `node, driver, binding, mark, epoch, state, used, promised, holds[], snapshot: Can` | until deleted under 4.4 |
 
-`StorageTarget.kind`: `server` (repositories on a server of the fleet), `disk`, `nas`, `s3`, `webdav`, `sftp` (only with a stored host key), `rest` (restic), `rclone`, `provider` (a storage service reached only through its own program, pinned and run by us, one operation at a time).
+`StorageTarget.kind`: `server` (repositories on a server of the fleet), `disk`, `nas`, `s3`, `webdav` (without TLS only as [options.md](options.md) 6), `sftp` (only with a stored host key), `rest` (restic), `rclone`, `provider` (a storage service reached only through its own program, pinned and run by us, one operation at a time).
 Only `disk` and `nas` can carry working data; the others carry repositories and files. A `server` target may be rented: it stores, but cannot read.
 
 `Volume.class` comes from the package: `keep`, `download`, `cache` ([apps.md](apps.md) 2). Each application has one volume per class, and its named volumes are folders in it, so one snapshot is one moment.
@@ -261,8 +261,6 @@ P1, P2, P3, P5, P6 (`StopProof`, `Fence`, `DeletePermit`, `OwnedBy`), P8, P9, P1
 | N4 | `nas`, `webdav`, `rclone`, `provider`, iSCSI with `Fence`, disk encryption |
 | N5 | once-proofs enforced for disk, owner and early deletion |
 | N6 | pages and map; file sharing per person |
-
-Later: own object storage and storage nodes.
 
 ## 9. Limits
 

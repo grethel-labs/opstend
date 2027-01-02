@@ -33,7 +33,7 @@ Module `net`. Status comes only from receipts and measurements, as `Known | Unkn
 | `circles[]` | `home`, `vpn`, `internet` |
 | `sign_in` | `required` (default) or `none` with a reason |
 | `allowed_from[]` | address ranges; empty means everyone in the circle |
-| `paths[]` | `{prefix, rule: blocked / sign_in / open}`; the package proposes closed paths |
+| `paths[]` | `{prefix, rule: blocked / sign_in / open, groups[]}`; `groups[]` narrows `sign_in` for everything below; the package proposes closed paths |
 | `issuer` | `public`, `internal`, `own_acme{url}` |
 | `tls` | `end_at_outer` (default) or `pass_through` (ends at the inner gateway) (unproven) |
 | `target_check` | `public_ca`, `own_ca`, `exact{fingerprint}`, `none` with a reason |
@@ -104,7 +104,7 @@ Events: `net.service.moved`, `net.reach.changed`, `net.rule.not_effective`, `net
 
 ### 4.1 Forwarding and move
 
-The node that carries the address maps `address · protocol · port` to the current instance. Nothing else forwards; the rest is dropped. Applications send from their own fixed address.
+The node that carries the address maps `address · protocol · port` to the current instance. The rest is dropped. Applications send from their own fixed address. This also holds on a bridge that filters, and for callers of the same network.
 
 Steps and epoch are those of the common flow ([flow.md](flow.md) 4.1). `switch` asks with ARP or ND whether the address is free (a ping is not enough), carries and announces it. Open connections break once.
 
@@ -115,7 +115,7 @@ Steps and epoch are those of the common flow ([flow.md](flow.md) 4.1). `switch` 
 | Where | node with ledger role `outer`: a rented server (preferred) or an own VM | one or two nodes per site |
 | Serves | only names with circle `internet` | every web name of the site |
 
-One certificate per name, no wildcard. Driver: Caddy; an existing reverse proxy gets the list of routes and closed paths. Both gateways apply the same rules.
+One certificate per name, no wildcard. Driver: Caddy, also as an own image ([options.md](options.md) 4); an existing reverse proxy gets the list of routes and closed paths. Both gateways apply the same rules.
 The agent builds the gateway configuration from ledger entries. Where a target is, it believes only two sources:
 
 - target on our node: the carrier's receipt of `switch` or `open`, signed with its node key, for this service and epoch;
@@ -125,14 +125,14 @@ Access log: 20 MB per file, 5 files, 30 days. Missing security headers are added
 
 What may run on the outer node and what it must never hold: [security.md](security.md) 4.4.
 
-**Signing name.** Ledger entries and once-proofs are signed only on `sign.<zone>`, an inner name. It has no public record, and the outer gateway neither serves it nor gets its certificate. OpsTend's page itself can be published; from outside, sign through the VPN or the command line.
+**Signing name.** Ledger entries and once-proofs are signed only on `sign.<zone>`, an inner name. It has no public record, and the outer gateway neither serves it nor gets its certificate. OpsTend's page itself can be published: [api.md](api.md) 4.2.
 
 Ports never forwarded raw: 22, 80, 443, the control plane port, the VPN port. Other administration ports open to all need an explicit choice.
 
 ### 4.3 Publish
 
 1. `checking` (reads only): name, records, ports, sign-in kind, other ways to the application.
-2. Approval. Circle `internet` is always serious: a person signs a ledger entry `opening` with name, target, port, sign-in, groups, places, reason, end; for `target: address` also address and `target_check`.
+2. Approval. Circle `internet` is always serious: a person signs a ledger entry `opening` with name, target, port, sign-in, groups, paths, places, reason, end; for `target: address` also address and `target_check`.
 3. `rule_target`, `rule_source` and `vpn_target`: exactly gateway → service and port.
 4. `sign_in`: guard at the gateway and, if the application can do it, a client.
 5. `route_inner`, `route_outer` with audience `check`: everybody else gets 503.
@@ -158,7 +158,7 @@ So the way is shut even if a gateway is silent; it stays in `still_served_by[]`,
 
 **Way to the control plane.** The agent uses TLS directly or through its host, never the tunnel. If neither side can be reached, both dial the outer node, whose agent joins the two connections of ledger nodes and passes the bytes unread; TLS and signatures stay end to end.
 
-**New address of a server.** Nodes know each other by key, not by address. An agent that finds no controller tries the last known addresses, then its own network up to /22; `opstend local node-address` sets one by hand. Names and rules follow; a new home range needs the entry `site`.
+**New address of a server.** An agent looks for its controllers at the last known addresses, then as in [agent.md](agent.md) 4.9. Names and rules follow; a new home range needs the entry `site`.
 
 ### 4.6 Changes that undo themselves
 
@@ -201,7 +201,7 @@ Default: nothing. One egress proxy per node leads to named internet hosts. It ch
 | NET-18 (security) | An outer hub or relay sees only encrypted bytes and cannot send in the name of a device or node. |
 | NET-19 | New addresses for all servers need no new joining. |
 
-**Without the control plane** only the floating address of the inner gateway and the name service change nodes (VRRP between two named nodes). Neither writes data, so two at once are harmless.
+**Without the control plane** only the floating address of the inner gateway and the name service change nodes (VRRP between two named nodes).
 
 ## 6. Patterns
 
@@ -216,12 +216,12 @@ P1, P2, P3, P4, P5, P6 (`LedgerPermit`, `StopProof`), P8, P11, P13, P16, P17.
 | 4 | old agent with new documents and the reverse |
 | 5 | same suite on nftables, ufw, firewalld, Proxmox firewall: TCP, UDP, IPv4, IPv6, container DNS |
 | 6 | split network with two inner gateways; late old leader with a lower epoch |
-| 7 | address held by a machine that answers only ARP; sender visible; HTTP upgrade, upload limit |
+| 7 | address on a filtering bridge, called from its own network; address held by a machine that answers only ARP; sender visible; HTTP upgrade, upload limit |
 | 8 | lock yourself out; reboot during the timer; lose hub, site; two sites behind routers without forwarding; new router with another range |
 | 9 | publish and withdraw on a phone; waiting DNS step |
 | 10 | forged control plane: no sign-in, other group, wider home range, added peer, name pointed at the router's own page: refused at gateway **and** target |
 | 10 | taken-over outer node: sends as a phone and as a node, changes the published page to harvest a signature, reads the relay |
-| 10 | encoded and traversing paths (`/%61dmin`, `/x/../admin`, `/;x/admin`) hit the closed path rule |
+| 10 | encoded and traversing paths (`/%61dmin`, `/x/../admin`, `/;x/admin`) hit the closed path rule; a person outside the groups of a path |
 | 11 | 50 publications on a 1 GB node |
 | 12 | Zorec explains a broken path, prepares, never opens |
 | 13 | built-in errors: target forgotten on withdraw, timer not persisted, reply rule after the drop, hub decrypts |
@@ -233,7 +233,7 @@ P1, P2, P3, P4, P5, P6 (`LedgerPermit`, `StopProof`), P8, P11, P13, P16, P17.
 | N1 | `Service` with fixed address, forwarding, filter on one Debian node; timer with `confirm` |
 | N2 | moving addresses, finding nodes again; agents reach a controller directly |
 | N3 | Proxmox, Red Hat, SUSE, Alpine, Arch; LXC and VM behind the forwarding; joining connections at the outer node |
-| N4 | `Publication`, both gateways, VPN with hub, person devices, name service switch, path check, egress proxy. Ledger not enforced yet; the page says so |
+| N4 | `Publication`, both gateways, VPN with hub, person devices, name service switch, path check, egress proxy |
 | N5 | ledger enforced at gateway and target; probe in the envelope; automatic closing on an exploited vulnerability |
 | N6 | map, pages, Zorec |
 

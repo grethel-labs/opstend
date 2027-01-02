@@ -24,7 +24,7 @@ Fields and rules: [contracts.md](contracts.md) 2. Orders write `spec`, the ownin
 | `Halt` | `level, scope, set_by, reason` | `confirmed_by[]` | until released |
 | `Note` | `about (uid), text, author, origin (person, zorec, program), confirmed_by` | – | until withdrawn; changes nothing by itself |
 
-Roles, set by a ledger entry: `controller`, `member` (own server, may be a deputy), `managed` (never a deputy), `outer` (carries the outer gateway; never controller or deputy). A rented server is `managed` or `outer`.
+Roles, set by a ledger entry: `controller`, `member` (own server, may be a deputy), `managed` (never a deputy), `outer` (carries the outer gateway; never controller or deputy). A rented server is `managed` or `outer`, unless a person trusts it fully ([options.md](options.md) 2).
 
 What may run only once has a **run right**: `{holder: known / none / unknown, epoch, last_holder, members[], serving}`, a kernel-owned field of `Application`, and of `Machine` if it holds its own data. `members[]` are the live instance, its volumes and its service address. Who votes stands in `voter_roster {roster_no, voters[], previous, signatures[]}` (4.3).
 
@@ -71,7 +71,6 @@ An error is a `Failure` ([contracts.md](contracts.md) 1). Sub-kinds of kernel an
 
 One command is one atomic entry with the object change, the order state and the audit entry. No SQL, transaction or connection leaves the port.
 `apply(command, actor) → Applied {position, revision}` fails with `conflict, invalid, unavailable/no_leader, busy`.
-Time, identifiers and random values are inside the command.
 
 Commands with their fields: [contracts.md](contracts.md) 6.
 
@@ -191,7 +190,7 @@ One chain per fleet, stored with each change; agents chain their own root operat
 | KER-8 | Every waiting or halted order names reason and button |
 | KER-9 | `Unknown` never ends a proposal, succeeds or triggers a change |
 | KER-10 | Same state and command give the same state on every controller |
-| KER-11 | Accepted claims never exceed the budget of a node |
+| KER-11 | Accepted claims never exceed the budget of a node, except by [options.md](options.md) 5 |
 | KER-12 (security) | Changing one audit entry breaks the chain at a head known elsewhere |
 | KER-13 | A hanging order never blocks an update of OpsTend |
 | KER-14 | Under a new history nothing starts or moves while a server of the ledger is neither heard nor declared dead |
