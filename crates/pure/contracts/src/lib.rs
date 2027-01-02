@@ -2,15 +2,18 @@
 
 #![deny(missing_docs)]
 
+pub mod blob;
 pub mod bounded;
 pub mod digest;
 pub mod error;
 mod hex;
 pub mod id;
 pub mod kind;
+pub mod object_kind;
 pub mod observation;
 pub mod opaque;
 pub mod problem;
 pub mod secret;
+pub mod time;
 mod wire;
 pub mod word;
