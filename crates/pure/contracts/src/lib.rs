@@ -2,6 +2,7 @@
 
 #![deny(missing_docs)]
 
+pub mod approval;
 pub mod blob;
 pub mod bounded;
 pub mod canonical;
@@ -14,6 +15,7 @@ mod hex;
 pub mod history;
 pub mod id;
 pub mod kind;
+pub mod ledger;
 pub mod number;
 pub mod object_kind;
 pub mod observation;
@@ -21,6 +23,7 @@ pub mod opaque;
 pub mod problem;
 pub mod purpose;
 pub mod secret;
+pub mod signed;
 pub mod sorted;
 pub mod time;
 pub mod unknown;
