@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Failure",
+  "description": "The one shape of an error over HTTP (application/problem+json).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "title",
+    "status",
+    "kind",
+    "text_id",
+    "params",
+    "undone",
+    "next"
+  ],
+  "properties": {
+    "type": {
+      "description": "URI reference of the problem type.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "title": {
+      "description": "Short English summary of the problem type.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "status": {
+      "description": "HTTP status of the answer.",
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "description": "English explanation of this occurrence. Programs never read it.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "instance": {
+      "description": "URI reference of this occurrence.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "kind": {
+      "$ref": "#/$defs/kind",
+      "description": "What programs read."
+    },
+    "text_id": {
+      "$ref": "#/$defs/text_id",
+      "description": "The text for people."
+    },
+    "params": {
+      "$ref": "#/$defs/params",
+      "description": "The values of its placeholders."
+    },
+    "undone": {
+      "description": "What was undone.",
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "next": {
+      "description": "What comes next.",
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "sub": {
+      "description": "The finer kind.",
+      "type": "string",
+      "maxLength": 64
+    },
+    "order": {
+      "description": "The order it belongs to.",
+      "type": "string",
+      "maxLength": 64
+    },
+    "retry_after": {
+      "description": "Seconds after which a repetition can succeed.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "fields": {
+      "description": "The wrong inputs.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    }
+  },
+  "$defs": {
+    "text_id": {
+      "description": "The id of a text.",
+      "type": "string",
+      "maxLength": 96,
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$"
+    },
+    "params": {
+      "description": "Named values of a text.",
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {
+        "maxLength": 32,
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "message": {
+      "description": "A text with its parameters.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text_id",
+        "params"
+      ],
+      "properties": {
+        "text_id": {
+          "$ref": "#/$defs/text_id",
+          "description": "Which text."
+        },
+        "params": {
+          "$ref": "#/$defs/params",
+          "description": "The values of its placeholders."
+        }
+      }
+    },
+    "kind": {
+      "description": "What programs read.",
+      "type": "string",
+      "enum": [
+        "invalid",
+        "unsupported",
+        "denied",
+        "needs_approval",
+        "not_found",
+        "conflict",
+        "busy",
+        "unavailable",
+        "rejected",
+        "gone",
+        "too_old",
+        "timeout",
+        "aborted",
+        "failed"
+      ]
+    },
+    "field": {
+      "description": "What is wrong with one input.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pointer",
+        "kind",
+        "text_id",
+        "params"
+      ],
+      "properties": {
+        "pointer": {
+          "description": "JSON pointer to the input.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "kind": {
+          "$ref": "#/$defs/kind",
+          "description": "What programs read."
+        },
+        "text_id": {
+          "$ref": "#/$defs/text_id",
+          "description": "The text for people."
+        },
+        "params": {
+          "$ref": "#/$defs/params",
+          "description": "The values of its placeholders."
+        }
+      }
+    }
+  }
+}

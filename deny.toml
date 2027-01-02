@@ -1,0 +1,59 @@
+
+[graph]
+all-features = true
+targets = [                                # add every promised processor here
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+]
+
+[advisories]                               # R-28
+unmaintained = "workspace"
+unsound = "all"
+yanked = "deny"
+unused-ignored-advisory = "deny"
+ignore = []                                # an entry needs id, reason and expiry
+
+[licenses]                                 # R-28
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[licenses.private]
+ignore = true                              # our own crates are not published
+
+[bans]
+multiple-versions = "warn"                 # only the crates below must exist once
+wildcards = "deny"
+allow-wildcard-paths = true
+skip = []
+
+deny = [
+    { crate = "rusqlite", wrappers = ["opstend-store"], reason = "S-1: SQL only in the store crate" },
+    { crate = "ring", reason = "R-25: aws-lc-rs is the only crypto provider" },
+    { crate = "openssl-sys", reason = "R-25: aws-lc-rs is the only crypto provider" },
+    { crate = "native-tls", reason = "R-25: rustls is the only TLS library" },
+    { crate = "async-std", reason = "R-16: Tokio is the only runtime" },
+    # Two versions of these would mean two kinds of the same type or two TLS stacks.
+    { crate = "rustls", deny-multiple-versions = true },
+    { crate = "aws-lc-rs", deny-multiple-versions = true },
+    { crate = "tokio", deny-multiple-versions = true },
+    { crate = "hyper", deny-multiple-versions = true },
+    { crate = "serde_json", deny-multiple-versions = true },
+]
+
+[sources]                                  # R-28
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

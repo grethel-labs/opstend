@@ -1,0 +1,67 @@
+# crates/pure/clippy.toml replaces this file for the pure crates and must contain every entry of this one (R-7).
+
+avoid-breaking-exported-api = false      # nothing is published, so public items are checked too
+too-many-lines-threshold = 60
+too-many-arguments-threshold = 6
+excessive-nesting-threshold = 5
+max-fn-params-bools = 1
+future-size-threshold = 16384
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+await-holding-invalid-types = [
+    { path = "tracing::span::Entered", reason = "R-17: a span guard over .await marks foreign work; use #[instrument] or .instrument()" },
+]
+
+disallowed-methods = [
+    # R-22: time and randomness are inputs
+    { path = "std::time::SystemTime::now", reason = "R-22: take the time from the Clock port" },
+    { path = "std::time::Instant::now", reason = "R-22: take the time from the Clock port" },
+    { path = "tokio::time::Instant::now", reason = "R-22: take the time from the Clock port" },
+    { path = "tokio::time::sleep", reason = "R-22: wait through the Clock port" },
+    { path = "tokio::time::sleep_until", reason = "R-22: wait through the Clock port" },
+    { path = "tokio::time::interval", reason = "R-22: wait through the Clock port" },
+    { path = "std::thread::sleep", reason = "R-18: blocks an async worker; wait through the Clock port" },
+    { path = "uuid::Uuid::new_v4", reason = "R-22: take identifiers from the Ids port", allow-invalid = true },
+    { path = "uuid::Uuid::now_v7", reason = "R-22: take identifiers from the Ids port", allow-invalid = true },
+
+    # R-24: one place starts processes
+    { path = "std::process::Command::new", reason = "R-24: start programs through the process crate" },
+    { path = "tokio::process::Command::new", reason = "R-24: start programs through the process crate" },
+
+    # R-20: every task has an owner
+    { path = "tokio::spawn", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },
+    { path = "tokio::task::spawn", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },
+    { path = "std::thread::spawn", reason = "R-20: use thread::Builder with a name and join it" },
+    { path = "tokio::task::spawn_blocking", reason = "R-18: use the bounded blocking pool" },
+
+    # R-19: every queue has a limit
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "R-19: use mpsc::channel with a limit" },
+    { path = "std::sync::mpsc::channel", reason = "R-19: use sync_channel with a limit" },
+
+    # R-23: configuration is read once at the start
+    { path = "std::env::var", reason = "R-23: read the configuration at the start" },
+    { path = "std::env::var_os", reason = "R-23: read the configuration at the start" },
+    { path = "std::env::vars", reason = "R-23: read the configuration at the start" },
+
+    # R-26: writing and deleting files has one owner
+    { path = "std::fs::write", reason = "R-26: use the atomic writer (temporary file, sync, rename)" },
+    { path = "tokio::fs::write", reason = "R-26: use the atomic writer (temporary file, sync, rename)" },
+    { path = "std::fs::remove_dir_all", reason = "R-26: delete through the owned-path type" },
+    { path = "tokio::fs::remove_dir_all", reason = "R-26: delete through the owned-path type" },
+
+    # R-19: no call without a deadline
+    { path = "reqwest::get", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
+    { path = "reqwest::Client::new", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
+]
+
+disallowed-types = [
+    { path = "serde_json::Value", reason = "R-13: turn JSON into a typed value at the border", allow-invalid = true },
+    { path = "anyhow::Error", reason = "R-11: use the error type of the crate", allow-invalid = true },
+]
+
+# `tokio::select!` is not listed here: Clippy 1.100 reports it inside the macro expansion, and `#[expect]` cannot
+# reach it. The source check `xtask rules` asks for the comment instead (R-16).
