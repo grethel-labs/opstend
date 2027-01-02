@@ -12,6 +12,7 @@ use crate::digest::Digest;
 use crate::failure::Refused;
 use crate::ledger::{EntryBody, EntryHead, LedgerEntry};
 use crate::purpose::{Purpose, with_name};
+use crate::receipt::{Receipt, StepResult};
 use crate::signed::{Format, Signature, Signed};
 
 #[derive(Deserialize)]
@@ -121,6 +122,25 @@ fn signed_objects_have_the_digest_of_the_other_implementation() {
     example::<Example<OrderList>>("approval").checked();
     example::<Example<OnceProof>>("once_proof").checked();
     example::<Example<OnceProof>>("once_proof_command_line").checked();
+    example::<Example<Receipt>>("receipt").checked();
+}
+
+/// A receipt outlives an update and its way back, so nothing of it may get lost.
+#[test]
+fn a_receipt_keeps_a_field_of_a_newer_version_and_the_signature_covers_it() {
+    let receipt = example::<Example<Receipt>>("receipt").checked();
+    let mut text = serde_json::to_value(&receipt).unwrap();
+    text["signed"]["later"] = 1.into();
+    let newer: Signed<Receipt> = serde_json::from_value(text.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&newer).unwrap(), text);
+    assert_ne!(newer.digest(), receipt.digest());
+
+    let failed = serde_json::json!({"kind": "failed", "value": {"kind": "gone", "text_id": "image.gone",
+        "params": {}, "undone": [], "next": [], "later": 1}});
+    text["signed"]["result"] = failed;
+    let failed: Signed<Receipt> = serde_json::from_value(text.clone()).unwrap();
+    assert!(matches!(failed.signed.result, StepResult::Failed(_)));
+    assert_eq!(serde_json::to_value(&failed).unwrap(), text);
 }
 
 #[test]
