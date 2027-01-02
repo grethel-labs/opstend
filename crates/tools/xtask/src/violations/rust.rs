@@ -124,7 +124,8 @@ fn assemble(repo: &Repo, sources: &Tree, name: &str, pass: Pass) -> Result<PathB
     for (path, text) in cases {
         files::write(&folder.join(path.strip_suffix(".in").unwrap_or(path)), text)?;
     }
-    // The settings under test are the ones of this repository, and the crate that holds the secret type.
+    // The settings under test are the ones of this repository, and the crate that holds the secret type with what its
+    // tests read.
     let copied = |p: &str| {
         [
             "clippy.toml",
@@ -134,7 +135,9 @@ fn assemble(repo: &Repo, sources: &Tree, name: &str, pass: Pass) -> Result<PathB
         ]
         .contains(&p)
             || pass == Pass::Compiler
-                && (p.starts_with("crates/pure/contracts/") || p.starts_with("contracts/"))
+                && (p.starts_with("crates/pure/contracts/")
+                    || p.starts_with("contracts/")
+                    || p == "docs/architecture/contracts.md")
     };
     for (path, text) in repo.input.head.iter().filter(|(p, _)| copied(p)) {
         files::write(&folder.join(path), text)?;

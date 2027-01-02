@@ -7,6 +7,7 @@ pub mod blob;
 pub mod bounded;
 pub mod canonical;
 pub mod digest;
+pub mod effect;
 pub mod error;
 #[cfg(test)]
 mod examples;
