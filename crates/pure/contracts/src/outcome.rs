@@ -23,7 +23,8 @@ pub struct Measured {
     pub what: Line,
     /// Who read it.
     pub source: Source,
-    /// When.
+    /// When the leader asked for it, by the clock of the leader. The time that the node reports stands in the
+    /// `Observation`: a clock that runs ahead would make an old value look newer than the change.
     pub at: Time,
 }
 
@@ -33,7 +34,7 @@ pub struct Measured {
 pub struct Changed {
     /// Which object.
     pub target: Target,
-    /// When its last change had ended.
+    /// When its last change had ended, by the clock of the leader.
     pub at: Time,
 }
 

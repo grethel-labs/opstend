@@ -12,7 +12,7 @@ An order ends `succeeded` only with at least one measurement for each target its
 | what | the value read, such as version, answer of the page, rule in force |
 | target | the object it was read at |
 | where from | the server, external system or store that read it |
-| when | after the last change to this target |
+| when | after the last change to this target. Both times come from the clock of the leader; for the measurement it is the moment it asked for it, not the one the server reports |
 
 - **At the target** means where the effect is used: a published name from outside, a permitted way from inside the application, a version as the target reports it, a renamed object in the store.
 - The receipt of the step that made the change is no measurement, nor is the word of a driver about its own success.
