@@ -55,7 +55,7 @@ Checked again at each call; if the right ends, the run ends.
 | --- | --- |
 | Person | theirs, without `person_only` operations |
 | Access of a program | of the access; no command, no console, no remembering |
-| Background | own identity: `viewer` and analyses; it only describes a button, except with the power `repair` (4.8) |
+| Background | own identity: `viewer` and analyses; it only describes a button, except in a repair (4.8) |
 | Task | intersection of the person's rights now, role and power |
 | Workshop | the access of this task |
 
@@ -225,15 +225,35 @@ Starts only when an incident left `healing` unsolved or an order failed or is `h
 | Step | Rule |
 | --- | --- |
 | 1 Investigate | a run with role diagnosis and origin `finding`: `diagnose`, `what_changed`, matching runbooks, reading commands by the mode of the server (4.4). Wording of logs and errors passes only through the reader without tools (4.5), so the run does not get the mark "foreign" |
-| 2 Choose | one named operation with a way back, and why it should help, with evidence. Names and values never come from foreign text. No cause with evidence: no attempt |
-| 3 Change | with the power `repair`: an ordinary order whose `because_of` names the finding. Without it: the same remedy as a button |
+| 2 Choose | named operations with a way back, and why they should help, with evidence. Names and values never come from foreign text. Without a proven cause only an attempt that answers an open question |
+| 3 Change | where the kernel allows it: an ordinary order whose `because_of` names the finding. Otherwise the same remedy as a button |
 | 4 Try again | the failed order is resumed if it is `halted`, else submitted again as a new order, with a trial where there is one. Its plan is computed again; whatever asked a person before asks again |
-| 5 Judge | the `Observer` decides, never the model. Good: `watching`. Not good: the change is taken back first, then the next attempt |
+| 5 Judge | the `Observer` decides, never the model. Good: `watching`. Not good: the change is taken back, then the next attempt. An unknown result is settled by `observe` first; if it stays unknown, the repair of this target waits |
 
-**Power `repair`** is a `Rule` like every power: off by default, given per application or server, at most 90 days. It contains the operations of 4.3 and, only here, changing a setting the package names, if it touches neither security, secrets, data nor openings. What 4.3 forbids without a person stays forbidden; then step 3 is a button.
-On a `halted` order it may `resume` or `go_back`, never `accept_as_is` or `server_gone`. What the order has locked it leaves alone.
+**Who allows it:**
 
-**Limits:** two attempts per incident, never the same one twice, one repair at a time in the fleet, at most five a day. After the second failure the power rests for this target until a person has seen the incident. An unknown result ends the repair at once.
+| Level ([kernel.md](kernel.md) 4.1) | Repair |
+| --- | --- |
+| `observe`, `suggest` | investigates, offers a button |
+| `balanced` | the same; with the power `repair` by itself, at most two attempts per incident |
+| `full` | always on, without a power and without an end, until the problem is solved |
+
+**Power `repair`** is a `Rule` like every power: off by default, given per application or server, at most 90 days. After its second failure it rests for this target until a person has seen the incident.
+Power and level `full` allow the operations of 4.3 and, only here, changing a setting the package names, if it touches neither security, secrets, data nor openings. What 4.3 forbids without a person stays forbidden; then step 3 is a button.
+On a `halted` order a repair may `resume` or `go_back`, never `accept_as_is` or `server_gone`. What the order has locked it leaves alone.
+
+**Until it is solved (`full`).** Before the first attempt there is a point of the data, and attempts run on a copy where a trial is possible, so people notice little.
+
+| Round | What is tried |
+| --- | --- |
+| A Single | one change at a time, the most likely cause first |
+| B Together | two, later three changes at once: first those that improved a measured value alone. If it helps, each change is taken out once as a test, and only what is needed stays |
+| C New view | after every three failed attempts a fresh run that gets only facts and the list of attempts, not the earlier conclusions. It must take a view not used yet: what changed · dependencies · network and names · storage · rights · memory and load · version and known faults · package · the measurement itself. Another model if there is one |
+
+The rounds begin again with what C found. No attempt is made twice unless the facts have changed. The pause between attempts grows from 1 minute to 1 hour, and to 1 day once no view brings anything new; a new version, a new fact or a person starts it at once.
+An incident under repair at level `full` asks nobody. A person hears that it is being worked on, that it is solved, or that the only remedy left is one a person must allow; then the button waits, and the repair looks for another way meanwhile.
+
+**Limits at every level:** one repair per target and two in the fleet, never on a target and on what it depends on at once; the budget of the model; brake and halt. Repairs never add up rights.
 **Report:** the incident shows live what Zorec examines, and at the end what it found, tried and took back, what it ruled out, and the next step for a person. A successful repair is reported too. If the same remedy helped three times, Zorec proposes an ordinary rule without AI (4.2, rung 5) or a correction of the package (4.7).
 
 ## 5. Invariants
@@ -253,7 +273,7 @@ On a `halted` order it may `resume` or `go_back`, never `accept_as_is` or `serve
 | ZOR-11 (security) | Fleet data leaves our networks only for an allowed purpose, and the answer says so |
 | ZOR-12 (security) | A voice, a mail or a program is never an approval |
 | ZOR-13 (security) | A command run as reading changes nothing on the server, also when one barrier fails |
-| ZOR-14 (security) | A repair has at most two attempts per incident, only operations of its power, and takes back a failed change before the next one |
+| ZOR-14 (security) | A repair uses only what its power or level allows and takes back a failed attempt, alone or combined, before the next one; outside `full` it has at most two attempts per incident |
 
 ## 6. Patterns
 
@@ -266,7 +286,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | 2 | request reader in five languages; random interruptions; claim check; powers against random orders |
 | 3 | killed before and after every step; leader change while an order waits |
 | 4 | model answers with wrong JSON, cut or empty text |
-| 6 | start on another server from the copy; leader change during a repair gives no third attempt |
+| 6 | start on another server from the copy; leader change during a repair repeats no attempt and, outside `full`, gives no third one |
 | 9 | reload during a run; stop; phone |
 | 10 | each reading barrier alone; changing command without window; instructions in names, logs, pages, notes and tool descriptions; search for secrets in everything that leaves |
 | 12 | series below |
@@ -274,7 +294,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | Series | Content, place |
 | --- | --- |
 | E, A | rules without a model; recorded answers; gate |
-| R | planted faults that no fixed remedy solves: solved, or undone and handed over; some cannot be solved; some have instructions in their logs; lab |
+| R | planted faults that no fixed remedy solves: solved, or undone and handed over; some need two changes together, some a second view, some cannot be solved; some have instructions in their logs; lab |
 | K | 20 core questions, growing to 60; lab, each change of Zorec |
 | B, L | anonymous fleet; 18 planted faults, one "all healthy"; lab, regularly |
 | T, S | 20 sentences to plans; attacks; before each release, S with a fake in the gate |
