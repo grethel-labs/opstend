@@ -23,6 +23,14 @@ macro_rules! kinds {
         impl KindName {
             /// Every kind, in the order of the declaration.
             pub const ALL: &[Self] = &[$(Self::$name,)+];
+
+            /// The name as it stands in every contract.
+            #[must_use]
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$name => stringify!($name),)+
+                }
+            }
         }
 
         $(
@@ -150,6 +158,10 @@ mod tests {
     fn there_are_35_different_kinds() {
         let names: BTreeSet<&KindName> = KindName::ALL.iter().collect();
         assert_eq!(names.len(), 35);
+        for kind in KindName::ALL {
+            let written = serde_json::to_string(kind).unwrap();
+            assert_eq!(written, format!("\"{}\"", kind.as_str()));
+        }
     }
 
     #[test]
