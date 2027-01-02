@@ -6,6 +6,20 @@
 
 [[place]]
 rule = "R-22"
+file = "crates/base/sys/src/clock.rs"
+exception = "clippy::disallowed_methods"
+count = 3
+reason = "this is the system clock"
+
+[[place]]
+rule = "R-24"
+file = "crates/base/sys/src/process.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "the one place that starts programs"
+
+[[place]]
+rule = "R-22"
 file = "crates/tools/xtask/src/shell/clock.rs"
 exception = "clippy::disallowed_methods"
 count = 2

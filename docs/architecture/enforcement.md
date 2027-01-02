@@ -67,7 +67,7 @@ Proof: **shown** `cargo xtask violations` turns the check red with the settings 
 | R-22 | ban of `SystemTime::now`, `Instant::now` (std, Tokio), `sleep`, `sleep_until`, `interval`, `Uuid::new_v4`, `now_v7` | fast | one line each | shown |
 | R-22 | ban of `interval_at` and of the clocks and random values of chrono, time, jiff, rand | fast | one line each | set; violations to build (N1, with `sys`) |
 | R-23 | ban of `env::var`, `var_os`, `vars` | fast | one line each | shown |
-| R-24 | ban of `Command::new` (std, Tokio); in `sys::process` a list of permitted programs without shells and interpreters | fast | `Command::new("ls")`; program `sh` | shown; the list of programs to build (N1, with the first program) |
+| R-24 | ban of `Command::new` (std, Tokio); in `sys::process` a list of permitted programs without shells and interpreters | fast | `Command::new("ls")`; program `sh` | shown; the list of programs by a test in `sys` |
 | R-25 | rustc `unsafe_code = forbid`, also against `#[expect]`; cargo-deny bans `ring`, `openssl-sys`, `native-tls` | fast | `unsafe` block; dependency on `ring` | shown |
 | R-25 | in `crypto`: Clippy `undocumented_unsafe_blocks`; direct use of aws-lc-rs elsewhere by `xtask layers` | fast | block without comment | shown with stand-ins; the crate `crypto` itself arrives in N0 |
 | R-26 | ban of `fs::write`, `remove_dir_all` (std, Tokio) | fast | one line each | shown |
