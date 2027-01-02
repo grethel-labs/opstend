@@ -103,7 +103,7 @@ pub(super) fn check(input: &Input) -> Vec<Finding> {
     if added && found.is_empty() {
         let foreign = products.iter().filter(|p| !follows.contains(**p));
         found.extend(foreign.map(|file| {
-            let text = "does not belong to the new crate or place that changes a setting here";
+            let text = "does not belong to the crate or place for which a setting changes here";
             Finding::new("P-5", file, 0, text)
         }));
     }
