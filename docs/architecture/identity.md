@@ -24,7 +24,7 @@ Module `identity`.
 
 **Emergency account.** Exactly one, not a `Person`, with a fixed subject. Password, by address, without directory, sign-in service and OpenBao. It cannot be deleted or demoted. Its password is stored as an Argon2id digest that names its parameters.
 
-**Sessions** also survive a restart. Only their digest is stored.
+**Sessions** also survive a restart. Only their digest is stored, never in a backup.
 
 ## 3. Ports
 
