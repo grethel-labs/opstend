@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use opstend_contracts::failure::{Failure, ReadFailure};
+use opstend_contracts::problem::{Problem, ReadProblem};
 use serde::{Deserialize, Serialize};
 
 use super::schema::schemas;
@@ -38,8 +38,8 @@ struct Types {
 
 const TYPES: [Types; 1] = [Types {
     contract: "errors/v2",
-    strict: echo::<Failure>,
-    reading: echo::<ReadFailure>,
+    strict: echo::<Problem>,
+    reading: echo::<ReadProblem>,
 }];
 
 /// A map of free names, which takes any field.
@@ -196,7 +196,7 @@ pub(super) fn check(input: &Input) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use opstend_contracts::failure::Failure;
+    use opstend_contracts::problem::Problem;
 
     use super::{Types, echo, newer};
 
@@ -204,8 +204,8 @@ mod tests {
     fn a_reading_type_that_drops_or_refuses_a_field_is_reported() {
         let strict_twice = Types {
             contract: "x",
-            strict: echo::<Failure>,
-            reading: echo::<Failure>,
+            strict: echo::<Problem>,
+            reading: echo::<Problem>,
         };
         let text = include_str!("../../../../../contracts/errors/v2/good/complete.json");
         let rules: Vec<&str> = newer("a.json", text, &strict_twice)

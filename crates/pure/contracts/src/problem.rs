@@ -5,13 +5,13 @@ mod values;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::bounded::{List, Text};
-use crate::id::OrderId;
+use crate::bounded::{Chars, List};
 use crate::kind::ErrorKind;
 use crate::opaque::{OpaqueFields, Refused};
+use crate::word::TextId;
 
 pub use self::parts::{FieldError, Next, Undone, Who};
-pub use self::values::{HttpStatus, Malformed, Params, TextId};
+pub use self::values::{HttpStatus, Params};
 
 /// The longest URI reference.
 pub const URI_MAX: usize = 200;
@@ -19,8 +19,8 @@ pub const URI_MAX: usize = 200;
 pub const TITLE_MAX: usize = 200;
 /// The longest detail.
 pub const DETAIL_MAX: usize = 2000;
-/// The longest text id.
-pub const TEXT_ID_MAX: usize = 96;
+/// The longest identifier of an order.
+pub const ORDER_MAX: usize = 64;
 /// The most parameters of one text.
 pub const PARAMS_MAX: usize = 16;
 /// The longest parameter name.
@@ -51,7 +51,7 @@ where
 
 /// What went wrong, what was undone and what comes next.
 ///
-/// This is the strict form, which the sender and the examples use. [`ReadFailure`] reads an answer of a newer
+/// This is the strict form, which the sender and the examples use. [`ReadProblem`] reads an answer of a newer
 /// version and keeps what it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -60,14 +60,14 @@ where
     serialize = "X: Serialize + Clone",
     deserialize = "X: Deserialize<'de>"
 ))]
-pub struct Failure<X = Refused> {
+pub struct Problem<X = Refused> {
     /// URI reference of the problem type.
     #[serde(rename = "type")]
     #[cfg_attr(test, schemars(with = "String", length(max = URI_MAX)))]
-    pub type_uri: Text<URI_MAX>,
+    pub type_uri: Chars<URI_MAX>,
     /// Short summary of the problem type.
     #[cfg_attr(test, schemars(with = "String", length(max = TITLE_MAX)))]
-    pub title: Text<TITLE_MAX>,
+    pub title: Chars<TITLE_MAX>,
     /// HTTP status of the answer.
     #[cfg_attr(test, schemars(with = "u16", range(min = 400, max = 599)))]
     pub status: HttpStatus,
@@ -78,7 +78,7 @@ pub struct Failure<X = Refused> {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "String", length(max = DETAIL_MAX)))]
-    pub detail: Option<Text<DETAIL_MAX>>,
+    pub detail: Option<Chars<DETAIL_MAX>>,
     /// URI reference of this occurrence.
     #[serde(
         default,
@@ -86,11 +86,11 @@ pub struct Failure<X = Refused> {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "String", length(max = URI_MAX)))]
-    pub instance: Option<Text<URI_MAX>>,
+    pub instance: Option<Chars<URI_MAX>>,
     /// What programs read.
     pub kind: ErrorKind,
     /// The text for people.
-    #[cfg_attr(test, schemars(with = "String", length(max = TEXT_ID_MAX)))]
+    #[cfg_attr(test, schemars(with = "String", length(max = TextId::MAX)))]
     pub text_id: TextId,
     /// The values of its placeholders.
     #[cfg_attr(test, schemars(with = "std::collections::BTreeMap<String, String>"))]
@@ -108,15 +108,15 @@ pub struct Failure<X = Refused> {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "String", length(max = SUB_MAX)))]
-    pub sub: Option<Text<SUB_MAX>>,
+    pub sub: Option<Chars<SUB_MAX>>,
     /// The order it belongs to.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    #[cfg_attr(test, schemars(with = "String", length(max = crate::id::ID_MAX)))]
-    pub order: Option<OrderId>,
+    #[cfg_attr(test, schemars(with = "String", length(max = ORDER_MAX)))]
+    pub order: Option<Chars<ORDER_MAX>>,
     /// Seconds after which a repetition can succeed.
     #[serde(
         default,
@@ -140,7 +140,7 @@ pub struct Failure<X = Refused> {
 }
 
 /// An answer as a client reads it.
-pub type ReadFailure = Failure<OpaqueFields>;
+pub type ReadProblem = Problem<OpaqueFields>;
 
 #[cfg(test)]
 mod schema_tests;

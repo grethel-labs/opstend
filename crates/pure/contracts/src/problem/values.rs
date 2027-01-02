@@ -4,70 +4,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PARAM_NAME_MAX, PARAM_VALUE_MAX, PARAMS_MAX, TEXT_ID_MAX};
-use crate::kind::ErrorKind;
-
-/// A value that does not have the form of the schema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum Malformed {
-    /// A text id is words of `a-z`, `0-9` and `_`, joined by dots.
-    #[error("not a text id")]
-    TextId,
-    /// Too many parameters, or a name or value that is not allowed.
-    #[error("not a set of text parameters")]
-    Params,
-    /// An HTTP error status is 400 to 599.
-    #[error("not an HTTP error status")]
-    Status,
-}
-
-impl Malformed {
-    /// The error kind of this error.
-    #[must_use]
-    pub fn kind(self) -> ErrorKind {
-        match self {
-            Self::TextId | Self::Params | Self::Status => ErrorKind::Invalid,
-        }
-    }
-}
+use super::{PARAM_NAME_MAX, PARAM_VALUE_MAX, PARAMS_MAX};
+use crate::error::Malformed;
 
 fn is_word(text: &str) -> bool {
     !text.is_empty()
         && text
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-/// The id of a text for people.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct TextId(String);
-
-impl TextId {
-    /// The id as text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for TextId {
-    type Error = Malformed;
-
-    fn try_from(text: String) -> Result<Self, Malformed> {
-        let ok = text.len() <= TEXT_ID_MAX && text.split('.').all(is_word);
-        if ok {
-            Ok(Self(text))
-        } else {
-            Err(Malformed::TextId)
-        }
-    }
-}
-
-impl From<TextId> for String {
-    fn from(id: TextId) -> Self {
-        id.0
-    }
 }
 
 /// The named values of a text.
@@ -94,7 +38,9 @@ impl TryFrom<BTreeMap<String, String>> for Params {
         if ok {
             Ok(Self(map))
         } else {
-            Err(Malformed::Params)
+            Err(Malformed::Form {
+                what: "set of text parameters",
+            })
         }
     }
 }
@@ -117,7 +63,9 @@ impl TryFrom<u16> for HttpStatus {
         if (400..=599).contains(&status) {
             Ok(Self(status))
         } else {
-            Err(Malformed::Status)
+            Err(Malformed::Form {
+                what: "HTTP error status",
+            })
         }
     }
 }

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
-use super::Failure;
+use super::Problem;
 
 /// The parts of a JSON schema that both sides must agree on.
 #[derive(Default, Deserialize)]
@@ -94,6 +94,6 @@ fn facts(schema: &str) -> BTreeSet<String> {
 #[test]
 fn the_rust_type_matches_the_contract() {
     let written = include_str!("../../../../../contracts/errors/v2/schema.json");
-    let generated = serde_json::to_string(&schemars::schema_for!(Failure)).unwrap();
+    let generated = serde_json::to_string(&schemars::schema_for!(Problem)).unwrap();
     assert_eq!(facts(&generated), facts(written));
 }
