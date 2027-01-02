@@ -273,7 +273,7 @@ def newer_data(rt: Runtime, full: Backup) -> Backup | None:
     """The newest data backup made after the whole copy `full` that a node holds."""
     made = [
         b
-        for b in directory_backup._records(rt, directory_backup.WORKLOAD)
+        for b in directory_backup.current_records(rt, directory_backup.WORKLOAD)
         if b.good and b.created_at > full.created_at and directory_backup.held_by(rt, b)
     ]
     return made[0] if made else None

@@ -149,11 +149,20 @@ def held_by(rt: Runtime, record: Backup) -> bool:
     return bool(node.get("host_id")) and node.get("state") == NodeState.HEALTHY
 
 
+def current_records(rt: Runtime, workload: str) -> list[Backup]:
+    """The records of one kind of copy, newest first, without those a copy brought back
+    stands in for. After the loss of a machine a record still names it, and its successor
+    of the same name has none of the files."""
+    found = _records(rt, workload)
+    replaced = {b.fetched_from for b in found if b.fetched_from and b.good and held_by(rt, b)}
+    return [b for b in found if b.id not in replaced]
+
+
 def whole_copies(rt: Runtime) -> list[dict[str, str]]:
     """The copies of the whole state a restore can start from, newest first."""
     return [
         {"id": b.id, "created_at": b.created_at.isoformat()}
-        for b in _records(rt, FULL)
+        for b in current_records(rt, FULL)
         if b.good and held_by(rt, b)
     ]
 

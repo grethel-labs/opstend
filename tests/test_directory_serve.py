@@ -381,3 +381,30 @@ def test_an_installer_without_a_message_is_explained_by_what_it_printed(tmp_path
     )
     assert "resolves to the localhost address" in said
     assert len(said) <= 700
+
+
+# The end of a real installer log of a VM whose name was on the loopback address too
+# (names and addresses changed, the traceback shortened).
+LOOPBACK_LOG = r"""2026-12-31T21:56:46Z INFO Checking DNS domain example.test., please wait ...
+2026-12-31T21:56:46Z DEBUG Name ipa01.example.test resolved to {UnsafeIPAddress('::1'), UnsafeIPAddress('127.0.0.1'), UnsafeIPAddress('10.0.0.20')}
+2026-12-31T21:56:46Z DEBUG   File "/usr/lib/python3.9/site-packages/ipapython/admintool.py", line 219, in execute
+    return_value = self.run()
+  File "/usr/lib/python3.9/site-packages/ipaserver/install/dns.py", line 360, in install_check
+    ip_addresses = get_server_ip_address(hostname, options.unattended,
+  File "/usr/lib/python3.9/site-packages/ipaserver/install/installutils.py", line 531, in get_server_ip_address
+    raise ScriptError()
+
+2026-12-31T21:56:46Z DEBUG The ipa-server-install command failed, exception: ScriptError: 
+2026-12-31T21:56:46Z ERROR The ipa-server-install command failed. See /var/log/ipaserver-install.log for more information
+"""
+
+
+def test_the_real_log_of_an_installer_that_refused_without_a_message(tmp_path, vm):
+    said = _said(
+        tmp_path,
+        LOOPBACK_LOG,
+        "The hostname resolves to the localhost address (127.0.0.1/::1)\n"
+        "The ipa-server-install command failed. See /var/log/ipaserver-install.log\n",
+    )
+    assert "resolves to the localhost address" in said
+    assert "site-packages" not in said

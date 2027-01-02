@@ -4,5 +4,29 @@
   "es": "Una máquina llamada {name} sigue registrada en el clúster. Quítala primero (Clúster y funciones) o da otro nombre a la máquina virtual del Directorio.",
   "fr": "Une machine nommée {name} figure encore dans le cluster. Retirez-la d’abord (Cluster et rôles) ou donnez un autre nom à la VM de l’annuaire.",
   "it": "Una macchina chiamata {name} è ancora registrata nel cluster. Rimuovila prima (Cluster e ruoli) oppure dai un altro nome alla VM della Directory."
+ },
+ "It gets back the Directory as the copy of {when:%Y-%m-%d %H:%M} holds it.": {
+  "de": "Sie bekommt das Directory so zurück, wie es die Kopie vom {when:%Y-%m-%d %H:%M} enthält.",
+  "es": "Recupera el Directory tal como lo contiene la copia del {when:%Y-%m-%d %H:%M}.",
+  "fr": "Elle récupère le Directory tel que le contient la copie du {when:%Y-%m-%d %H:%M}.",
+  "it": "Riceve di nuovo il Directory come lo contiene la copia del {when:%Y-%m-%d %H:%M}."
+ },
+ "Replaces the lost Directory VM {vmid} ({name}).": {
+  "de": "Ersetzt die verlorene Directory-VM {vmid} ({name}).",
+  "es": "Sustituye la VM perdida del Directory {vmid} ({name}).",
+  "fr": "Remplace la VM perdue du Directory {vmid} ({name}).",
+  "it": "Sostituisce la VM persa del Directory {vmid} ({name})."
+ },
+ "The old Directory still runs. Shut down or delete its VM first.": {
+  "de": "Das alte Directory läuft noch. Schalte die VM aus oder lösche sie zuerst.",
+  "es": "El Directory anterior sigue en marcha. Apaga o elimina primero su VM.",
+  "fr": "L'ancien Directory fonctionne encore. Éteignez ou supprimez d'abord sa VM.",
+  "it": "Il vecchio Directory è ancora in funzione. Spegni o elimina prima la sua VM."
+ },
+ "The old Directory's VM (number {vmid}) still exists. Delete it first: started again, it would be a second Directory.": {
+  "de": "Die VM des alten Directorys (Nummer {vmid}) gibt es noch. Lösche sie zuerst: Wieder gestartet wäre sie ein zweites Directory.",
+  "es": "La VM del Directory anterior (número {vmid}) todavía existe. Elimínala primero: si se vuelve a iniciar, habría un segundo Directory.",
+  "fr": "La VM de l'ancien Directory (numéro {vmid}) existe encore. Supprimez-la d'abord : redémarrée, elle formerait un second Directory.",
+  "it": "La VM del vecchio Directory (numero {vmid}) esiste ancora. Eliminala prima: se riavviata, sarebbe un secondo Directory."
  }
 }

@@ -269,8 +269,7 @@ class MakeVm:
         ours = lost and (directory.managed(self.rt) or {}).get("vm") == lost.get("vmid")
         if not ours and directory.selected(self.rt) != "disabled" and directory.address(self.rt):
             return tr(
-                "Another Directory is selected. Turn it off on System services before "
-                "OpsTend makes its own."
+                "Another Directory is selected. OpsTend makes its own only while none is selected."
             )
         if s.server not in {item["node"] for item in servers(self.rt)}:
             return tr("{node} is not a Proxmox VE server OpsTend manages.", node=s.server)
@@ -280,13 +279,60 @@ class MakeVm:
             )
         return None
 
+    async def _really_lost(self, s: Settings) -> dict[str, Any] | None:
+        """The VM that a new one replaces. Its node being removed says nothing about the
+        VM: while it runs, or could be started again, a second Directory of the same name
+        would follow, and both would take writes."""
+        lost = current(self.rt)
+        if not lost:
+            return None
+        asked = {"action": "alive", "vmid": lost["vmid"], "address": lost["network"]}
+        others = [item["node"] for item in servers(self.rt)]
+        for server in dict.fromkeys([s.server, lost["server"], *others]):
+            try:
+                found = await _on_server(self.rt, server, asked, 60)
+            except (JobError, ConnectionError):
+                if server == s.server:  # the VM would be made there
+                    raise
+                continue
+            if found.get("answers"):
+                raise JobError(
+                    tr("The old Directory still runs. Shut down or delete its VM first.")
+                )
+            if found.get("exists"):
+                raise JobError(
+                    tr(
+                        "The old Directory's VM (number {vmid}) still exists. Delete it "
+                        "first: started again, it would be a second Directory.",
+                        vmid=lost["vmid"],
+                    )
+                )
+        return lost
+
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         s = self._settings(params)
         if refused := self._refusal(s):
             raise JobError(refused)
+        lost = await self._really_lost(s)
+        says = []
+        if lost:
+            says.append(
+                tr(
+                    "Replaces the lost Directory VM {vmid} ({name}).",
+                    vmid=lost["vmid"],
+                    name=lost["fqdn"],
+                )
+            )
         if s.restore:
             await directory_realm.confirm(self.rt, s.restore, s.newer_data)
-        return tr(
+            full, data = directory_realm.chosen(self.rt, s.restore, s.newer_data)
+            says.append(
+                tr(
+                    "It gets back the Directory as the copy of {when:%Y-%m-%d %H:%M} holds it.",
+                    when=(data or full).created_at,
+                )
+            )
+        says.append(tr(
             "Create a VM {name} on {server} (bridge {bridge}, {address}, {memory} MB memory, "
             "Rocky Linux 9) and add it as a node without a vote that runs no applications.",
             name=s.fqdn,
@@ -294,13 +340,15 @@ class MakeVm:
             bridge=s.bridge,
             address=s.address,
             memory=s.memory_mb,
-        )
+        ))  # fmt: skip
+        return " ".join(says)
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         s = self._settings(params)
         if refused := self._refusal(s):
             raise JobError(refused)
+        await self._really_lost(s)  # again: it may have been started since the preview
         if s.restore:
             await directory_realm.confirm(rt, s.restore, s.newer_data)
         host_private, host_public = keypair()

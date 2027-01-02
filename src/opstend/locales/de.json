@@ -438,7 +438,7 @@
  "Analyze repository": "Repository analysieren",
  "And you can ask Zorec anywhere.": "Und Zorec kannst du überall fragen.",
  "Anime": "Anime",
- "Another Directory is selected. Turn it off on System services before OpsTend makes its own.": "Ein anderes Directory ist ausgewählt. Schalte es unter Systemdienste ab, bevor OpsTend ein eigenes anlegt.",
+ "Another Directory is selected. OpsTend makes its own only while none is selected.": "Ein anderes Directory ist ausgewählt. OpsTend legt nur dann ein eigenes an, wenn keines ausgewählt ist.",
  "Another adapter is being built. Wait for it or cancel it first.": "Es wird gerade ein anderer Adapter gebaut. Warte darauf oder brich ihn zuerst ab.",
  "Another authority that speaks ACME": "Eine andere Stelle, die ACME spricht",
  "Another host or an external provider": "Anderer Host oder externer Anbieter",

@@ -110,6 +110,8 @@ there, or *never*. A Directory OpsTend does not run is **not** backed up by OpsT
 2. A lost machine is still listed, and one with its name cannot join. **Cluster and
    roles → Remove** it (the list of the Directory's copies stays), then add the new one.
    Do the same for the Directory's old VM before step 4 makes a new one of that name.
+   Delete that VM too if it still exists: OpsTend makes no second Directory while the old
+   address answers or the VM is there, even shut down.
 3. **Settings → Storage → What is there**: **Bring back** the newest copy of *the
    Directory* with the whole state, and the newest data backup made after it. They go to
    one of your nodes; the Directory's VM is never given access to a storage location. Only

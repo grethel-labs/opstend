@@ -8,6 +8,8 @@ Part 8a of docs/design-directory-vm.md. Input is JSON on stdin, `action` one of:
   Prints `{"vmid": …}`.
 - `finish`: after the first boot, take the snippet away again (it holds a private key).
 - `status`: whether the VM exists and runs.
+- `alive`: whether a Directory VM that is held to be lost still is there: its number
+  among the cluster's VMs, and its address (ARP, else its HTTPS and LDAPS ports).
 - `remove`: stop and destroy a VM this command made (tag `opstend-directory`), for the
   job's own undo.
 
@@ -24,6 +26,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -58,7 +61,7 @@ Run = Callable[[list[str]], str]
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "finish", "status", "remove"]
+    action: Literal["create", "finish", "status", "alive", "remove"]
     vmid: int | None = Field(default=None, ge=FIRST_ID, le=LAST_ID)
     fqdn: str = Field(default="", max_length=253)
     bridge: str = Field(default="", max_length=15)
@@ -144,6 +147,8 @@ class Request(BaseModel):
                 raise ValueError("the gateway is not in the address's network")
         elif self.vmid is None:
             raise ValueError(f"{self.action} needs vmid")
+        elif self.action == "alive" and not self.address:
+            raise ValueError("alive needs address")
         return self
 
 
@@ -406,6 +411,35 @@ def status(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid, "exists": True, "state": current.get("status")}
 
 
+Connect = Callable[[str, int], bool]
+
+
+def _connects(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def answers(address: str, run: Run, connect: Connect) -> bool:
+    """Whether a machine has this address now: it answers ARP, even when its firewall
+    drops the ping, or behind a router one of FreeIPA's ports takes a connection."""
+    with contextlib.suppress(subprocess.CalledProcessError):
+        run(["ip", "neigh", "flush", "to", address])
+    with contextlib.suppress(subprocess.CalledProcessError):
+        run(["ping", "-c", "2", "-W", "2", address])
+    if "lladdr" in run(["ip", "neigh", "show", "to", address]):
+        return True
+    return any(connect(address, port) for port in (443, 636))
+
+
+def alive(req: Request, run: Run, connect: Connect) -> dict[str, Any]:
+    vmid = int(req.vmid or 0)
+    address = str(ipaddress.IPv4Interface(req.address).ip)
+    return {"vmid": vmid, "exists": vmid in _ours(run), "answers": answers(address, run, connect)}
+
+
 def remove(req: Request, run: Run) -> dict[str, Any]:
     vmid = int(req.vmid or 0)
     if vmid in _ours(run):
@@ -424,6 +458,7 @@ def handle(
     run: Run = _run,
     read_meminfo: Callable[[], str] = _meminfo,
     read_resolv: Callable[[], str] = _resolv_conf,
+    connect: Connect = _connects,
 ) -> dict[str, Any]:
     req = req.checked()
     if req.action == "create":
@@ -432,6 +467,8 @@ def handle(
         return finish(req, run)
     if req.action == "status":
         return status(req, run)
+    if req.action == "alive":
+        return alive(req, run, connect)
     return remove(req, run)
 
 
