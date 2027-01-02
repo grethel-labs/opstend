@@ -21,6 +21,7 @@ pub mod opaque;
 pub mod problem;
 pub mod purpose;
 pub mod secret;
+pub mod sorted;
 pub mod time;
 pub mod unknown;
 mod wire;

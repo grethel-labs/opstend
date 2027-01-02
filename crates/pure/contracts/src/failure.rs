@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bounded::List;
+use crate::error::Malformed;
 use crate::kind::ErrorKind;
 use crate::object_kind::Target;
 use crate::opaque::OpaqueFields;
@@ -99,6 +100,26 @@ pub struct Refused {
     /// The finer kind.
     #[serde(default, with = "opt", skip_serializing_if = "Option::is_none")]
     pub sub: Option<Word>,
+}
+
+impl Refused {
+    /// A signature does not fit what it stands under.
+    #[must_use]
+    pub fn signature() -> Self {
+        Self {
+            kind: ErrorKind::Rejected,
+            sub: Some(crate::word!("signature")),
+        }
+    }
+}
+
+impl From<Malformed> for Refused {
+    fn from(malformed: Malformed) -> Self {
+        Self {
+            kind: malformed.kind(),
+            sub: None,
+        }
+    }
 }
 
 #[cfg(test)]
