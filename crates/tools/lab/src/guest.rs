@@ -143,6 +143,8 @@ impl<'a> Guest<'a> {
         let program = self
             .client("/usr/bin/ssh", 1800)
             .args(["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2"])
+            // The lost connection is expected; ssh need not say it.
+            .args(["-o", "LogLevel=QUIET"])
             .arg(&self.target)
             .arg(command);
         self.runner.start(&program, reports)
