@@ -22,5 +22,6 @@ pub mod problem;
 pub mod purpose;
 pub mod secret;
 pub mod time;
+pub mod unknown;
 mod wire;
 pub mod word;

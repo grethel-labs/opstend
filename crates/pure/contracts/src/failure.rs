@@ -5,14 +5,17 @@ use serde::{Deserialize, Serialize};
 use crate::bounded::List;
 use crate::kind::ErrorKind;
 use crate::object_kind::Target;
+use crate::opaque::OpaqueFields;
 pub use crate::problem::{MESSAGES_MAX, Params, Who};
 use crate::time::Seconds;
 use crate::wire::opt;
 use crate::word::{TextId, Word};
 
 /// What went wrong, what was undone and what comes next.
+///
+/// Receipts and the answers of an agent carry it. During an update the other side may be newer, so unknown
+/// fields are kept and not refused (C-3): a refused receipt would leave its step open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Failure {
     /// What programs read.
     pub kind: ErrorKind,
@@ -30,6 +33,9 @@ pub struct Failure {
     /// After how long a repetition can succeed.
     #[serde(default, with = "opt", skip_serializing_if = "Option::is_none")]
     pub retry_after_s: Option<Seconds>,
+    /// Fields of a newer version. They are kept, because the signature of a receipt covers them.
+    #[serde(flatten)]
+    pub unknown: OpaqueFields,
 }
 
 impl Failure {
@@ -44,13 +50,13 @@ impl Failure {
             undone: List::default(),
             next: List::default(),
             retry_after_s: None,
+            unknown: OpaqueFields::default(),
         }
     }
 }
 
 /// Something that was taken back, or that stayed changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Undone {
     /// Which text.
     pub text_id: TextId,
@@ -58,11 +64,13 @@ pub struct Undone {
     pub params: Params,
     /// `false` names something that stayed changed.
     pub complete: bool,
+    /// Fields of a newer version. They are kept, because the signature of a receipt covers them.
+    #[serde(flatten)]
+    pub unknown: OpaqueFields,
 }
 
 /// One way out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Next {
     /// Who can take it.
     pub who: Who,
@@ -76,6 +84,9 @@ pub struct Next {
     /// What the operation is for.
     #[serde(default, with = "opt", skip_serializing_if = "Option::is_none")]
     pub target: Option<Target>,
+    /// Fields of a newer version. They are kept, because the signature of a receipt covers them.
+    #[serde(flatten)]
+    pub unknown: OpaqueFields,
 }
 
 /// A check said no. It has no text, because the caller knows what was checked.
@@ -102,6 +113,17 @@ mod tests {
         let read: Failure = comes_back(text);
         assert_eq!(read, Failure::new(ErrorKind::Gone, read.text_id.clone()));
         refuses::<Failure>(r#"{"kind":"gone","text_id":"image.gone","params":{},"undone":[]}"#);
+    }
+
+    #[test]
+    fn a_field_of_a_newer_version_is_kept_at_every_place() {
+        let text = concat!(
+            r#"{"kind":"failed","text_id":"a.b","params":{},"#,
+            r#""undone":[{"text_id":"a.c","params":{},"complete":true,"later":1}],"#,
+            r#""next":[{"who":"system","text_id":"a.d","params":{},"later":[2]}],"later":{"x":3}}"#
+        );
+        let read: Failure = comes_back(text);
+        assert!(!read.unknown.is_empty());
     }
 
     #[test]
