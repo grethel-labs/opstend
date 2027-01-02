@@ -111,3 +111,68 @@ fn a_removed_name_comes_back_without_a_folder_sync() {
             .all(|left| left.read("d/state").is_none())
     );
 }
+
+#[test]
+fn a_writer_that_swallows_the_failed_folder_sync_is_caught() {
+    let seen = found_after(|fs| {
+        write_new(fs, Skipped::FolderSync)?;
+        match fs.sync_folder("d") {
+            Ok(()) | Err(FsError::Off) => Ok(()),
+            Err(other) => Err(other),
+        }
+    });
+    assert!(seen.contains(&(true, some(b"old"))), "{seen:?}");
+}
+
+#[test]
+fn of_two_unsynced_files_the_second_can_survive_alone() {
+    let mut fs = CrashFs::new();
+    for name in ["d/journal", "d/data"] {
+        fs.create(name).unwrap();
+    }
+    fs.sync_folder("d").unwrap();
+    fs.append("d/journal", b"entry").unwrap();
+    fs.append("d/data", b"value").unwrap();
+    let seen = contents(&fs, ["d/journal", "d/data"]);
+    assert!(seen.contains(&[some(b""), some(b"value")]), "{seen:?}");
+    assert!(seen.contains(&[some(b"entry"), some(b"")]), "{seen:?}");
+}
+
+#[test]
+fn a_rename_leaves_the_old_name_or_the_new_one_never_neither() {
+    for folder_synced_first in ["a", "b"] {
+        let mut fs = CrashFs::new();
+        fs.create("a/x").unwrap();
+        fs.sync_folder("a").unwrap();
+        fs.rename("a/x", "b/x").unwrap();
+        let neither = |fs: &CrashFs| {
+            fs.survivors()
+                .iter()
+                .any(|left| left.names().next().is_none())
+        };
+        assert!(!neither(&fs));
+        fs.sync_folder(folder_synced_first).unwrap();
+        assert!(!neither(&fs), "{folder_synced_first}");
+    }
+}
+
+#[test]
+fn all_new_names_but_one_can_survive() {
+    let mut fs = CrashFs::new();
+    for name in ["d/a", "d/b", "d/c"] {
+        fs.create(name).unwrap();
+    }
+    let all_but_b = fs
+        .survivors()
+        .iter()
+        .any(|left| left.names().collect::<Vec<_>>() == ["d/a", "d/c"]);
+    assert!(all_but_b);
+}
+
+fn contents(fs: &CrashFs, names: [&str; 2]) -> BTreeSet<[Option<Vec<u8>>; 2]> {
+    let read = |left: &CrashFs, name| left.read(name).map(<[u8]>::to_vec);
+    fs.survivors()
+        .iter()
+        .map(|left| names.map(|name| read(left, name)))
+        .collect()
+}

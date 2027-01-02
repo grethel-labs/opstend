@@ -29,6 +29,8 @@ pub struct CrashFs {
     names: BTreeMap<String, usize>,
     /// The names that are certain to survive.
     kept: BTreeMap<String, usize>,
+    /// Renames that no folder sync made certain: both names change together or not at all.
+    renames: Vec<[String; 2]>,
     changes: u64,
     cut_at: Option<u64>,
 }
@@ -111,6 +113,7 @@ impl CrashFs {
             .remove(from)
             .ok_or_else(|| FsError::NotFound(from.to_owned()))?;
         self.names.insert(to.to_owned(), at);
+        self.renames.push([from.to_owned(), to.to_owned()]);
         Ok(())
     }
 
@@ -132,9 +135,12 @@ impl CrashFs {
     /// [`FsError::Off`].
     pub fn sync_folder(&mut self, folder: &str) -> Result<(), FsError> {
         self.change()?;
-        self.kept.retain(|path, _| folder_of(path) != folder);
-        let here = self.names.iter().filter(|(p, _)| folder_of(p) == folder);
-        self.kept.extend(here.map(|(p, at)| (p.clone(), *at)));
+        // A rename is one change: syncing one of its folders makes both names certain.
+        for group in self.pending() {
+            if group.iter().any(|path| folder_of(path) == folder) {
+                self.commit(&group);
+            }
+        }
         Ok(())
     }
 
