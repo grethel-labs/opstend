@@ -8,7 +8,7 @@ One flow covers move, update, restore, install and runtime change, so the order 
 
 ## 2. Objects
 
-The engine owns no object, only the type of the field `Order.run`, which the kernel stores.
+The engine owns only the type of `Order.run`, which the kernel stores.
 
 | `OrderRun` field | Meaning |
 | --- | --- |
@@ -63,7 +63,7 @@ A flow has at most one `turning` step. Before it all steps are `reversible`, aft
 | `how` | Evidence | Valid only if |
 | --- | --- | --- |
 | `exited` | receipt of the server that held the epoch, also for an instance that never started | "epoch ended" was in its journal before |
-| `powered_off` | receipt of the host, or the power control of the machine, read back as off | autostart is off or the server is fenced |
+| `powered_off` | receipt of the host, naming the machine by its mark, or the power control of the machine, read back as off | autostart is off or the server is fenced |
 | `lease_expired` | lease record of the leader ([agent.md](agent.md) 4.5) | the instance had a lease, and its server has confirmed the present history |
 | `declared_dead` | approval of a person naming the server | the same order closes the server's ledger entry and revokes its certificate; on return it may only be taken apart |
 
@@ -80,7 +80,7 @@ For storage shared by several servers, `exited` and `declared_dead` are not enou
 
 The store, `AgentLink` with `ask`, `run`, `cancel`, `close_order`, and planners of the modules; planners fill the steps and never send.
 
-**Shell loop:** `next` → store the intent → send → `record` → store. After a restart or change of leader it first sends `Ask` for every intent without an answer.
+**Shell loop:** `next` → store the intent → send → `record` → store. After a restart or change of leader it first sends `Ask` for every intent without an answer, **at once**, where the application stands still first, and again every 5 s for a minute.
 
 ### 3.3 How answers are treated
 
@@ -113,6 +113,7 @@ Before the direction changes, the open step is settled: `done`, `never_received`
 | Phase | Step: operation (target) | Repeat | Undone by |
 | --- | --- | --- | --- |
 | **1 Fetch** | `claim_memory` (kernel) | `safe` | release claim |
+| | own machine only: `machine.create`, `machine.join` (its host), [machines.md](machines.md) 2 | `read_first` | `machine.remove` |
 | | `image.fetch` for new **and** old version (new) | `safe` | – |
 | | `secrets.grant`, `net.prepare`, `instance.prepare` (new) | `safe` | remove what this order created |
 | | `volume.precopy`, repeated at most 5 times (new) | `safe` | drop copy |
@@ -151,7 +152,7 @@ Before phase 8 only checks wrote there. Data that people wrote, as in a `branch`
 | Start, restart, forced restart | 3 to 6, 8 | the same instance; stop, prove, grant epoch + 1, start |
 | Single file | 1, then write beside and exchange | the application keeps running where the package allows it |
 | Start elsewhere | 1, 4, 5, 6, 7, 8 | no old server to ask; proof by power, lease or declaration; data by `backup.load` from the newest verified state or from a running copy, and the loss is in the preview. Way back: holder `none`, `last_holder` stays remembered with its data, and a button starts it there again |
-| Promote a pilot | 1, 5 (`NoHolder`), 7, 8, 9 | the same release with the same digests is taken over, not rebuilt |
+| Promote a pilot | 1, 5 (`NoHolder`), 7, 8, 9 | the same release with the same digests is taken over, not rebuilt; the preview offers the address it will have |
 
 How old data stays untouched in phase 5 is chosen in the preview: `clone`, `copy`, or `in_place` after a verified backup point (then the way back restores the point and takes as long).
 If the outer machine is lost too, making a new one is a sub-order before phase 1.
@@ -183,7 +184,7 @@ The suite drives the real engine against a fake world. Before a release it enume
 | Answers | `running`, `unclear`, `observe` unknown |
 | Person | writes between all steps; cancels at every step; forces a restart while the order is halted; declares a server gone |
 | Agent | its state is set back, its journal damaged |
-| Others | restart of any server at any step; separate gateway server; a second order on the same servers; the application writes while being stopped |
+| Others | `old` and `new` on one server, with the same ports; an older agent; restart of any server at any step; separate gateway server; a second order on the same servers; the application writes while being stopped |
 
 It fails if one of these is violated:
 
@@ -211,6 +212,7 @@ The suite must find these planted faults: data before proof · return after the 
 | FLO-9 (security) | A proof from a person is bound to content, server and random value, and is used once |
 | FLO-10 | The build fails if a registered flow has not passed the crash suite |
 | FLO-11 | After `never_received` or the end of an order, none of its older messages acts |
+| FLO-12 | Before the first step with `in_use`, every server has accepted its whole `NodeOrder`, back steps too; one that is too old stops the order while nothing has changed |
 
 ## 6. Patterns
 
@@ -223,7 +225,7 @@ P2 · P3 · P6 · P9 · P11 · P17 of [patterns.md](patterns.md).
 | 2 | any answer sequence keeps FLO-4 to FLO-6; `record` twice with the same answer |
 | 3 | 4.5 for every registered flow |
 | 4 | stored runs of the previous version continue |
-| 6 | real store and three controllers: leader killed at every intent |
+| 6 | real store and three controllers: leader killed at every intent; the new one asks within 5 s of its election, and starts nothing before the last command ended |
 | 7, 8 | move and update on real runtimes with power cut in each phase |
 | 13 | planted faults of 4.5; mutations of engine code |
 

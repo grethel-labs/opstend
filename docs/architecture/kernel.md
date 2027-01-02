@@ -121,7 +121,7 @@ Rules need `auto`; programs and Zorec need a click, or a rule whose `holder` the
 
 Locks are `alone` or `shared` along Site → Node → Machine → Application → Volume, taken together in `start_order`. A waiting order holds none. Orders of a person go before those of automation.
 A person may force a restart or update past a lock by an order that names every order it cuts off. The entry that starts it ends the others and takes their locks. Its first step has their servers close those orders ([flow.md](flow.md) 2.2); then it stops the **present** holder anew and grants a new epoch.
-Reconciliation runs on the leader, on changes and every 10 to 60 minutes, from the full state. At most 2 actions run per node, 4 per site, 16 in total; protection and recovery go first. A new leader listens 90 seconds before it judges.
+Reconciliation runs on the leader, on changes and every 10 to 60 minutes, from the full state. At most 2 actions run per node, 4 per site, 16 in total; protection and recovery go first. A new leader listens 90 seconds before it reconciles; open orders go on at once.
 
 ### 4.3 Epoch, term, history
 
