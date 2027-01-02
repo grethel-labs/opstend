@@ -65,6 +65,8 @@ pub enum SysError {
     FileTooLarge { path: PathBuf, max: u32 },
     #[error("{} belongs to somebody else", path.display())]
     NotOurs { path: PathBuf },
+    #[error("these tasks did not end when asked: {}", names.join(", "))]
+    TasksLeft { names: Vec<&'static str> },
     #[error("{left} processes of {program} do not end")]
     StillRunning { program: &'static str, left: usize },
 }
@@ -87,6 +89,7 @@ impl SysError {
             | Self::TooMuchOutput { .. }
             | Self::FileTooLarge { .. }
             | Self::NotOurs { .. }
+            | Self::TasksLeft { .. }
             | Self::StillRunning { .. } => ErrorKind::Failed,
         }
     }
