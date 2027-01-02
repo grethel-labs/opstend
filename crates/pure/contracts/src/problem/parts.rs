@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{OPERATION_MAX, POINTER_MAX, Params, TARGET_MAX, TextId, present};
-use crate::bounded::Text;
+use super::{OPERATION_MAX, POINTER_MAX, Params, TARGET_MAX, present};
+use crate::bounded::Chars;
 use crate::kind::ErrorKind;
 use crate::opaque::Refused;
+use crate::word::TextId;
 
 /// Something that was taken back, or that stayed changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,7 +14,7 @@ use crate::opaque::Refused;
 #[cfg_attr(test, schemars(deny_unknown_fields, rename = "Undone"))]
 pub struct Undone<X = Refused> {
     /// Which text.
-    #[cfg_attr(test, schemars(with = "String", length(max = super::TEXT_ID_MAX)))]
+    #[cfg_attr(test, schemars(with = "String", length(max = TextId::MAX)))]
     pub text_id: TextId,
     /// The values of its placeholders.
     #[cfg_attr(test, schemars(with = "std::collections::BTreeMap<String, String>"))]
@@ -49,7 +50,7 @@ pub struct Next<X = Refused> {
     /// Who can take it.
     pub who: Who,
     /// Which text.
-    #[cfg_attr(test, schemars(with = "String", length(max = super::TEXT_ID_MAX)))]
+    #[cfg_attr(test, schemars(with = "String", length(max = TextId::MAX)))]
     pub text_id: TextId,
     /// The values of its placeholders.
     #[cfg_attr(test, schemars(with = "std::collections::BTreeMap<String, String>"))]
@@ -61,7 +62,7 @@ pub struct Next<X = Refused> {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "String", length(max = OPERATION_MAX)))]
-    pub operation: Option<Text<OPERATION_MAX>>,
+    pub operation: Option<Chars<OPERATION_MAX>>,
     /// What the operation is for.
     #[serde(
         default,
@@ -69,7 +70,7 @@ pub struct Next<X = Refused> {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "String", length(max = TARGET_MAX)))]
-    pub target: Option<Text<TARGET_MAX>>,
+    pub target: Option<Chars<TARGET_MAX>>,
     /// Fields of a newer version.
     #[serde(flatten)]
     #[cfg_attr(test, schemars(skip))]
@@ -83,11 +84,11 @@ pub struct Next<X = Refused> {
 pub struct FieldError<X = Refused> {
     /// JSON pointer to the input.
     #[cfg_attr(test, schemars(with = "String", length(max = POINTER_MAX)))]
-    pub pointer: Text<POINTER_MAX>,
+    pub pointer: Chars<POINTER_MAX>,
     /// What programs read.
     pub kind: ErrorKind,
     /// The text for people.
-    #[cfg_attr(test, schemars(with = "String", length(max = super::TEXT_ID_MAX)))]
+    #[cfg_attr(test, schemars(with = "String", length(max = TextId::MAX)))]
     pub text_id: TextId,
     /// The values of its placeholders.
     #[cfg_attr(test, schemars(with = "std::collections::BTreeMap<String, String>"))]
