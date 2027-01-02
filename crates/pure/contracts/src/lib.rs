@@ -22,6 +22,7 @@ pub mod object_kind;
 pub mod observation;
 pub mod opaque;
 pub mod problem;
+pub mod proof;
 pub mod purpose;
 pub mod receipt;
 pub mod secret;
