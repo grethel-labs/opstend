@@ -79,6 +79,11 @@ pub enum SysError {
         #[source]
         source: regex::Error,
     },
+    #[error("this process has a log already")]
+    LogInstalled {
+        #[source]
+        source: tracing::subscriber::SetGlobalDefaultError,
+    },
     #[error("{left} processes of {program} do not end")]
     StillRunning { program: &'static str, left: usize },
 }
@@ -105,6 +110,7 @@ impl SysError {
             | Self::TooManySecrets { .. }
             | Self::Values { .. }
             | Self::Form { .. }
+            | Self::LogInstalled { .. }
             | Self::StillRunning { .. } => ErrorKind::Failed,
         }
     }

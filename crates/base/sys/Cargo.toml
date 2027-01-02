@@ -16,10 +16,13 @@ futures-util.workspace = true
 opstend-contracts.workspace = true
 regex.workspace = true
 rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
 opstend-testkit.workspace = true

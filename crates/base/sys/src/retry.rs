@@ -8,6 +8,7 @@ use opstend_contracts::time::Time;
 
 use crate::clock::{Clock, Moment};
 use crate::ids::{Ids, random};
+use crate::log::causes;
 
 /// When to try again, and when to leave the target alone.
 #[derive(Debug, Clone, Copy)]
@@ -133,7 +134,7 @@ impl Repeater {
         match random::<1>(&*self.ids) {
             Ok([chance]) => pause / 2 + pause / 2 * u32::from(chance) / 255,
             Err(error) => {
-                tracing::warn!(%error, "a pause has its full length");
+                tracing::warn!(error = %causes(&error), "a pause has its full length");
                 pause
             }
         }

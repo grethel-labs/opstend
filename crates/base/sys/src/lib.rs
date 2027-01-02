@@ -5,6 +5,7 @@ pub mod error;
 pub mod files;
 pub mod ids;
 pub mod lanes;
+pub mod log;
 pub mod pool;
 pub mod process;
 pub mod redact;
