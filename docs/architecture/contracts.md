@@ -71,7 +71,7 @@ Every signed type also has the fields `format` and `fleet`; `format` accepts its
 **Unknown fields** are refused in what a person or leader signs. `EntryHead`, `EntryBody`, `Receipt` and `Failure` with what they hold keep them in `unknown`, so digests still fit after an update or its way back. Such a field is passed on and never changes a decision.
 A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is the one inside. `Problem.next` is a `NonEmpty<Next>`, a list that cannot be built without an entry; `Failure.next` may be empty.
 `Fork` means equal counter and other digest. It is never treated as less or greater.
-`Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<Spec, Status>` per kind, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`, `declares_dead(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
+`Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<K>` per kind that has a form; it writes `kind`, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`, `declares_dead(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
 **JSON:** structs are objects with `snake_case` names, and fields of the types `Seconds` and `Bytes` end in `_s` and `_bytes`. Enums without fields are texts. Enums with fields are objects with the variant in `kind` (C-2); a single unnamed value stands in `value`, such as `{"kind": "node", "value": "…"}`. So no variant has a field of its own called `kind`. `Option` is left out when empty.
 
 ## 2. Objects, changes, orders
@@ -79,8 +79,8 @@ A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is th
 ### 2.1 Object head
 
 ```rust
-pub struct Object<S, T> { kind: KindName, name: Name, uid: Uid<S>, revision: Revision, generation: u64, parent: Option<Target>,
-    managed_by: Option<Target>, spec: S, status: T, binding: Option<Binding>, deleting: Option<OrderId>, holds: Vec<Hold>, unknown: OpaqueFields }
+pub struct Object<K> { name: Name, uid: Uid<K>, revision: Revision, generation: u64, parent: Option<Target>,
+    managed_by: Option<Target>, spec: K::Spec, status: K::Status, binding: Option<Binding>, deleting: Option<OrderId>, holds: Vec<Hold>, unknown: OpaqueFields }
 pub struct Binding { system: Uuid7, native_id: String, mark: Mark }
 pub struct Mark { fleet: FleetId, owner: Target, created_by: OrderId }
 pub struct VolumeMark { mark: Mark, volume: VolumeId, package: String, class: DataClass, epoch: Epoch }   // DataClass: Keep | Download | Cache; storage.md 2.1
@@ -210,7 +210,7 @@ impl StopProof { pub fn verify(evidence: &StopEvidence, by: &dyn Verifier, expec
 pub struct Flow { name: Word, version: u16, arrange: fn(&Plan) -> R<Plan> }   // checks that the plan has the steps of this flow in order
 pub fn start(flow: &Flow, order: OrderId, plan: &Plan, now: Time) -> R<OrderRun>;
 pub fn next(run: &OrderRun, now: Time) -> Action;
-pub enum Action { Ask(StepKey, u64), Send(StepCall), Commit(Command), Wait(WaitFor, Option<Time>), Halt(Failure, Vec<Button>), End(Outcome) }
+pub enum Action { Ask(StepKey, u64), Send(StepCall), Commit(Operation), Wait(WaitFor, Option<Time>), Halt(Failure, Vec<Button>), End(Outcome) }
 pub fn record(run: OrderRun, key: &StepKey, answer: StepAnswer, now: Time) -> OrderRun;
 pub fn request(run: OrderRun, what: Request) -> R<OrderRun>;   // Cancel | Resume | GoBack | ServerGone(StopEvidence) | AcceptAsIs
 pub fn flows() -> &'static [Flow];

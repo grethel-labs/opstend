@@ -37,7 +37,7 @@ macro_rules! kinds {
             $(#[$doc])*
             ///
             /// This type has no values; it only tells identifiers and objects apart.
-            #[derive(Debug)]
+            #[derive(Debug, Clone, Copy, PartialEq, Eq)]
             pub enum $name {}
 
             impl Kind for $name {
