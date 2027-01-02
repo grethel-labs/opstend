@@ -1,7 +1,9 @@
 [package]
 name = "opstend-crypto"
 
-[lints.rust]
-unsafe_code = "allow"
+[lints]
+workspace = true
 
 [dependencies]
+aws-lc-rs = "1"
+age = "1"

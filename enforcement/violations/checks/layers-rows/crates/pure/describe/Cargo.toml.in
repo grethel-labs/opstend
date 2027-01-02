@@ -5,4 +5,4 @@ name = "opstend-describe"
 workspace = true
 
 [dependencies]
-opstend-store = "1"
+opstend-flow = "1"

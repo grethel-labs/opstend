@@ -5,6 +5,8 @@ mod checks;
 mod contracts;
 mod finding;
 mod layers;
+#[cfg(test)]
+mod ordinary;
 mod pr;
 mod public;
 mod repo;
@@ -24,7 +26,7 @@ use crate::repo::Repo;
 use crate::shell::out;
 
 const USAGE: &str =
-    "usage: cargo xtask <fast|all|violations|rules|layers|contracts|texts|words|public|pr>
+    "usage: cargo xtask <fast|all|violations|rules|layers|contracts|texts|words|public|release|pr>
   --base <rev>      compare with the merge base of <rev> (default: origin/next, if it exists)
   --changed <rev>   fast only: run what the changes since <rev> affect; implies --base
   --part <part>     fast only: rust, web or repo";

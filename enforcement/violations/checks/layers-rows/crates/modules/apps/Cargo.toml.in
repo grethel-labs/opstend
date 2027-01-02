@@ -1,8 +1,0 @@
-[package]
-name = "opstend-apps"
-
-[lints]
-workspace = true
-
-[dependencies]
-opstend-net = "1"

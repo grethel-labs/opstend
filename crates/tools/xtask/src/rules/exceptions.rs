@@ -215,33 +215,18 @@ fn compare(list: &List, counts: &BTreeMap<Key, usize>) -> Vec<Finding> {
     found
 }
 
-/// Debt may only shrink. A new place comes in a change of its own.
-fn against_base(list: &List, base: &List, changed: &[String]) -> Vec<Finding> {
-    let mut found = Vec::new();
+/// Debt may only shrink. Whether a new place may come with the change is P-5.
+fn against_base(list: &List, base: &List) -> Vec<Finding> {
     let old_debt = by_key(&base.debt);
-    for (key, entry) in by_key(&list.debt) {
-        if entry.count > old_debt.get(&key).map_or(0, |e| e.count) {
-            found.push(Finding::new(
-                "G-4",
-                LIST,
-                0,
-                format!("{}: debt may only get shorter", key.0),
-            ));
-        }
-    }
-    let old_places = by_key(&base.place);
-    let grew = by_key(&list.place)
-        .iter()
-        .any(|(key, entry)| entry.count > old_places.get(key).map_or(0, |e| e.count));
-    if grew && changed.iter().any(|path| !path.starts_with("enforcement/")) {
-        found.push(Finding::new(
-            "G-4",
-            LIST,
-            0,
-            "a new place comes in a pull request of its own",
-        ));
-    }
-    found
+    let grown = by_key(&list.debt)
+        .into_iter()
+        .filter(|(key, entry)| entry.count > old_debt.get(key).map_or(0, |e| e.count));
+    grown
+        .map(|(key, _)| {
+            let text = format!("{}: debt may only get shorter", key.0);
+            Finding::new("G-4", LIST, 0, text)
+        })
+        .collect()
 }
 
 #[derive(Default, Deserialize)]
@@ -307,9 +292,7 @@ pub(crate) fn check(input: &Input) -> Vec<Finding> {
     used.findings
         .extend(deny_skips(&input.head, &list, &input.today));
     match input.base.as_ref().map(parse) {
-        Some(Ok(Some(base))) => used
-            .findings
-            .extend(against_base(&list, &base, &input.changed)),
+        Some(Ok(Some(base))) => used.findings.extend(against_base(&list, &base)),
         Some(Err(error)) => used.findings.push(Finding::new("G-4", LIST, 0, error)),
         Some(Ok(None)) | None => {}
     }

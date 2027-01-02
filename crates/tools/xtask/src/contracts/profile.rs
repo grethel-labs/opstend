@@ -21,8 +21,9 @@ fn open_object(node: &Schema) -> Option<&'static str> {
                 && node
                     .property_names
                     .as_ref()
-                    .is_some_and(|n| n.max_length.is_some());
-            (!bounded).then_some("a map has maxProperties and propertyNames.maxLength")
+                    .is_some_and(|n| n.max_length.is_some() && n.pattern.is_some());
+            (!bounded)
+                .then_some("a map has maxProperties, and propertyNames with maxLength and pattern")
         }
         (Some(Additional::Typed(_) | Additional::Allowed(true)) | None, true) => {
             Some("an object is closed: additionalProperties false")
@@ -71,6 +72,14 @@ fn other_rules(node: &Schema) -> Vec<&'static str> {
     };
     if !node.one_of.iter().all(tagged) {
         found.push("a choice has the field `kind`");
+    }
+    let values = node.values();
+    if !node
+        .capabilities
+        .keys()
+        .all(|v| values.contains(v.as_str()))
+    {
+        found.push("x-capability names a value that is not a choice");
     }
     if node.properties.values().any(|p| p.description.is_none()) {
         found.push("every field has a description");

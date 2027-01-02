@@ -46,6 +46,7 @@ fn findings(check: &str, case: &Tree, input: &Input) -> Result<Vec<Finding>, Str
         "layers" => layers::check(input),
         "contracts" => contracts::check(input),
         "texts" => texts::check(input),
+        "release" => texts::release(input),
         "words" => words::check(input),
         "public" => public::check(input, &public::names(case.get("names").unwrap_or_default())),
         "pr" => {

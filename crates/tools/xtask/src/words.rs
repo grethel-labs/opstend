@@ -53,7 +53,13 @@ pub(crate) fn check(input: &Input) -> Vec<Finding> {
     };
     let mut found = Vec::new();
     for (folder, path, schema) in schemas(&input.head) {
-        let Ok(schema) = schema else { continue };
+        let schema = match schema {
+            Ok(schema) => schema,
+            Err(error) => {
+                found.push(Finding::new("G-2", &path, 0, error));
+                continue;
+            }
+        };
         for name in names(&folder, &schema) {
             let bad = words(name).into_iter().filter_map(|w| {
                 let singular = w.strip_suffix('s').unwrap_or(&w);

@@ -43,6 +43,12 @@ impl Git {
         ])
     }
 
+    /// Whether `rev` names a commit here.
+    pub(crate) fn knows(&self, rev: &str) -> bool {
+        let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", rev];
+        self.program.clone().args(args).run().ok
+    }
+
     /// The commit where `base` and the checked out branch parted.
     pub(crate) fn merge_base(&self, base: &str) -> Result<String, String> {
         Ok(self

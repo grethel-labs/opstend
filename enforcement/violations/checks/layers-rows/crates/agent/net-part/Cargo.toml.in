@@ -1,0 +1,8 @@
+[package]
+name = "opstend-net-part"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-root-common = "1"

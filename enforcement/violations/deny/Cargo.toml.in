@@ -1,3 +1,5 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Two versions of one name cannot both be members. A member is in the graph of every processor.
+exclude = ["stubs/twin-one", "stubs/twin-two", "stubs/openssl-sys"]

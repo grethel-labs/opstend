@@ -5,3 +5,4 @@ name = "opstend-socket"
 workspace = true
 
 [dependencies]
+rustls = "1"

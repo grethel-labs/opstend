@@ -5,3 +5,5 @@ from-git:0 source-not-allowed
 ring:0 banned
 rusqlite:0 banned
 time:0 vulnerability
+openssl-sys:0 banned
+twin:0 duplicate

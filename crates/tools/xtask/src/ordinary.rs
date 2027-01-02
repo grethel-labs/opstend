@@ -1,0 +1,120 @@
+//! Three changes that the rules allow, played against the checks of the gate on this repository (REP-11):
+//! a new crate, a new exception and a new value in a contract. Each is green, and red with one foreign file.
+
+use crate::finding::Finding;
+use crate::repo::Repo;
+use crate::shell::env;
+use crate::tree::Input;
+use crate::{contracts, layers, public, root, rules, texts, words};
+
+/// This repository as it is, compared with itself.
+fn unchanged() -> Input {
+    let repo = Repo::open(root(), env::read(), Some("HEAD")).unwrap();
+    let mut input = repo.input;
+    input.base = Some(input.head.clone());
+    input.changed = Vec::new();
+    input
+}
+
+fn write(input: &mut Input, path: &str, text: &str) {
+    input.head.insert(path, text);
+    input.changed.push(path.to_owned());
+}
+
+/// Replaces `from`, which must be there, by `to`.
+fn edit(input: &mut Input, path: &str, from: &str, to: &str) {
+    let text = input.head.get(path).unwrap();
+    assert!(text.contains(from), "{path} lacks {from}");
+    let text = text.replacen(from, to, 1);
+    write(input, path, &text);
+}
+
+fn gate(input: &Input) -> Vec<Finding> {
+    let mut found = rules::check(input);
+    found.extend(layers::check(input));
+    found.extend(contracts::check(input));
+    found.extend(texts::check(input));
+    found.extend(words::check(input));
+    found.extend(public::check(input, &[]));
+    found
+}
+
+fn reported(input: &Input) -> Vec<(&'static str, String)> {
+    gate(input).into_iter().map(|f| (f.rule, f.file)).collect()
+}
+
+#[test]
+fn a_new_crate_with_its_row_passes() {
+    let mut input = unchanged();
+    let manifest = "[package]\nname = \"opstend-sample\"\n[lints]\nworkspace = true\n";
+    write(&mut input, "crates/pure/sample/Cargo.toml", manifest);
+    let code = "//! A new crate.\n\n#![deny(missing_docs)]\n";
+    write(&mut input, "crates/pure/sample/src/lib.rs", code);
+    let member = "members = [\"crates/pure/sample\", ";
+    edit(&mut input, "Cargo.toml", "members = [", member);
+    let table = input.head.get("enforcement/layers.toml").unwrap();
+    let table = format!("{table}\n[crates.sample]\nfolder = \"pure\"\nmay = []\n");
+    write(&mut input, "enforcement/layers.toml", &table);
+    assert_eq!(reported(&input), []);
+    let foreign = "crates/pure/contracts/src/id.rs";
+    input.changed.push(foreign.to_owned());
+    assert_eq!(reported(&input), [("P-5", foreign.to_owned())]);
+}
+
+#[test]
+fn a_new_exception_with_its_file_passes() {
+    let mut input = unchanged();
+    let file = "crates/pure/contracts/src/stop.rs";
+    let code = "#[expect(clippy::exit, reason = \"sample\")]\nfn stop() {}\n";
+    write(&mut input, file, code);
+    let lib = "crates/pure/contracts/src/lib.rs";
+    edit(
+        &mut input,
+        lib,
+        "pub mod secret;\n",
+        "pub mod secret;\nmod stop;\n",
+    );
+    let list = "enforcement/exceptions.toml";
+    let entry = format!(
+        "{}\n[[place]]\nrule = \"R-10\"\nfile = \"{file}\"\nexception = \"clippy::exit\"\n\
+         count = 1\nreason = \"sample\"\n",
+        input.head.get(list).unwrap()
+    );
+    write(&mut input, list, &entry);
+    assert_eq!(reported(&input), []);
+    let foreign = "crates/pure/contracts/src/id.rs";
+    input.changed.push(foreign.to_owned());
+    assert_eq!(reported(&input), [("P-5", foreign.to_owned())]);
+}
+
+#[test]
+fn a_new_value_of_a_contract_passes_with_its_capability() {
+    let mut input = unchanged();
+    let schema = "contracts/errors/v2/schema.json";
+    let code = "crates/pure/contracts/src/failure/parts.rs";
+    edit(
+        &mut input,
+        schema,
+        "\"system\"",
+        "\"system\", \"neighbour\"",
+    );
+    edit(
+        &mut input,
+        code,
+        "    System,\n",
+        "    System,\n    /// A neighbour.\n    Neighbour,\n",
+    );
+    assert_eq!(reported(&input), [("C-5", schema.to_owned())]);
+    let named = "\"x-capability\": {\"neighbour\": \"neighbours\"}, \"enum\"";
+    let from = input.head.get(schema).unwrap().to_owned();
+    let (head, tail) = from.split_once("\"Who can take it.\"").unwrap();
+    let tail = tail.replacen("\"enum\"", named, 1);
+    write(
+        &mut input,
+        schema,
+        &format!("{head}\"Who can take it.\"{tail}"),
+    );
+    assert_eq!(reported(&input), []);
+    input.changed.push("clippy.toml".to_owned());
+    assert_eq!(reported(&input), [("P-5", "clippy.toml".to_owned())]);
+}

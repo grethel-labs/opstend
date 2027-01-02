@@ -20,6 +20,7 @@ changes nothing else.
 | `cargo xtask fast --changed origin/next` | only what your changes affect |
 | `cargo xtask violations` | proves the checks with intentional violations |
 | `cargo xtask all` | both |
+| `cargo xtask release` | what a release asks for in addition: all five languages |
 
 The tools and their versions are in `enforcement/tools.toml`, `rust-toolchain.toml` and `.nvmrc`.
 

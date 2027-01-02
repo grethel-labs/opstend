@@ -1,3 +1,4 @@
+# clippy.toml at the workspace root. Clippy takes the NEAREST clippy.toml and does not merge:
 # crates/pure/clippy.toml replaces this file for the pure crates and must contain every entry of this one (R-7).
 
 avoid-breaking-exported-api = false      # nothing is published, so public items are checked too
@@ -56,6 +57,40 @@ disallowed-methods = [
     # R-19: no call without a deadline
     { path = "reqwest::get", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
     { path = "reqwest::Client::new", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
+
+    # R-9: an error does not silently become "no", empty or zero. Option keeps these methods.
+    { path = "std::result::Result::ok", reason = "R-9: handle the error, pass it on, or return Unknown" },
+    { path = "std::result::Result::unwrap_or", reason = "R-9: handle the error, pass it on, or return Unknown" },
+    { path = "std::result::Result::unwrap_or_default", reason = "R-9: handle the error, pass it on, or return Unknown" },
+    { path = "std::result::Result::map_or", reason = "R-9: handle the error, pass it on, or return Unknown" },
+
+    # R-22, R-20, R-26, R-19: further ways to the same thing
+    { path = "tokio::time::interval_at", reason = "R-22: wait through the Clock port" },
+    { path = "chrono::Utc::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "chrono::Local::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "time::OffsetDateTime::now_utc", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "jiff::Zoned::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "rand::rng", reason = "R-22: take random values from the Ids port", allow-invalid = true },
+    { path = "rand::random", reason = "R-22: take random values from the Ids port", allow-invalid = true },
+    { path = "tokio::runtime::Handle::spawn", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },
+    { path = "tokio::runtime::Runtime::spawn", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },
+    { path = "tokio::task::spawn_local", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },
+    { path = "tokio::runtime::Handle::spawn_blocking", reason = "R-18: use the bounded blocking pool" },
+    { path = "std::fs::File::create", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "std::fs::File::create_new", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "std::fs::File::options", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "std::fs::OpenOptions::new", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "std::fs::remove_file", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "std::fs::rename", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::File::create", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::File::create_new", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::File::options", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::OpenOptions::new", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::remove_file", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "tokio::fs::rename", reason = "R-26: use the atomic writer or the owned-path type" },
+    { path = "reqwest::Client::builder", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
+    { path = "reqwest::ClientBuilder::new", reason = "R-19: use the shared client with deadlines", allow-invalid = true },
 ]
 
 disallowed-types = [

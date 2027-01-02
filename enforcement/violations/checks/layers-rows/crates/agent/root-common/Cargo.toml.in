@@ -1,0 +1,8 @@
+[package]
+name = "opstend-root-common"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-sys = "1"

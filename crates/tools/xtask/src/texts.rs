@@ -1,4 +1,5 @@
-//! `xtask texts` (X-3): five languages, the same ids and placeholders, no unused id.
+//! X-3: a pull request brings English and German (`xtask texts`), a release all five languages
+//! (`xtask release`). Same placeholders and no unused id in both.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,7 +7,9 @@ use crate::finding::Finding;
 use crate::source::{Language, lines};
 use crate::tree::Input;
 
+/// English first: the others are compared with it.
 const LANGUAGES: [&str; 5] = ["en", "de", "es", "fr", "it"];
+const EACH_PULL_REQUEST: [&str; 2] = ["en", "de"];
 const PLURALS: [&str; 6] = [".zero", ".one", ".two", ".few", ".many", ".other"];
 
 type Texts = BTreeMap<String, String>;
@@ -37,10 +40,11 @@ fn used_strings(input: &Input) -> BTreeSet<String> {
     used
 }
 
-fn language(file: &str, texts: &Texts, english: &Texts) -> Vec<Finding> {
+fn language(file: &str, texts: &Texts, english: &Texts, complete: bool) -> Vec<Finding> {
     let mut found = Vec::new();
     for (id, reference) in english {
         match texts.get(id) {
+            None if !complete => {}
             None => found.push(Finding::new("X-3", file, 0, format!("`{id}` is missing"))),
             Some(text) if placeholders(text) != placeholders(reference) => {
                 found.push(Finding::new(
@@ -58,17 +62,21 @@ fn language(file: &str, texts: &Texts, english: &Texts) -> Vec<Finding> {
     found
 }
 
-fn folder(input: &Input, folder: &str, used: &BTreeSet<String>) -> Vec<Finding> {
+fn folder(input: &Input, folder: &str, used: &BTreeSet<String>, required: &[&str]) -> Vec<Finding> {
     let mut found = Vec::new();
     let mut english = Texts::new();
     for code in LANGUAGES {
         let file = format!("{folder}/{code}.json");
         let parsed = input.head.get(&file).map(serde_json::from_str::<Texts>);
+        let complete = required.contains(&code);
         match parsed {
             Some(Ok(texts)) if code == "en" => english = texts,
-            Some(Ok(texts)) => found.extend(language(&file, &texts, &english)),
+            Some(Ok(texts)) => found.extend(language(&file, &texts, &english, complete)),
             Some(Err(error)) => found.push(Finding::new("X-3", &file, 0, error.to_string())),
-            None => found.push(Finding::new("X-3", &file, 0, "the language is missing")),
+            None if complete => {
+                found.push(Finding::new("X-3", &file, 0, "the language is missing"));
+            }
+            None => {}
         }
     }
     let unused = english.keys().filter(|id| {
@@ -83,7 +91,7 @@ fn folder(input: &Input, folder: &str, used: &BTreeSet<String>) -> Vec<Finding> 
     found
 }
 
-pub(crate) fn check(input: &Input) -> Vec<Finding> {
+fn all(input: &Input, required: &[&str]) -> Vec<Finding> {
     let folders: BTreeSet<&str> = input
         .head
         .with_suffix(&[".json"])
@@ -93,13 +101,21 @@ pub(crate) fn check(input: &Input) -> Vec<Finding> {
     let used = used_strings(input);
     folders
         .into_iter()
-        .flat_map(|f| folder(input, f, &used))
+        .flat_map(|f| folder(input, f, &used, required))
         .collect()
+}
+
+pub(crate) fn check(input: &Input) -> Vec<Finding> {
+    all(input, &EACH_PULL_REQUEST)
+}
+
+pub(crate) fn release(input: &Input) -> Vec<Finding> {
+    all(input, &LANGUAGES)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, release};
     use crate::tree::of;
 
     #[test]
@@ -111,5 +127,17 @@ mod tests {
         );
         let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
         assert_eq!(check(&of(&files)), []);
+    }
+
+    #[test]
+    fn a_pull_request_brings_english_and_german_and_a_release_all_five() {
+        let files = [
+            ("web/src/a.ts", "t(\"a\")"),
+            ("web/src/texts/en.json", "{\"a\": \"x\"}"),
+            ("web/src/texts/de.json", "{\"a\": \"y\"}"),
+        ];
+        assert_eq!(check(&of(&files)), []);
+        assert_eq!(release(&of(&files)).len(), 3);
+        assert_eq!(check(&of(files.split_at(2).0)).len(), 1);
     }
 }

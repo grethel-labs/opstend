@@ -9,11 +9,10 @@ pub(crate) fn load(root: &Path, paths: &[String]) -> Result<Tree, String> {
     let mut tree = Tree::default();
     for path in paths {
         match std::fs::read(root.join(path)) {
-            Ok(bytes) => {
-                if let Ok(text) = String::from_utf8(bytes) {
-                    tree.insert(path.clone(), text);
-                }
-            }
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => tree.insert(path.clone(), text),
+                Err(_not_text) => {}
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("{path}: {error}")),
         }
@@ -36,7 +35,8 @@ pub(crate) fn walk(folder: &Path) -> Result<Vec<String>, String> {
             let path = entry.map_err(|e| e.to_string())?.path();
             if path.is_dir() {
                 open.push(path);
-            } else if let Ok(relative) = path.strip_prefix(folder) {
+            } else {
+                let relative = path.strip_prefix(folder).map_err(|e| e.to_string())?;
                 found.push(relative.to_string_lossy().into_owned());
             }
         }
@@ -68,9 +68,8 @@ pub(crate) fn remove(owner: &Path, folder: &Path) -> Result<(), String> {
         return Err(format!("{}: not a throwaway folder", folder.display()));
     }
     match std::fs::remove_dir_all(folder) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("{}: {error}", folder.display()))
-        }
-        Ok(()) | Err(_) => Ok(()),
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("{}: {error}", folder.display())),
     }
 }

@@ -1,7 +1,6 @@
 # The tables of the repository layout: which folder may depend on what, and which crate lies where.
-# `bin/zorec` and `bin/broker` are not listed: their package names would collide with `zorec/zorec` and
-# `services/broker`.
-# Read by `xtask layers`. A pattern is `folder/name` or `folder/*`. It changes alone (P-5).
+# Read by `xtask layers`. A pattern is `folder/name` or `folder/*`.
+# The row of a new crate and the removal of `planned` come with the crate; any other change comes alone (P-5).
 
 # What a pure crate may depend on, beside other crates of this repository (R-7).
 pure_may_use = ["serde", "thiserror", "zeroize"]
@@ -9,7 +8,8 @@ pure_may_use = ["serde", "thiserror", "zeroize"]
 [folders]
 pure = ["pure/*"]
 base = ["pure/*", "base/*"]
-drivers = ["pure/*", "base/*"]
+# Drivers know the ports, never the core of an area, the store or another driver.
+drivers = ["pure/contracts", "pure/ports", "base/sys", "base/crypto", "base/socket", "base/http", "base/client", "base/linux"]
 kernel = ["pure/*", "base/*"]
 modules = ["pure/*", "base/*"]
 edge = ["pure/*", "base/*"]
@@ -24,6 +24,7 @@ extensions = ["pure/contracts", "services/service-kit"]
 rusqlite = ["base/store"]
 aws-lc-rs = ["base/crypto"]
 aws-lc-sys = ["base/crypto"]
+age = ["base/crypto"]
 hyper = ["base/socket", "base/http"]
 rustls = ["base/http"]
 reqwest = ["base/http"]
@@ -34,6 +35,11 @@ clap = ["agent/cli"]
 [crates.contracts]
 folder = "pure"
 may = []
+
+[crates.ports]
+folder = "pure"
+may = []
+planned = true
 
 [crates.describe]
 folder = "pure"
@@ -50,59 +56,54 @@ folder = "pure"
 may = []
 planned = true
 
-[crates.crash]
-folder = "pure"
-may = ["flow"]
-planned = true
-
 [crates.kernel-core]
 folder = "pure"
-may = ["describe", "flow", "ledger"]
+may = ["describe", "flow", "ledger", "ports"]
 planned = true
 
 [crates.apps-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.net-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.identity-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.secrets-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.storage-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.backup-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.ops-core]
 folder = "pure"
-may = ["flow", "kernel-core"]
+may = ["flow", "kernel-core", "ports"]
 planned = true
 
 [crates.security-core]
 folder = "pure"
-may = ["flow", "kernel-core", "ledger"]
+may = ["flow", "kernel-core", "ports", "ledger"]
 planned = true
 
 [crates.agent-core]
 folder = "pure"
-may = ["ledger", "flow"]
+may = ["ledger", "flow", "ports"]
 planned = true
 
 [crates.zorec-core]
@@ -110,44 +111,29 @@ folder = "pure"
 may = ["describe", "kernel-core"]
 planned = true
 
-[crates.runtime]
+[crates.sys]
 folder = "base"
 may = ["contracts"]
 planned = true
 
-[crates.files]
-folder = "base"
-may = ["runtime"]
-planned = true
-
-[crates.process]
-folder = "base"
-may = ["runtime"]
-planned = true
-
 [crates.crypto]
 folder = "base"
-may = ["contracts", "ledger"]
-planned = true
-
-[crates.telemetry]
-folder = "base"
-may = ["contracts", "runtime"]
+may = ["contracts"]
 planned = true
 
 [crates.socket]
 folder = "base"
-may = ["runtime", "telemetry"]
+may = ["sys"]
 planned = true
 
 [crates.http]
 folder = "base"
-may = ["crypto", "socket", "runtime", "telemetry"]
+may = ["crypto", "socket", "sys"]
 planned = true
 
 [crates.store]
 folder = "base"
-may = ["runtime", "files", "kernel-core", "agent-core", "zorec-core"]
+may = ["sys", "kernel-core", "agent-core", "zorec-core"]
 planned = true
 
 [crates.client]
@@ -157,26 +143,10 @@ planned = true
 
 [crates.linux]
 folder = "base"
-may = ["process", "files", "agent-core", "net-core", "ops-core"]
+may = ["sys", "ports"]
 planned = true
 
-[crates.os-debian]
-folder = "drivers"
-planned = true
-
-[crates.os-redhat]
-folder = "drivers"
-planned = true
-
-[crates.os-suse]
-folder = "drivers"
-planned = true
-
-[crates.os-alpine]
-folder = "drivers"
-planned = true
-
-[crates.os-arch]
+[crates.os-linux]
 folder = "drivers"
 planned = true
 
@@ -228,11 +198,7 @@ planned = true
 folder = "drivers"
 planned = true
 
-[crates.acme]
-folder = "drivers"
-planned = true
-
-[crates.dns-providers]
+[crates.names]
 folder = "drivers"
 planned = true
 
@@ -244,23 +210,7 @@ planned = true
 folder = "drivers"
 planned = true
 
-[crates.git]
-folder = "drivers"
-planned = true
-
-[crates.channels]
-folder = "drivers"
-planned = true
-
-[crates.advisories]
-folder = "drivers"
-planned = true
-
-[crates.log-store]
-folder = "drivers"
-planned = true
-
-[crates.power]
+[crates.connectors]
 folder = "drivers"
 planned = true
 
@@ -268,35 +218,7 @@ planned = true
 folder = "kernel"
 planned = true
 
-[crates.apps]
-folder = "modules"
-planned = true
-
-[crates.net]
-folder = "modules"
-planned = true
-
-[crates.identity]
-folder = "modules"
-planned = true
-
-[crates.secrets]
-folder = "modules"
-planned = true
-
-[crates.storage]
-folder = "modules"
-planned = true
-
-[crates.backup]
-folder = "modules"
-planned = true
-
-[crates.ops]
-folder = "modules"
-planned = true
-
-[crates.security]
+[crates.areas]
 folder = "modules"
 planned = true
 
@@ -305,10 +227,6 @@ folder = "edge"
 planned = true
 
 [crates.mcp]
-folder = "edge"
-planned = true
-
-[crates.assets]
 folder = "edge"
 planned = true
 
@@ -322,14 +240,17 @@ planned = true
 
 [crates.root-net]
 folder = "agent"
+also = ["agent/root-common"]
 planned = true
 
 [crates.root-general]
 folder = "agent"
+also = ["agent/root-common"]
 planned = true
 
 [crates.root-commands]
 folder = "agent"
+also = ["agent/root-common"]
 planned = true
 
 [crates.rescue]
@@ -352,6 +273,22 @@ planned = true
 folder = "services"
 planned = true
 
+[crates.opstend]
+folder = "bin"
+planned = true
+
+[crates.control]
+folder = "bin"
+planned = true
+
+[crates.zorec-server]
+folder = "bin"
+planned = true
+
+[crates.broker-server]
+folder = "bin"
+planned = true
+
 [crates.xtask]
 folder = "tools"
 
@@ -365,12 +302,4 @@ planned = true
 
 [crates.lab]
 folder = "tools"
-planned = true
-
-[crates.opstend]
-folder = "bin"
-planned = true
-
-[crates.control]
-folder = "bin"
 planned = true

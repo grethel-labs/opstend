@@ -1,5 +1,6 @@
 //! `xtask rules`: what no compiler or linter of ours checks.
 
+mod alone;
 mod docs;
 mod exceptions;
 mod rust;
@@ -15,12 +16,13 @@ pub(crate) fn check(input: &Input) -> Vec<Finding> {
     found.extend(web::check(input));
     found.extend(docs::check(input));
     found.extend(settings::check(input));
+    found.extend(alone::check(input));
     found
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{docs, exceptions, settings, web};
+    use super::{alone, docs, exceptions, settings, web};
     use crate::tree::of;
 
     #[test]
@@ -57,7 +59,7 @@ mod tests {
             let mut input = of(&[]);
             input.base = Some(of(&[("enforcement/exceptions.toml", "")]).head);
             input.changed = vec!["enforcement/words.toml".to_owned(), code.to_owned()];
-            settings::check(&input)
+            alone::check(&input)
                 .iter()
                 .filter(|f| f.rule == "P-5")
                 .count()

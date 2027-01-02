@@ -31,3 +31,8 @@ file = "crates/tools/xtask/src/shell/files.rs"
 exception = "clippy::disallowed_methods"
 count = 2
 reason = "throwaway copies below the target folder"
+
+[[deny]]
+id = "syn@2"
+reason = "zeroize_derive still uses syn 2"
+until = "2027-07-01"

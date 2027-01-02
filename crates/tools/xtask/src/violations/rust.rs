@@ -34,54 +34,43 @@ struct Span {
     is_primary: bool,
 }
 
-/// The findings of `cargo --message-format=json`.
-fn compiler(stdout: &str, found: &mut Findings) {
-    let messages = stdout
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Line>(l).ok()?.message);
-    for diagnostic in messages {
-        let Some(code) = diagnostic.code.map(|c| c.code) else {
+/// The findings of `cargo --message-format=json`, one JSON object per line.
+fn compiler(stdout: &str, found: &mut Findings) -> Result<(), String> {
+    for text in stdout.lines().filter(|l| l.starts_with('{')) {
+        let line: Line = serde_json::from_str(text).map_err(|e| format!("{e}: {text}"))?;
+        let Some(diagnostic) = line.message else {
             continue;
         };
-        let code = code.strip_prefix("clippy::").unwrap_or(&code);
+        let first_word = diagnostic.message.split(' ').next().unwrap_or("");
+        let code = diagnostic.code.as_ref().map_or(first_word, |c| &c.code);
+        let code = code.strip_prefix("clippy::").unwrap_or(code);
         for span in diagnostic.spans.iter().filter(|s| s.is_primary) {
             add(found, &span.file_name, span.line_start, code);
         }
     }
-    let unnamed = stdout
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Line>(l).ok()?.message);
-    for diagnostic in unnamed.filter(|d| d.code.is_none() && !d.spans.is_empty()) {
-        for span in diagnostic.spans.iter().filter(|s| s.is_primary) {
-            add(
-                found,
-                &span.file_name,
-                span.line_start,
-                diagnostic.message.split(' ').next().unwrap_or(""),
-            );
-        }
-    }
+    Ok(())
 }
 
-/// Cargo's own lints are text: `error: ...` with a note that names the lint.
+/// Cargo's own lints are text: `error: ...` with a note that names the lint. The line is not reported.
 fn cargo_lints(stderr: &str, found: &mut Findings) {
     let mut file = String::new();
-    let mut line = 0;
     let mut open = false;
     for text in stderr.lines() {
         if text.starts_with("error") || text.starts_with("warning") {
-            (file, line, open) = (String::new(), 0, true);
+            (file, open) = (String::new(), true);
         }
         if let Some((_, place)) = text.split_once("--> ") {
-            let mut parts = place.split(':');
-            file = parts.next().unwrap_or_default().to_owned();
-            line = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            place
+                .split(':')
+                .next()
+                .unwrap_or_default()
+                .clone_into(&mut file);
         }
         let named = text
             .split_once("`cargo::")
             .and_then(|(_, rest)| rest.split('`').next());
         if let Some(lint) = named.filter(|_| open) {
-            add(found, &file, line, lint);
+            add(found, &file, 0, lint);
             open = false;
         }
     }
@@ -176,15 +165,8 @@ fn pass(repo: &Repo, name: &str, which: Pass) -> Result<Vec<String>, String> {
     };
     let done = clippy(repo, &folder, locked)?;
     let mut found = Findings::new();
-    compiler(&done.stdout, &mut found);
+    compiler(&done.stdout, &mut found)?;
     cargo_lints(&done.stderr, &mut found);
-    // A lint of Cargo points into a generated manifest: only the file counts.
-    if which == Pass::Cargo {
-        found = found
-            .into_iter()
-            .map(|((file, _, code), n)| ((file, 0, code), n))
-            .collect();
-    }
     let mut problems = differences(&marked(&sources), &found, false);
     if found.is_empty() || !problems.is_empty() && which == Pass::Cargo {
         problems.push(format!("clippy reported nothing: {}", done.stderr));

@@ -5,4 +5,4 @@ name = "opstend-device"
 workspace = true
 
 [dependencies]
-opstend-runtime = "1"
+opstend-sys = "1"

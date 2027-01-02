@@ -5,4 +5,4 @@ name = "opstend-broker"
 workspace = true
 
 [dependencies]
-opstend-kernel = "1"
+opstend-areas = "1"

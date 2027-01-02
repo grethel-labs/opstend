@@ -43,13 +43,16 @@ impl Report {
 
 pub(crate) type Check = fn(&Repo) -> Result<Report, String>;
 
-const CHECKS: [(&str, Check); 9] = [
+const CHECKS: [(&str, Check); 10] = [
     ("rules", |r| Ok(Report::findings(&rules::check(&r.input)))),
     ("layers", |r| Ok(Report::findings(&layers::check(&r.input)))),
     ("contracts", |r| {
         Ok(Report::findings(&contracts::check(&r.input)))
     }),
     ("texts", |r| Ok(Report::findings(&texts::check(&r.input)))),
+    ("release", |r| {
+        Ok(Report::findings(&texts::release(&r.input)))
+    }),
     ("words", |r| Ok(Report::findings(&words::check(&r.input)))),
     ("public", public_names),
     ("secrets", secrets),

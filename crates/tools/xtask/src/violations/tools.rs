@@ -44,12 +44,11 @@ pub(crate) fn rustfmt(repo: &Repo) -> Result<Vec<String>, String> {
         let said = check.run().stdout;
         let diffs = said.lines().filter_map(|l| l.strip_prefix("Diff in "));
         for place in diffs {
-            let line = place
-                .trim_end_matches(':')
-                .rsplit(':')
-                .next()
-                .and_then(|n| n.parse().ok());
-            add(&mut found, path, line.unwrap_or(0), "rustfmt");
+            let line = place.trim_end_matches(':').rsplit(':').next();
+            match line.unwrap_or_default().parse() {
+                Ok(line) => add(&mut found, path, line, "rustfmt"),
+                Err(error) => return Err(format!("{error}: {place}")),
+            }
         }
     }
     Ok(differences(&marked(&sources), &found, false))
@@ -166,11 +165,8 @@ pub(crate) fn deny(repo: &Repo) -> Result<Vec<String>, String> {
     }
     let done = cargo.args("deny --format json check".split(' ')).run();
     let mut found = Findings::new();
-    for line in done
-        .stderr
-        .lines()
-        .filter_map(|l| serde_json::from_str::<DenyLine>(l).ok())
-    {
+    for text in done.stderr.lines().filter(|l| l.starts_with('{')) {
+        let line: DenyLine = serde_json::from_str(text).map_err(|e| format!("{e}: {text}"))?;
         let DenyFields {
             code,
             severity,

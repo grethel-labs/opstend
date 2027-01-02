@@ -1,0 +1,9 @@
+[package]
+name = "opstend-libvirt"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-ports = "1"
+opstend-sys = "1"

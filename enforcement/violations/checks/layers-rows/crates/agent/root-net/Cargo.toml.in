@@ -5,4 +5,5 @@ name = "opstend-root-net"
 workspace = true
 
 [dependencies]
-opstend-http = "1"
+opstend-root-common = "1"
+opstend-linux = "1"

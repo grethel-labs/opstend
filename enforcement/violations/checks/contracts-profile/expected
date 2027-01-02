@@ -17,3 +17,7 @@ contracts/keyword/v1/schema.json:0 C-2
 contracts/keyword/v1/schema.json:0 C-7
 contracts/outside/v1/schema.json:0 C-2
 contracts/outside/v1/schema.json:0 C-7
+contracts/map/v1/schema.json:0 C-2
+contracts/map/v1/schema.json:0 C-7
+contracts/capability/v1/schema.json:0 C-2
+contracts/capability/v1/schema.json:0 C-7

@@ -5,4 +5,4 @@ name = "opstend-ledger"
 workspace = true
 
 [dependencies]
-opstend-flow = "1"
+opstend-sys = "1"

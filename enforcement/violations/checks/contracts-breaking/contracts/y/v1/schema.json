@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "T",
+  "description": "d",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "c": {
+      "description": "d",
+      "type": "string",
+      "enum": [
+        "x",
+        "unnamed",
+        "named"
+      ],
+      "x-capability": {
+        "named": "more"
+      }
+    }
+  }
+}

@@ -34,10 +34,14 @@ pub(crate) fn marked(tree: &Tree) -> Findings {
             if listed {
                 let entry = line.split_once(' ').and_then(|(place, code)| {
                     let (file, number) = place.rsplit_once(':')?;
-                    Some((file, number.parse().ok()?, code.trim()))
+                    Some((file, number, code.trim()))
                 });
                 if let Some((file, number, code)) = entry {
-                    add(&mut findings, file.trim(), number, code);
+                    match number.parse() {
+                        Ok(number) => add(&mut findings, file.trim(), number, code),
+                        // Never found, so a mistyped mark turns the run red.
+                        Err(error) => add(&mut findings, path, index + 1, &error.to_string()),
+                    }
                 }
             } else if let Some(codes) = after(line, '~') {
                 let path = path.strip_suffix(".in").unwrap_or(path);

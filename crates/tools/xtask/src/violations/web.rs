@@ -56,19 +56,18 @@ fn lint(said: &str) -> Result<Findings, String> {
 }
 
 /// `src/a.ts(3,5): error TS2322: ...`
-fn types(said: &str) -> Findings {
+fn types(said: &str) -> Result<Findings, String> {
     let mut found = Findings::new();
     let errors = said.lines().filter_map(|l| {
         let (file, rest) = l.split_once('(')?;
         let (place, rest) = rest.split_once("): error ")?;
-        Some((
-            file,
-            place.split(',').next()?.parse().ok()?,
-            rest.split(':').next()?,
-        ))
+        Some((file, place.split(',').next()?, rest.split(':').next()?))
     });
-    errors.for_each(|(file, line, code)| add(&mut found, file, line, code));
-    found
+    for (file, line, code) in errors {
+        let line = line.parse().map_err(|e| format!("{e}: {said}"))?;
+        add(&mut found, file, line, code);
+    }
+    Ok(found)
 }
 
 fn project(
@@ -117,6 +116,6 @@ pub(crate) fn run(repo: &Repo) -> Result<Vec<String>, String> {
     let (expected, folder) = project(repo, "types", "tsconfig.json")?;
     let flags = ["-p", "tsconfig.json", "--pretty", "false"];
     let done = program(repo, "tsc", &folder)?.args(flags).run();
-    problems.extend(differences(&expected, &types(&done.stdout), false));
+    problems.extend(differences(&expected, &types(&done.stdout)?, false));
     Ok(problems)
 }

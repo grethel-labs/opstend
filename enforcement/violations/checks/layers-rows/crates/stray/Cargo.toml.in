@@ -3,5 +3,3 @@ name = "opstend-stray"
 
 [lints]
 workspace = true
-
-[dependencies]

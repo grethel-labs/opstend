@@ -5,4 +5,4 @@ name = "opstend-kernel"
 workspace = true
 
 [dependencies]
-opstend-apps = "1"
+opstend-podman = "1"

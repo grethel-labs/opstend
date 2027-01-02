@@ -1,7 +1,0 @@
-[package]
-name = "opstend-telemetry"
-
-[lints]
-workspace = true
-
-[dependencies]

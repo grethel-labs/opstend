@@ -1,8 +1,0 @@
-[package]
-name = "opstend-files"
-
-[lints]
-workspace = true
-
-[dependencies]
-opstend-podman = "1"

@@ -30,6 +30,9 @@ pub(crate) struct Schema {
     pub(crate) choices: Option<Vec<String>>,
     #[serde(rename = "const")]
     pub(crate) constant: Option<String>,
+    /// For values added after the first release of the major version: the capability that names each (C-5).
+    #[serde(rename = "x-capability")]
+    pub(crate) capabilities: BTreeMap<String, String>,
     pub(crate) pattern: Option<String>,
     pub(crate) format: Option<String>,
     pub(crate) max_length: Option<u64>,
@@ -60,7 +63,11 @@ impl Schema {
             child.walk(&format!("{path}.$defs.{name}"), out);
         }
         for (index, child) in self.one_of.iter().enumerate() {
-            child.walk(&format!("{path}.{index}"), out);
+            // A branch is named by its `kind`, so that a new one does not move the others.
+            let name = child
+                .branch()
+                .map_or_else(|| index.to_string(), str::to_owned);
+            child.walk(&format!("{path}.{name}"), out);
         }
         if let Some(items) = &self.items {
             items.walk(&format!("{path}[]"), out);
@@ -68,6 +75,19 @@ impl Schema {
         if let Some(Additional::Typed(values)) = &self.additional_properties {
             values.walk(&format!("{path}{{}}"), out);
         }
+    }
+
+    /// The `kind` of a branch of `oneOf`.
+    fn branch(&self) -> Option<&str> {
+        self.properties.get("kind")?.constant.as_deref()
+    }
+
+    /// The values of a choice: those of `enum`, or the `kind` of each branch of `oneOf`.
+    pub(crate) fn values(&self) -> BTreeSet<&str> {
+        let listed = self.choices.iter().flatten().map(String::as_str);
+        listed
+            .chain(self.one_of.iter().filter_map(Self::branch))
+            .collect()
     }
 
     pub(crate) fn all(&self) -> Vec<(String, &Self)> {

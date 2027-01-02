@@ -24,7 +24,18 @@ pub fn p8(v: &str) -> &str { &v[1..] } //~ string_slice
 pub fn p9() { std::process::exit(1) } //~ exit
 fn fails() -> std::result::Result<u8, String> { Err(String::new()) }
 pub fn e1() { let _ = fails(); } //~ let_underscore_must_use
-pub fn e3() { fails().ok(); } //~ unused_result_ok
+pub fn e3() { fails().ok(); } //~ unused_result_ok disallowed_methods
+pub fn lost_result1() -> Option<u8> { fails().ok() } //~ disallowed_methods
+pub fn lost_result2() -> u8 { fails().unwrap_or(0) } //~ disallowed_methods
+pub fn lost_result3() -> u8 { fails().unwrap_or_default() } //~ disallowed_methods
+pub fn lost_result4() -> u8 { fails().map_or(0, |v| v / 2) } //~ disallowed_methods
+pub fn free_option1(x: Option<u8>) -> u8 { x.unwrap_or(0) }
+pub fn free_option2(x: Option<u8>) -> u8 { x.unwrap_or_default() }
+pub fn free_option3(x: Option<u8>) -> u8 { x.map_or(0, |v| v / 2) }
+pub fn owned_file1() { drop(std::fs::File::create("x")); } //~ disallowed_methods
+pub fn owned_file2() { drop(std::fs::OpenOptions::new()); } //~ disallowed_methods
+pub fn owned_file3() { drop(std::fs::remove_file("x")); } //~ disallowed_methods
+pub fn owned_file4() { drop(std::fs::rename("x", "y")); } //~ disallowed_methods
 pub fn e4() -> std::result::Result<u8, String> { "1".parse::<u8>().map_err(|_| String::new()) } //~ map_err_ignore
 pub fn e5() { fails(); } //~ unused_must_use
 fn add(a: u8) -> u8 { a }

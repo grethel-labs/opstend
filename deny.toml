@@ -1,9 +1,14 @@
 
 [graph]
 all-features = true
-targets = [                                # add every promised processor here
+targets = [                                # every promised processor
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
+    "riscv64gc-unknown-linux-musl",
+    "powerpc64le-unknown-linux-musl",
+    "s390x-unknown-linux-musl",
+    "armv7-unknown-linux-musleabihf",
+    "i686-unknown-linux-musl",
 ]
 
 [advisories]                               # R-28
@@ -33,12 +38,17 @@ allow = [
 ignore = true                              # our own crates are not published
 
 [bans]
-multiple-versions = "warn"                 # only the crates below must exist once
+multiple-versions = "deny"                 # a second version needs an entry in `skip` with reason and end date
 wildcards = "deny"
 allow-wildcard-paths = true
-skip = []
+skip = [
+    # The derive of zeroize still uses the previous major version.
+    { crate = "syn@2", reason = "zeroize_derive" },
+]
 
 deny = [
+    # A cluster store with its own rusqlite needs an explicit entry here and in layers.toml (repo.md 2.3):
+    # wrappers = ["opstend-store", "<library>"]; then only opstend-store may depend on that library.
     { crate = "rusqlite", wrappers = ["opstend-store"], reason = "S-1: SQL only in the store crate" },
     { crate = "ring", reason = "R-25: aws-lc-rs is the only crypto provider" },
     { crate = "openssl-sys", reason = "R-25: aws-lc-rs is the only crypto provider" },

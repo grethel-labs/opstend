@@ -21,11 +21,10 @@ fn internal_v6(address: Ipv6Addr) -> bool {
 fn has_internal_address(line: &str) -> bool {
     let tokens = line.split(|c: char| !(c.is_ascii_hexdigit() || c == '.' || c == ':'));
     tokens.map(|t| t.trim_end_matches(['.', ':'])).any(|token| {
-        let v4 = token
-            .split(':')
+        let mut parts = token.split(':');
+        let v4 = parts
             .next()
-            .and_then(|t| t.parse().ok())
-            .is_some_and(internal_v4);
+            .is_some_and(|t| t.parse().is_ok_and(internal_v4));
         v4 || token.parse().is_ok_and(internal_v6)
     })
 }

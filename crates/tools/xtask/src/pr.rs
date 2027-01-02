@@ -1,5 +1,7 @@
 //! `xtask pr`: P-1 title, P-3 size, P-4 one honest box.
 
+use std::num::ParseIntError;
+
 use crate::finding::Finding;
 
 const TYPES: [&str; 11] = [
@@ -12,7 +14,15 @@ pub(crate) const BOXES: [&str; 3] = [
     "Not tested",
 ];
 const LIMIT: u64 = 800;
-const GENERATED: [&str; 3] = ["Cargo.lock", "package-lock.json", "/api/generated/"];
+/// Generated files, texts and examples do not count.
+const UNCOUNTED: [&str; 6] = [
+    "Cargo.lock",
+    "package-lock.json",
+    "/api/generated/",
+    "/texts/",
+    "/good/",
+    "/bad/",
+];
 
 #[derive(Default)]
 pub(crate) struct Pr {
@@ -48,15 +58,24 @@ fn ticked(body: &str) -> usize {
         .count()
 }
 
-fn changed_lines(numstat: &str) -> u64 {
-    let rows = numstat.lines().filter_map(|l| {
-        let mut parts = l.split('\t');
-        let (added, deleted, path) = (parts.next()?, parts.next()?, parts.next()?);
-        let generated = GENERATED.iter().any(|g| path.contains(g));
-        let count = added.parse::<u64>().unwrap_or(0) + deleted.parse::<u64>().unwrap_or(0);
-        (!generated).then_some(count)
-    });
-    rows.sum()
+/// `git` writes `-` for a binary file, which has no lines.
+fn number(column: &str) -> Result<u64, ParseIntError> {
+    if column == "-" { Ok(0) } else { column.parse() }
+}
+
+fn changed_lines(numstat: &str) -> Result<u64, ParseIntError> {
+    let mut sum = 0;
+    for row in numstat.lines() {
+        let mut parts = row.split('\t');
+        let (Some(added), Some(deleted), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if !UNCOUNTED.iter().any(|g| path.contains(g)) {
+            sum += number(added)? + number(deleted)?;
+        }
+    }
+    Ok(sum)
 }
 
 pub(crate) fn check(pr: &Pr) -> Vec<Finding> {
@@ -78,15 +97,14 @@ pub(crate) fn check(pr: &Pr) -> Vec<Finding> {
             format!("tick exactly one box, found {boxes}"),
         ));
     }
-    let size = changed_lines(&pr.numstat);
-    if size > LIMIT && !pr.labels.split([',', '\n']).any(|l| l.trim() == "large") {
-        found.push(Finding::new(
-            "P-3",
-            "diff",
-            0,
-            format!("{size} changed lines need the label `large`"),
-        ));
-    }
+    let large = pr.labels.split([',', '\n']).any(|l| l.trim() == "large");
+    let problem = match changed_lines(&pr.numstat) {
+        Ok(size) => {
+            (size > LIMIT && !large).then(|| format!("{size} changed lines need the label `large`"))
+        }
+        Err(error) => Some(format!("the sizes are unreadable: {error}")),
+    };
+    found.extend(problem.map(|text| Finding::new("P-3", "diff", 0, text)));
     found
 }
 
@@ -125,10 +143,13 @@ mod tests {
     }
 
     #[test]
-    fn generated_and_binary_files_do_not_count() {
+    fn generated_texts_examples_and_binary_files_do_not_count() {
         assert_eq!(
             changed_lines("1\t2\ta.rs\n9\t9\tweb/package-lock.json\n-\t-\timage.png"),
-            3
+            Ok(3)
         );
+        let data = "900\t0\tweb/src/texts/de.json\n900\t0\tcontracts/x/v1/good/a.json\n\
+            900\t0\tcontracts/x/v1/bad/a.json";
+        assert_eq!(changed_lines(data), Ok(0));
     }
 }

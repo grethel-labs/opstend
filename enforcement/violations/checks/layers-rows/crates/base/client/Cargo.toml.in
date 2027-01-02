@@ -1,0 +1,8 @@
+[package]
+name = "opstend-client"
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = "1"

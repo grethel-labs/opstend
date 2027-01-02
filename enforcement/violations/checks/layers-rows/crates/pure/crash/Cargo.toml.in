@@ -1,7 +1,0 @@
-[package]
-name = "opstend-crash"
-
-[lints]
-workspace = true
-
-[dependencies]

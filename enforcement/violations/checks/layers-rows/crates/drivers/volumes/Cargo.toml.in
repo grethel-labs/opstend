@@ -1,0 +1,8 @@
+[package]
+name = "opstend-volumes"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-store = "1"

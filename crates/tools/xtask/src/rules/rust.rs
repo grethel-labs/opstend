@@ -1,4 +1,4 @@
-//! G-5 file size, R-16 `select!`, R-8 proof types, D-1 notes.
+//! G-5 file size, R-9 dropped errors, R-16 `select!`, R-8 proof types, D-1 notes.
 
 use crate::finding::Finding;
 use crate::source::{Language, Line, lines};
@@ -67,6 +67,16 @@ fn selects(file: &str, source: &[Line]) -> Vec<Finding> {
                 "select! without `// cancel safe: why`",
             )
         })
+        .collect()
+}
+
+/// `Err(_)`, `if let Ok` and `let Ok(..) else` turn an error into silence. Clippy reports the methods that do.
+fn dropped(file: &str, source: &[Line]) -> Vec<Finding> {
+    let silent = |code: &str| code.contains("Err(_)") || code.contains("let Ok(");
+    let lines = source.iter().enumerate();
+    lines
+        .filter(|(_, l)| silent(&l.code))
+        .map(|(index, _)| Finding::new("R-9", file, index + 1, "the error is dropped: name it"))
         .collect()
 }
 
@@ -177,6 +187,7 @@ pub(super) fn check(input: &Input) -> Vec<Finding> {
                 format!("{size} lines of code, at most {FILE_LINES}"),
             ));
         }
+        found.extend(dropped(file, &source));
         found.extend(selects(file, &source));
         found.extend(proofs(file, &source));
         found.extend(notes(file, &source));

@@ -33,6 +33,9 @@ struct Entry {
     folder: String,
     /// A narrower list than the folder's, by name. `contracts` is always allowed.
     may: Option<Vec<String>>,
+    /// Patterns this crate may depend on beside those of its folder.
+    #[serde(default)]
+    also: Vec<String>,
     /// Not written yet.
     #[serde(default)]
     planned: bool,
@@ -48,10 +51,14 @@ fn matches(patterns: &[String], folder: &str, name: &str) -> bool {
 impl Table {
     /// Why `from` may not depend on the crate `to` of this repository.
     fn forbidden(&self, from: &Member, to: &str, entry: &Entry) -> Option<String> {
+        let also = self.crates.get(&from.short).map(|e| e.also.as_slice());
         let folder_allows = self
             .folders
             .get(&from.folder)
-            .is_some_and(|p| matches(p, &entry.folder, to));
+            .into_iter()
+            .map(Vec::as_slice)
+            .chain(also)
+            .any(|p| matches(p, &entry.folder, to));
         if !folder_allows {
             return Some(format!(
                 "`{}` may not depend on `{}/{to}`",
@@ -142,8 +149,12 @@ fn lints(root: &Tree, member: &Member) -> Option<Finding> {
         let text = "say `[lints] workspace = true`";
         return (!inherited).then(|| Finding::new("R-1", &member.path, 0, text));
     }
-    let manifest: Option<toml::Table> = root.get("Cargo.toml").and_then(|t| toml::from_str(t).ok());
-    let mut expected = manifest.and_then(|m| m.get("workspace")?.get("lints")?.as_table().cloned());
+    let manifest: toml::Table = match toml::from_str(root.get("Cargo.toml").unwrap_or_default()) {
+        Ok(manifest) => manifest,
+        Err(error) => return Some(Finding::new("R-1", "Cargo.toml", 0, error.to_string())),
+    };
+    let shared = manifest.get("workspace").and_then(|w| w.get("lints"));
+    let mut expected = shared.and_then(toml::Value::as_table).cloned();
     let mut actual = own.and_then(toml::Value::as_table).cloned();
     for table in [&mut expected, &mut actual].into_iter().flatten() {
         if let Some(rust) = table.get_mut("rust").and_then(toml::Value::as_table_mut) {

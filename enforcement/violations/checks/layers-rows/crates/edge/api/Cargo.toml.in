@@ -5,4 +5,4 @@ name = "opstend-api"
 workspace = true
 
 [dependencies]
-opstend-kernel = "1"
+rusqlite = "1"

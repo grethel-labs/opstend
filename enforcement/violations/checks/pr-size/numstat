@@ -1,2 +1,4 @@
 900	1	src/a.rs
 5000	0	Cargo.lock
+900	0	web/src/texts/de.json
+900	0	contracts/x/v1/good/a.json

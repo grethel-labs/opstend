@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pure/flow", "crates/pure/describe", "crates/pure/ledger", "crates/base/files", "crates/base/runtime", "crates/base/process", "crates/drivers/podman", "crates/kernel/kernel", "crates/modules/apps", "crates/edge/api", "crates/agent/root-net", "crates/zorec/zorec", "crates/services/broker", "crates/bin/control", "crates/tools/xtask", "extensions/device", "crates/base/linux", "crates/base/crypto", "crates/pure/crash", "crates/base/telemetry", "crates/stray", "crates/base/socket"]
+members = ["crates/pure/flow", "crates/pure/describe", "crates/pure/ledger", "crates/pure/contracts", "crates/pure/ports", "crates/base/sys", "crates/base/crypto", "crates/base/socket", "crates/base/client", "crates/drivers/podman", "crates/drivers/volumes", "crates/drivers/caddy", "crates/drivers/libvirt", "crates/kernel/kernel", "crates/modules/areas", "crates/edge/api", "crates/agent/root-common", "crates/agent/root-net", "crates/agent/root-general", "crates/agent/net-part", "crates/zorec/zorec", "crates/services/broker", "crates/bin/control", "crates/tools/xtask", "extensions/device", "crates/base/linux", "crates/base/http", "crates/base/store", "crates/stray"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

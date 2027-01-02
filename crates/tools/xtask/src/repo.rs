@@ -21,10 +21,20 @@ pub(crate) struct Repo {
 }
 
 /// What the comparisons need of the merge base.
-fn base_tree(git: &Git, commit: &str) -> Result<Tree, String> {
+fn base_tree(git: &Git, commit: &str, changed: &[String]) -> Result<Tree, String> {
     let mut tree = Tree::default();
+    let compared = [
+        "Cargo.toml",
+        "enforcement/exceptions.toml",
+        "enforcement/layers.toml",
+        "docs/architecture/enforcement.md",
+    ];
+    // Sources that changed, to see whether a line only includes a new file.
+    let source = |p: &str| [".rs", ".ts", ".tsx"].iter().any(|s| p.ends_with(s));
     let wanted = |p: &str| {
-        p.starts_with("contracts/") || p == "Cargo.toml" || p == "enforcement/exceptions.toml"
+        p.starts_with("contracts/")
+            || compared.contains(&p)
+            || source(p) && changed.iter().any(|c| c == p)
     };
     for path in git.paths_at(commit)?.into_iter().filter(|p| wanted(p)) {
         let text = git.show(commit, &path)?;
@@ -38,7 +48,8 @@ impl Repo {
         let git = Git::new(&config.path, &root)?;
         let base = match base {
             Some(rev) => Some(git.merge_base(rev)?),
-            None => git.merge_base("origin/next").ok(),
+            None if git.knows("origin/next") => Some(git.merge_base("origin/next")?),
+            None => None,
         };
         let paths: Vec<String> = git
             .files()?
@@ -51,7 +62,10 @@ impl Repo {
             .map(|c| git.changed(c))
             .transpose()?
             .unwrap_or_default();
-        let old = base.as_deref().map(|c| base_tree(&git, c)).transpose()?;
+        let old = base
+            .as_deref()
+            .map(|c| base_tree(&git, c, &changed))
+            .transpose()?;
         let input = Input {
             head,
             base: old,

@@ -1,8 +1,0 @@
-[package]
-name = "opstend-runtime"
-
-[lints]
-workspace = true
-
-[dependencies]
-rustls = "1"
