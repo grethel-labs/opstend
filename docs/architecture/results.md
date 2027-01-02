@@ -53,6 +53,7 @@ Every error a person, a program or Zorec sees has at least one entry in `next`, 
 | 2 | random answers of steps: `succeeded` never with a missing, old or `Unknown` value |
 | 4 | a fault planted behind each operation: every answer has a `next`, and the operation it names passes `can` and the preview; an empty one is refused by the schema |
 | 5 | driver that reports success and changes nothing: the order is not `succeeded` |
+| 7 | interruption of a move shown by the order against one measured by another computer |
 | 9 | each error of the ten main ways: a person names what to do now |
 | 13 | built-in errors: receipt taken as measurement, time of the order taken as time of the measurement |
 
