@@ -9,6 +9,7 @@ description = "Keys, signatures and sealed files; the only crate that computes w
 
 [dependencies]
 aws-lc-rs.workspace = true
+bech32.workspace = true
 opstend-contracts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
