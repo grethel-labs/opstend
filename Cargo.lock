@@ -232,6 +232,7 @@ name = "opstend-testkit"
 version = "0.0.0"
 dependencies = [
  "opstend-contracts",
+ "opstend-sys",
  "thiserror",
 ]
 
