@@ -1,0 +1,7 @@
+[[debt]]
+rule = "G-5"
+file = "crates/base/a/src/b.rs"
+exception = "clippy::too_many_lines"
+count = 1
+issue = 1
+reason = "x"

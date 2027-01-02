@@ -1,0 +1,7 @@
+[package]
+name = "opstend-crypto"
+
+[lints.rust]
+unsafe_code = "allow"
+
+[dependencies]

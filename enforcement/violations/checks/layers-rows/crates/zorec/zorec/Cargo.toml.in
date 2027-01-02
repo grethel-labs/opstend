@@ -1,0 +1,8 @@
+[package]
+name = "opstend-zorec"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = "1"

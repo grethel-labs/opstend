@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pure/contracts"]
+members = ["crates/pure/contracts", "crates/tools/xtask"]
 
 [workspace.package]
 edition = "2024"
@@ -9,10 +9,12 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+opstend-contracts = { path = "crates/pure/contracts" }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+toml = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"                      # R-25; only the crate `crypto` has its own [lints] table

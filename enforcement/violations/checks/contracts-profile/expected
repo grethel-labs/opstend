@@ -1,0 +1,19 @@
+#= C-2 C-4
+contracts/open/v1/schema.json:0 C-2
+contracts/open/v1/schema.json:0 C-7
+contracts/unbounded/v1/schema.json:0 C-2
+contracts/unbounded/v1/schema.json:0 C-7
+contracts/list/v1/schema.json:0 C-2
+contracts/list/v1/schema.json:0 C-7
+contracts/names/v1/schema.json:0 C-4
+contracts/names/v1/schema.json:0 C-7
+contracts/unit/v1/schema.json:0 C-4
+contracts/unit/v1/schema.json:0 C-7
+contracts/undocumented/v1/schema.json:0 C-2
+contracts/undocumented/v1/schema.json:0 C-7
+contracts/choice/v1/schema.json:0 C-2
+contracts/choice/v1/schema.json:0 C-7
+contracts/keyword/v1/schema.json:0 C-2
+contracts/keyword/v1/schema.json:0 C-7
+contracts/outside/v1/schema.json:0 C-2
+contracts/outside/v1/schema.json:0 C-7

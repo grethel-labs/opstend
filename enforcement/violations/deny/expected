@@ -1,0 +1,7 @@
+#= R-25 R-28 S-1
+any-version:0 wildcard
+copyleft:0 rejected
+from-git:0 source-not-allowed
+ring:0 banned
+rusqlite:0 banned
+time:0 vulnerability

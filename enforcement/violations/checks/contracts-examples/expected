@@ -1,0 +1,5 @@
+#= C-7 C-3
+contracts/errors/v2/good/refused.json:0 C-7
+contracts/errors/v2/bad/accepted.json:0 C-7
+contracts/errors/v2/schema.json:0 C-3
+contracts/errors/v2/good/old.json:0 C-7

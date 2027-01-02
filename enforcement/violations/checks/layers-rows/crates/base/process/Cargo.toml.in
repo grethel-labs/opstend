@@ -1,0 +1,8 @@
+[package]
+name = "opstend-process"
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = "1"

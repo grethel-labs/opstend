@@ -1,0 +1,81 @@
+[crates.flow]
+folder = "pure"
+
+[crates.describe]
+folder = "pure"
+
+[crates.ledger]
+folder = "pure"
+may = []
+
+[crates.files]
+folder = "base"
+
+[crates.runtime]
+folder = "base"
+
+[crates.process]
+folder = "base"
+
+[crates.podman]
+folder = "drivers"
+
+[crates.kernel]
+folder = "kernel"
+
+[crates.apps]
+folder = "modules"
+
+[crates.api]
+folder = "edge"
+
+[crates.root-net]
+folder = "agent"
+
+[crates.zorec]
+folder = "zorec"
+
+[crates.broker]
+folder = "services"
+
+[crates.control]
+folder = "bin"
+
+[crates.xtask]
+folder = "tools"
+
+[crates.device]
+folder = "extensions"
+
+[crates.linux]
+folder = "base"
+
+[crates.crypto]
+folder = "base"
+
+[crates.crash]
+folder = "pure"
+
+[crates.store]
+folder = "base"
+planned = true
+
+[crates.http]
+folder = "base"
+planned = true
+
+[crates.libvirt]
+folder = "drivers"
+planned = true
+
+[crates.net]
+folder = "modules"
+planned = true
+
+[crates.client]
+folder = "base"
+
+[crates.socket]
+folder = "base"
+planned = true
+

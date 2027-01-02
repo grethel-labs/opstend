@@ -1,0 +1,8 @@
+[package]
+name = "opstend-root-net"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-http = "1"

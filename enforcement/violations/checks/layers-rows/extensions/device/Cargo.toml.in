@@ -1,0 +1,8 @@
+[package]
+name = "opstend-device"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-runtime = "1"

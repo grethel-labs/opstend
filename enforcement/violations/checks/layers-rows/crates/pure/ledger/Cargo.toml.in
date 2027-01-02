@@ -1,0 +1,8 @@
+[package]
+name = "opstend-ledger"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-flow = "1"

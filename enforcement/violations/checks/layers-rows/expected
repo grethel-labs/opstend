@@ -1,0 +1,24 @@
+#= R-6 R-7 R-1 D-2 R-25
+crates/pure/flow/Cargo.toml:0 R-7
+crates/pure/describe/Cargo.toml:0 R-6
+crates/pure/ledger/Cargo.toml:0 R-6
+crates/base/files/Cargo.toml:0 R-6
+crates/base/runtime/Cargo.toml:0 R-6
+crates/base/process/Cargo.toml:0 R-25
+crates/drivers/podman/Cargo.toml:0 R-6
+crates/kernel/kernel/Cargo.toml:0 R-6
+crates/modules/apps/Cargo.toml:0 R-6
+crates/edge/api/Cargo.toml:0 R-6
+crates/agent/root-net/Cargo.toml:0 R-6
+crates/zorec/zorec/Cargo.toml:0 R-6
+crates/services/broker/Cargo.toml:0 R-6
+crates/bin/control/Cargo.toml:0 R-6
+crates/tools/xtask/Cargo.toml:0 R-6
+extensions/device/Cargo.toml:0 R-6
+crates/base/linux/Cargo.toml:0 R-1
+crates/base/crypto/Cargo.toml:0 R-1
+crates/pure/crash/src/lib.rs:0 D-2
+crates/base/telemetry/Cargo.toml:0 R-6
+crates/stray/Cargo.toml:0 R-6
+enforcement/layers.toml:0 R-6
+enforcement/layers.toml:0 R-6

@@ -1,0 +1,7 @@
+# Words that contracts do not use, with the word of the shared vocabulary instead (G-2).
+[banned]
+job = "order"
+task = "order"
+ticket = "order"
+server = "node"
+workload = "application"

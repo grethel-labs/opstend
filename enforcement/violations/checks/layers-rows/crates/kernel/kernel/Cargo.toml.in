@@ -1,0 +1,8 @@
+[package]
+name = "opstend-kernel"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-apps = "1"

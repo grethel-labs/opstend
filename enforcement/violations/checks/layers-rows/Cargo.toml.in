@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/pure/flow", "crates/pure/describe", "crates/pure/ledger", "crates/base/files", "crates/base/runtime", "crates/base/process", "crates/drivers/podman", "crates/kernel/kernel", "crates/modules/apps", "crates/edge/api", "crates/agent/root-net", "crates/zorec/zorec", "crates/services/broker", "crates/bin/control", "crates/tools/xtask", "extensions/device", "crates/base/linux", "crates/base/crypto", "crates/pure/crash", "crates/base/telemetry", "crates/stray", "crates/base/socket"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"

@@ -1,0 +1,8 @@
+[package]
+name = "opstend-xtask"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-control = "1"

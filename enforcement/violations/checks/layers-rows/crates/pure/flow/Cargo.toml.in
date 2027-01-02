@@ -1,0 +1,8 @@
+[package]
+name = "opstend-flow"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"
