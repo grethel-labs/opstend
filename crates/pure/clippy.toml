@@ -96,6 +96,7 @@ disallowed-methods = [
     { path = "time::OffsetDateTime::now_utc", reason = "R-22: take the time from the Clock port", allow-invalid = true },
     { path = "jiff::Timestamp::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
     { path = "jiff::Zoned::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
+    { path = "jiff::ZonedDateTime::now", reason = "R-22: take the time from the Clock port", allow-invalid = true },
     { path = "rand::rng", reason = "R-22: take random values from the Ids port", allow-invalid = true },
     { path = "rand::random", reason = "R-22: take random values from the Ids port", allow-invalid = true },
     { path = "tokio::runtime::Handle::spawn", reason = "R-20: spawn on a TaskTracker or JoinSet that somebody waits for" },

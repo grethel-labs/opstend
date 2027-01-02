@@ -61,17 +61,17 @@ Proof: **shown** `cargo xtask violations` turns the check red with the settings 
 | R-19 | ban of `unbounded_channel`, `mpsc::channel` of std, `reqwest::get`, `Client::new` | fast | one line each | shown |
 | R-19 | limits of collections | milestone (load test) | | to build (N1, load test) |
 | R-20 | ban of `tokio::spawn`, `task::spawn`, `thread::spawn`; Clippy `infinite_loop` | fast | one line each | shown |
-| R-20 | ban of `spawn` of `Handle` and `Runtime`, `spawn_local` | fast | one line each | set; violation to build (N1, with `sys`) |
+| R-20 | ban of `spawn` of `Handle` and `Runtime`, `spawn_local` | fast | one line each | shown |
 | R-21 | Clippy `print_stdout`, `print_stderr`, `dbg_macro` | fast | `println!` | shown |
 | R-21 | the order key in each action | fast, test of the agent's log | action without key | to build (N1, with the agent's log) |
 | R-22 | ban of `SystemTime::now`, `Instant::now` (std, Tokio), `sleep`, `sleep_until`, `interval`, `Uuid::new_v4`, `now_v7` | fast | one line each | shown |
-| R-22 | ban of `interval_at` and of the clocks and random values of chrono, time, jiff, rand | fast | one line each | set; violations to build (N1, with `sys`) |
+| R-22 | ban of `interval_at` and of the clocks and random values of chrono, time, jiff, rand | fast | one line each | shown |
 | R-23 | ban of `env::var`, `var_os`, `vars` | fast | one line each | shown |
 | R-24 | ban of `Command::new` (std, Tokio); in `sys::process` a list of permitted programs without shells and interpreters | fast | `Command::new("ls")`; program `sh` | shown; the list of programs to build (N1, with the first program) |
 | R-25 | rustc `unsafe_code = forbid`, also against `#[expect]`; cargo-deny bans `ring`, `openssl-sys`, `native-tls` | fast | `unsafe` block; dependency on `ring` | shown |
 | R-25 | in `crypto`: Clippy `undocumented_unsafe_blocks`; direct use of aws-lc-rs elsewhere by `xtask layers` | fast | block without comment | shown with stand-ins; the crate `crypto` itself arrives in N0 |
 | R-26 | ban of `fs::write`, `remove_dir_all` (std, Tokio) | fast | one line each | shown |
-| R-26 | ban of `File::create`, `create_new`, `options`, `OpenOptions::new`, `remove_file`, `rename` (std, Tokio) | fast | one line each | shown for `File::create`, `OpenOptions::new`, `remove_file`, `rename` of std; the others set, violations to build (N1, with `sys`) |
+| R-26 | ban of `File::create`, `create_new`, `options`, `OpenOptions::new`, `remove_file`, `rename` (std, Tokio) | fast | one line each | shown |
 | R-26 | links, rights, other ways to delete | milestone (attack level) | | to build (N1, attack level) |
 | R-27 | Cargo `unused_dependencies`, `unused_workspace_dependencies` | fast | unused `uuid` | shown |
 | R-28 | cargo-deny: advisories, bans, licenses, sources | fast | crate with advisory; git source; `"*"`; second user of rusqlite; a cluster store that brings SQLite gets its own line in `wrappers` | shown; yanked and unsound crates (unproven) |
