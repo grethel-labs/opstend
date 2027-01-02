@@ -11,6 +11,7 @@ use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use super::table::{self, Entry};
 use crate::clock::Clock;
 use crate::error::SysError;
+use crate::log::causes;
 use crate::pool::Pool;
 
 /// The variable that every process of a program inherits. It finds those without a living parent.
@@ -140,7 +141,7 @@ impl Drop for Tree {
             match self.members.signal(Some(Signal::KILL)) {
                 Ok(left) => self.gone = left == 0,
                 Err(error) => {
-                    tracing::error!(program = self.members.program, %error, "the program was not ended");
+                    tracing::error!(program = self.members.program, error = %causes(&error), "the program was not ended");
                 }
             }
         }

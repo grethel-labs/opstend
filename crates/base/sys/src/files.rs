@@ -18,6 +18,7 @@ use rustix::process::geteuid;
 pub use self::name::FileName;
 use self::steps::{Disk, write_whole};
 use crate::error::SysError;
+use crate::log::causes;
 
 const FOLDER: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
@@ -162,7 +163,7 @@ impl Folder {
         if written.is_err() {
             // It may fill the very disk that was full. The first error is the one to report.
             if let Err(error) = self.unlink(&name.while_writing()) {
-                tracing::warn!(%error, "a half written file stays until the next writing");
+                tracing::warn!(error = %causes(&error), "a half written file stays until the next writing");
             }
         }
         written
