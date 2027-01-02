@@ -44,6 +44,10 @@ allow-wildcard-paths = true
 skip = [
     # The derive of zeroize still uses the previous major version.
     { crate = "syn@2", reason = "zeroize_derive" },
+    # The sealed files use age, which brings translations of its messages that cannot be left out.
+    { crate = "thiserror@1", reason = "translations of age" },
+    { crate = "thiserror-impl@1", reason = "translations of age" },
+    { crate = "toml@0.5", reason = "translations of age" },
 ]
 
 deny = [
