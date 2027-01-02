@@ -114,7 +114,6 @@ planned = true
 [crates.sys]
 folder = "base"
 may = ["contracts"]
-planned = true
 
 [crates.crypto]
 folder = "base"

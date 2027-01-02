@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pure/contracts", "crates/tools/lab", "crates/tools/testkit", "crates/tools/xtask"]
+members = ["crates/base/sys", "crates/pure/contracts", "crates/tools/lab", "crates/tools/testkit", "crates/tools/xtask"]
 
 [workspace.package]
 edition = "2024"
@@ -9,13 +9,18 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 opstend-contracts = { path = "crates/pure/contracts" }
+rustix = { version = "1", features = ["process", "rand"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 toml = "1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [workspace.lints.rust]

@@ -41,6 +41,8 @@ Fields, not kinds: **Release** `{number, digests, values, secret_versions, limit
 | any → `removing` → `removed_kept` or gone | removal order |
 | `removed_kept` → `installing` | install again with data |
 
+While an order works on an application, its state names order and step and asks nobody to check anything, whoever leads.
+
 ### 2.2 Package
 
 A signed OCI artefact, so a package needs no own server. Strict: an unknown field is refused with its line.
@@ -186,7 +188,7 @@ OpsTend finds guests itself and offers for each:
 | `own` | also starts, stops, changes, backs up, updates |
 
 Adopting writes our mark, then verifies that nothing else changed, also inside. Leaving removes the mark. A guest may have high availability of Proxmox **or** `recovery: automatic`, never both, because Proxmox starts guests without asking for the epoch.
-Machine operations are power, size, snapshot, rollback, clone, console and migration. Clusters, quorum and high-availability rules are shown and changed by orders.
+Machines made by an order: [machines.md](machines.md). Machine operations are power, size, snapshot, rollback, clone, console and migration. Clusters, quorum and high-availability rules are shown and changed by orders.
 Servers and applications of version 1.x arrive the same way (assumption A5).
 
 **Workshop:** one machine at a time for AI and foreign code, entered by browser terminal or, if chosen, SSH, without an agent inside, 60 minutes by default, at most 8 hours, no secrets, named targets only. Then it is reset. Its results are proposals that no rule approves.
@@ -229,7 +231,7 @@ P1 · P2 · P3 · P5 · P6 · P7 · P8 · P13 · P16 · P17 · P18 of [patterns.
 | 4, 5 | every 1.x package is read, or refused with its line; driver suites |
 | 6 | move with a late answer; two orders for the last memory; control plane away for 20 minutes, with and without a takeover |
 | 7, 8 | install, fail, correct, discard; adopt and release a guest; crash restart; stop that ends in a kill; application of 1.x taken over with all data |
-| 9 | one-page install with one click; each failure has its three buttons |
+| 9 | one-page install with one click; each failure has its three buttons; change of leader during a move |
 | 10 | trial that tries to reach out; package with hidden rights; false publisher; image with an exploited flaw; server searched for the password behind `argon2id` |
 | 11 | ten updates in parallel without exceeding the budget |
 | 13 | mutations of verdict and budget |

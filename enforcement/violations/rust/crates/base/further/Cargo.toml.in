@@ -1,0 +1,19 @@
+[package]
+name = "further"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Real libraries: a ban on a path that does not resolve is silently ignored (`allow-invalid`).
+[dependencies]
+chrono.workspace = true
+jiff.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+time.workspace = true
+tokio.workspace = true

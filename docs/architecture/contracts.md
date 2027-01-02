@@ -7,7 +7,7 @@ Left out here are derives, comments and maximum lengths. Every `String` has a ma
 ## 1. Basic types
 
 ```rust
-pub struct Uid<K>(Uuid7, PhantomData<K>);      // FleetId, NodeId, OrderId, InstanceId, AppId, VolumeId ... are aliases
+pub struct Uid<K>(Uuid, PhantomData<K>);       // made as version 7, read as 1 to 8; FleetId, NodeId, OrderId, InstanceId, AppId, VolumeId ... are aliases
 pub struct Name(String);                       // 1 to 63: a-z 0-9 and -, starts with a letter
 pub struct Word(String);                       // 1 to 63: a-z 0-9 _ and ".", for names the program fixes: operations, steps, fields, sub-kinds
 pub struct Digest(String);                     // "sha384:..." or, for images, "sha256:..."
@@ -25,12 +25,12 @@ pub enum UnknownReason { Expired, Silent, NotSupported, NotReadYet, Unreadable, 
 pub enum Can { Yes, No { reason: TextId, remedy: Option<Next> }, Unknown { reason: UnknownReason } }
 pub struct OpaqueFields(Vec<u8>);              // canonical JSON object, at most 64 KB; no reading function in pure crates
 
-pub struct Failure { kind: Kind14, sub: Option<Word>, text_id: TextId, params: BTreeMap<Word, String>,  // at most 16
+pub struct Failure { kind: ErrorKind, sub: Option<Word>, text_id: TextId, params: BTreeMap<Word, String>,  // at most 16
                      undone: Vec<Undone>, next: Vec<Next>, retry_after_s: Option<Seconds> }
 pub struct Undone { text_id: TextId, params: BTreeMap<Word, String>, complete: bool }
 pub struct Next { who: Who, text_id: TextId, params: BTreeMap<Word, String>, operation: Option<Word>, target: Option<Target> }
 pub enum Who { Person, Administrator, Program, System }
-pub struct Target { kind: KindName, uid: Uuid7 }   // KindName: enum of the 35 kinds
+pub struct Target { kind: KindName, uid: Uuid }   // KindName: enum of the 35 kinds
 ```
 
 ```rust
@@ -47,8 +47,8 @@ pub struct Signed<T> { signed: T, signatures: Vec<Signature> }               // 
 pub struct Confirm { plan_digest: Digest, proof: Option<Proof> }             // None means click
 pub enum Proof { Approval(Signed<OrderList>), Once(Signed<OnceProof>), Ledger(Vec<LedgerEntry>), Both { entries: Vec<LedgerEntry>, once: Signed<OnceProof> } }
 pub struct OrderRef { request: Uuid, plan: Digest }
-pub struct OrderList { orders: Vec<OrderRef> }                               // approval/v1
-pub struct OnceProof { history: History, orders: Vec<OrderRef>, grants: Vec<Grant> }   // once-proof/v1
+pub struct OrderList { orders: Sorted<OrderRef> }                            // approval/v1
+pub struct OnceProof { history: History, orders: Sorted<OrderRef>, grants: Sorted<Grant> }   // once-proof/v1
 pub struct Grant { node: NodeId, request: Uuid, content: Digest, value: Vec<u8> }
 pub struct LedgerEntry { signed: EntryHead, body: Option<EntryBody>, signatures: Vec<Signature> }
 pub struct EntryHead { history: History, no: u64, previous: Option<Digest>, entry_type: EntryType, body: Digest, until: Option<Time>, plan: Option<Digest> }
@@ -62,10 +62,14 @@ pub struct PointFact { point: Uid<BackupPoint>, at: Time, verified: bool, place:
 pub enum VolumeWay { Clone, Replicate, CopyFiles, None { reason: TextId } }
 pub enum PowerState { On, Off, Unknown }
 pub enum Method { Passkey, CommandLine, Code, Node }   pub enum Alg { Es256, EdDsa, Rs256, MlDsa65 }
-pub enum Kind14 { Invalid, Unsupported, Denied, NeedsApproval, NotFound, Gone, Conflict, TooOld, Aborted, Busy, Rejected, Unavailable, Timeout, Failed }
-pub struct Refused { kind: Kind14, sub: Option<Word> }
+pub enum ErrorKind { Invalid, Unsupported, Denied, NeedsApproval, NotFound, Gone, Conflict, TooOld, Aborted, Busy, Rejected, Unavailable, Timeout, Failed }
+pub struct Refused { kind: ErrorKind, sub: Option<Word> }
 ```
 
+Every signed type also has the fields `format` and `fleet`; `format` accepts its own name only. `Sorted<T>` is a list in the order [formats.md](formats.md) demands, each key once; another order is refused, not repaired.
+`Signature::made_over(purpose, digest)` applies the rule of `joint` and says over which digest the signature must have been made. Every `Verifier` starts with it.
+**Unknown fields** are refused in what a person or leader signs. `EntryHead`, `EntryBody`, `Receipt` and `Failure` with what they hold keep them in `unknown`, so digests still fit after an update or its way back. Such a field is passed on and never changes a decision.
+A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is the one inside.
 `Fork` means equal counter and other digest. It is never treated as less or greater.
 `Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<Spec, Status>` per kind, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
 **JSON:** structs are objects with `snake_case` names, and fields of the types `Seconds` and `Bytes` end in `_s` and `_bytes`. Enums without fields are texts. Enums with fields are objects with the variant in `kind` (C-2); a single unnamed value stands in `value`, such as `{"kind": "node", "value": "…"}`. So no variant has a field of its own called `kind`. `Option` is left out when empty.
@@ -378,6 +382,24 @@ Every function returns `Pending<R<…>>`; only the value is shown. Every port ha
 | `snapshot, rollback, clone, reset, migrate` (optional) | `instance, name or node` → receipt | – |
 
 Drivers never see an epoch: the agent compares it before the call.
+
+**Which thing is meant:** before each of these functions except `fetch`, `find` and `watch`, mark and `native_id` are compared at the real thing ([machines.md](machines.md) 1).
+
+**Capabilities of a runtime.** Closed list: a new one is a new row here.
+
+| Key | `yes` means | Asked by |
+| --- | --- | --- |
+| `udp` | UDP ports can be passed on | preview of a publication |
+| `caller` | the application can see who asks | `caller` of a `Service`, `allowed_from` |
+| `gateway` | a gateway can run in it | place of a `Gateway` |
+| `copy_running` | data can be copied while it runs | phase 1 of a move, backup `live` |
+| `trial_egress` | a trial reaches its named targets | trial |
+| `exec_beside` | a command runs beside it with its data | package actions, export |
+| `console` | a console can be opened | console |
+| `snapshot` | the whole can be held and brought back | way back of a system update |
+| `own_machine` | it makes a machine for one application | place |
+
+The suite of a driver proves each answer at the real runtime: `yes` by doing it, `no` by trying it and failing, each `no` with its remedy. It builds the driver as the program does. The build fails for a key that nothing asks for. The table of answers in the guide is generated from this.
 
 **Base system**
 

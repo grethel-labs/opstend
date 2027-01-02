@@ -50,14 +50,14 @@ A `StopProof` as evidence is signed by the node key of the issuing server, and t
 
 **Checks before acting**, each with its refusal:
 
-1. Form, size, unknown fields → `invalid`; unknown operation → `unsupported`
+1. Form, size, unknown fields → `invalid`; unknown operation in **any** step, back steps too → `unsupported`
 2. Signature, fleet, grant, term → `rejected/signature`, `conflict/stale_term`
 3. Key and `seq` → stored receipt, or `conflict/changed_since_plan`
 4. `Halt` and detachment → `busy/halted`, `denied/detached`
 5. Values inside the bounds → `invalid`
 6. Own computation of the effect → free, covered by the ledger, or `needs_approval/proof_missing`
 7. Baseline and node policy → `denied/below_baseline`, `denied/node_policy`
-8. Mark and epoch at the real thing → `conflict/identity_mismatch`, `conflict/stale_epoch`
+8. Mark and epoch at the real thing → `conflict/identity_mismatch`, `conflict/stale_epoch` ([machines.md](machines.md) 1)
 
 Then: intent to disk → action → receipt to disk → answer. A task is `accepted → running → done | failed | interrupted`.
 
