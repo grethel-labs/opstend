@@ -1,8 +1,0 @@
-{
- "Podman on {host} does not answer properly, so it cannot be told whether data of this application is kept there. Nothing was installed. Run \"sudo podman volume ls\" on the host to see why.": {
-  "de": "Podman auf {host} antwortet nicht richtig, deshalb ist nicht feststellbar, ob dort Daten dieser Anwendung aufbewahrt sind. Nichts wurde installiert. „sudo podman volume ls“ auf dem Host zeigt den Grund.",
-  "es": "Podman en {host} no responde correctamente, por lo que no se puede saber si allí se conservan datos de esta aplicación. No se ha instalado nada. Ejecuta «sudo podman volume ls» en el host para ver el motivo.",
-  "fr": "Podman sur {host} ne répond pas correctement : impossible de savoir si des données de cette application y sont conservées. Rien n’a été installé. Exécutez « sudo podman volume ls » sur l’hôte pour en voir la raison.",
-  "it": "Podman su {host} non risponde correttamente, quindi non si può sapere se lì sono conservati dati di questa applicazione. Non è stato installato nulla. Eseguire «sudo podman volume ls» sull’host per vederne il motivo."
- }
-}

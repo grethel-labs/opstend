@@ -1,8 +1,0 @@
-{
- "The old copy of {name} is removed, but its ports do not answer. Start {name} again; that opens them. {why}": {
-  "de": "Die alte Kopie von {name} ist entfernt, aber die Ports antworten nicht. {name} neu starten, das öffnet sie. {why}",
-  "es": "La copia antigua de {name} se ha eliminado, pero sus puertos no responden. Vuelve a iniciar {name}; eso los abre. {why}",
-  "fr": "L’ancienne copie de {name} est supprimée, mais ses ports ne répondent pas. Redémarrez {name} ; cela les ouvre. {why}",
-  "it": "La vecchia copia di {name} è stata rimossa, ma le sue porte non rispondono. Riavviare {name}: così si aprono. {why}"
- }
-}

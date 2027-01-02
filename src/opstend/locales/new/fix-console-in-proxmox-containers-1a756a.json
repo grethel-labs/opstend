@@ -1,8 +1,0 @@
-{
- "A fixed address is not possible with Proxmox containers yet. Leave the address empty, or run {name} with Podman.": {
-  "de": "Eine feste Adresse ist mit Proxmox-Containern noch nicht möglich. Lass die Adresse leer oder führe {name} mit Podman aus.",
-  "es": "Todavía no es posible una dirección fija con contenedores de Proxmox. Deja la dirección vacía o ejecuta {name} con Podman.",
-  "fr": "Une adresse fixe n'est pas encore possible avec les conteneurs Proxmox. Laissez l'adresse vide ou exécutez {name} avec Podman.",
-  "it": "Un indirizzo fisso non è ancora possibile con i container Proxmox. Lascia vuoto l'indirizzo oppure esegui {name} con Podman."
- }
-}

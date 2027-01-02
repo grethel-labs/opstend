@@ -1,8 +1,0 @@
-{
- "{image} could not be downloaded. The server needs it to pass the ports of {name} on. Check that the server reaches the registry, then try again. Podman said: {error}": {
-  "de": "{image} konnte nicht heruntergeladen werden. Der Server braucht es, um die Ports von {name} weiterzuleiten. Prüfe, ob der Server die Registry erreicht, und versuche es dann erneut. Podman meldet: {error}",
-  "es": "No se pudo descargar {image}. El servidor la necesita para reenviar los puertos de {name}. Comprueba que el servidor llega al registro y vuelve a intentarlo. Podman indica: {error}",
-  "fr": "{image} n’a pas pu être téléchargée. Le serveur en a besoin pour transmettre les ports de {name}. Vérifiez que le serveur atteint le registre, puis réessayez. Podman indique : {error}",
-  "it": "Non è stato possibile scaricare {image}. Il server ne ha bisogno per inoltrare le porte di {name}. Controlla che il server raggiunga il registro, poi riprova. Podman segnala: {error}"
- }
-}

@@ -1,8 +1,0 @@
-{
- "The address of the backup target cannot be used. Write it as sftp:user@host:/folder or rclone:remote:folder. For rclone, name a remote of its configuration without options, and a folder without a colon.": {
-  "de": "Die Adresse des Sicherungsziels kann nicht verwendet werden. Schreib sie als sftp:user@host:/folder oder rclone:remote:folder. Nenne bei rclone ein Remote aus dessen Konfiguration ohne Optionen und einen Ordner ohne Doppelpunkt.",
-  "es": "La dirección del destino de la copia de seguridad no se puede usar. Escríbela como sftp:user@host:/folder o rclone:remote:folder. Para rclone, indica un remoto de su configuración sin opciones y una carpeta sin dos puntos.",
-  "fr": "L'adresse de la cible de sauvegarde ne peut pas être utilisée. Écrivez-la sous la forme sftp:user@host:/folder ou rclone:remote:folder. Pour rclone, indiquez un remote de sa configuration sans options et un dossier sans deux-points.",
-  "it": "L'indirizzo della destinazione del backup non può essere usato. Scrivilo come sftp:user@host:/folder o rclone:remote:folder. Per rclone, indica un remote della sua configurazione senza opzioni e una cartella senza due punti."
- }
-}

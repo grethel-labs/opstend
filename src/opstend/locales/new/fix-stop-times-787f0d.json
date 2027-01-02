@@ -1,8 +1,0 @@
-{
- "These containers did not end in time and were stopped hard: {names}. What they had not written yet may be missing.": {
-  "de": "Diese Container haben sich nicht rechtzeitig beendet und wurden hart gestoppt: {names}. Was sie noch nicht geschrieben hatten, kann fehlen.",
-  "es": "Estos contenedores no terminaron a tiempo y se detuvieron de forma forzada: {names}. Puede faltar lo que aún no habían escrito.",
-  "fr": "Ces conteneurs ne se sont pas arrêtés à temps et ont été arrêtés de force : {names}. Ce qu’ils n’avaient pas encore écrit peut manquer.",
-  "it": "Questi container non si sono fermati in tempo e sono stati arrestati forzatamente: {names}. Ciò che non avevano ancora scritto può mancare."
- }
-}

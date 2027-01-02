@@ -1,8 +1,0 @@
-{
- "{name} ended with exit code {code} and was started again.": {
-  "de": "{name} ist mit dem Exit-Code {code} beendet worden und wurde wieder gestartet.",
-  "es": "{name} terminó con el código de salida {code} y se volvió a iniciar.",
-  "fr": "{name} s’est arrêté avec le code de sortie {code} et a été redémarré.",
-  "it": "{name} è terminato con il codice di uscita {code} ed è stato riavviato."
- }
-}

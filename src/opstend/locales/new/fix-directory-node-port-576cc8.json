@@ -1,8 +1,0 @@
-{
- "{name} is the Directory's own VM. Other machines cannot reach its web app, so it cannot be a controller.": {
-  "de": "{name} ist die eigene VM des Verzeichnisses. Andere Maschinen erreichen ihre Weboberfläche nicht, deshalb kann sie kein Controller sein.",
-  "es": "{name} es la máquina virtual propia del Directorio. Las demás máquinas no pueden acceder a su aplicación web, por lo que no puede ser un controlador.",
-  "fr": "{name} est la VM propre à l’annuaire. Les autres machines n’atteignent pas son application web, elle ne peut donc pas être un contrôleur.",
-  "it": "{name} è la VM dedicata della Directory. Le altre macchine non raggiungono la sua applicazione web, quindi non può essere un controller."
- }
-}

@@ -1,8 +1,0 @@
-{
- "Its settings changed since job {job} was approved, so it waits for you.": {
-  "de": "Ihre Einstellungen haben sich seit der Freigabe von Auftrag {job} geändert, deshalb wartet sie auf dich.",
-  "es": "Sus ajustes cambiaron desde que se aprobó la tarea {job}, por eso te espera.",
-  "fr": "Ses réglages ont changé depuis l'approbation de la tâche {job}, elle vous attend donc.",
-  "it": "Le sue impostazioni sono cambiate da quando il lavoro {job} è stato approvato, perciò aspetta te."
- }
-}

@@ -1,8 +1,0 @@
-{
- "The computer was switched off while this command ran on it, which ended it.": {
-  "de": "Der Computer wurde ausgeschaltet, während dieser Befehl auf ihm lief. Damit ist er beendet.",
-  "es": "El equipo se apagó mientras se ejecutaba en él este comando, lo que lo terminó.",
-  "fr": "L’ordinateur a été éteint pendant que cette commande s’y exécutait, ce qui y a mis fin.",
-  "it": "Il computer è stato spento mentre questo comando era in esecuzione, il che lo ha interrotto."
- }
-}

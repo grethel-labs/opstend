@@ -1,8 +1,0 @@
-{
- "From the local network of {host}, {protocol} port {port} does not answer: {host} has its address on a bridge and filters bridged traffic (br_netfilter, as the Proxmox firewall needs it), so what it forwards within that network is lost. Through the VPN it answers.": {
-  "de": "Aus dem lokalen Netz von {host} antwortet der {protocol}-Port {port} nicht: {host} hat seine Adresse auf einer Bridge und filtert gebrückten Verkehr (br_netfilter, wie ihn die Proxmox-Firewall braucht). Was er innerhalb dieses Netzes weiterleitet, geht deshalb verloren. Über das VPN antwortet er.",
-  "es": "Desde la red local de {host}, el puerto {protocol} {port} no responde: {host} tiene su dirección en un puente y filtra el tráfico puenteado (br_netfilter, como lo necesita el cortafuegos de Proxmox), por lo que se pierde lo que reenvía dentro de esa red. A través de la VPN responde.",
-  "fr": "Depuis le réseau local de {host}, le port {protocol} {port} ne répond pas : {host} a son adresse sur un pont et filtre le trafic ponté (br_netfilter, comme en a besoin le pare-feu de Proxmox), ce qu'il transfère à l'intérieur de ce réseau est donc perdu. Par le VPN, il répond.",
-  "it": "Dalla rete locale di {host}, la porta {protocol} {port} non risponde: {host} ha il suo indirizzo su un bridge e filtra il traffico in bridge (br_netfilter, come serve al firewall di Proxmox), quindi ciò che inoltra all'interno di quella rete va perso. Attraverso la VPN risponde."
- }
-}

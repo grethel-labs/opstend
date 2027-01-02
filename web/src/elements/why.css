@@ -1,3 +1,0 @@
-/* Why a control is off, beside it for a moment. A finger goes through it to what lies below. */
-.why-off { position: fixed; z-index: 95; inset: auto; margin: 0; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; border: 1px solid var(--look-fg); border-radius: 6px; background: var(--look-note); color: var(--look-fg); font: 400 0.9375rem/1.4 var(--look-read); overflow-wrap: anywhere; pointer-events: none; }
-.why-off:empty { opacity: 0; }
