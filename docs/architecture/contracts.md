@@ -379,6 +379,24 @@ Every function returns `Pending<R<…>>`; only the value is shown. Every port ha
 
 Drivers never see an epoch: the agent compares it before the call.
 
+**Which thing is meant:** before each of these functions except `fetch`, `find` and `watch`, mark and `native_id` are compared at the real thing ([machines.md](machines.md) 1).
+
+**Capabilities of a runtime.** Closed list: a new one is a new row here.
+
+| Key | `yes` means | Asked by |
+| --- | --- | --- |
+| `udp` | UDP ports can be passed on | preview of a publication |
+| `caller` | the application can see who asks | `caller` of a `Service`, `allowed_from` |
+| `gateway` | a gateway can run in it | place of a `Gateway` |
+| `copy_running` | data can be copied while it runs | phase 1 of a move, backup `live` |
+| `trial_egress` | a trial reaches its named targets | trial |
+| `exec_beside` | a command runs beside it with its data | package actions, export |
+| `console` | a console can be opened | console |
+| `snapshot` | the whole can be held and brought back | way back of a system update |
+| `own_machine` | it makes a machine for one application | place |
+
+The suite of a driver proves each answer at the real runtime: `yes` by doing it, `no` by trying it and failing, each `no` with its remedy. It builds the driver as the program does. The build fails for a key that nothing asks for. The table of answers in the guide is generated from this.
+
 **Base system**
 
 | Port | Functions |

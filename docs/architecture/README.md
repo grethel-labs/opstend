@@ -23,6 +23,7 @@ If two files disagree, the file in this table is right, and the other one is a b
 | What a server does and checks itself, allowlist, rescue tool | [agent.md](agent.md) |
 | When a command counts as reading | [commands.md](commands.md) |
 | Packages, applications, instances, machines, place, trial | [apps.md](apps.md) |
+| Which machine is meant; a machine made for one application | [machines.md](machines.md) |
 | When something counts as done, what every error must offer | [results.md](results.md) |
 | Memory: promise, pressure, guards that exist already | [memory.md](memory.md) |
 | Choices: trust in rented servers, Proxmox without an agent, own image of the entry, start with too little memory, another provider, limits of the inner CA | [options.md](options.md) |
@@ -71,6 +72,7 @@ Everything marked `(unproven)` in the files. A phase ends only when its rows hav
 | Point | File | Proof needed | Phase |
 | --- | --- | --- | --- |
 | Seven processor architectures; size limits of the agent | agent | build and start on each; measured memory | N0, N1 |
+| Identity of a machine made by an order: its key does not exist yet when the person confirms | machines | decision: its host vouches for the key, within the rights of the host | N3 |
 | HTTP/2 with reversed roles | agent | prototype with both directions, loss and restart | N2 |
 | Certificate of the agent connection with ML-DSA | identity | the TLS library accepts it on both sides; otherwise ECDSA, bound by the node key | N1 |
 | Build time with about 60 crates | repo | measured in the gate | N1 |

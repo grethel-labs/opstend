@@ -41,6 +41,8 @@ Fields, not kinds: **Release** `{number, digests, values, secret_versions, limit
 | any → `removing` → `removed_kept` or gone | removal order |
 | `removed_kept` → `installing` | install again with data |
 
+While an order works on an application, its state names order and step and asks nobody to check anything, whoever leads.
+
 ### 2.2 Package
 
 A signed OCI artefact, so a package needs no own server. Strict: an unknown field is refused with its line.
@@ -186,7 +188,7 @@ OpsTend finds guests itself and offers for each:
 | `own` | also starts, stops, changes, backs up, updates |
 
 Adopting writes our mark, then verifies that nothing else changed, also inside. Leaving removes the mark. A guest may have high availability of Proxmox **or** `recovery: automatic`, never both, because Proxmox starts guests without asking for the epoch.
-Machine operations are power, size, snapshot, rollback, clone, console and migration. Clusters, quorum and high-availability rules are shown and changed by orders.
+Machines made by an order: [machines.md](machines.md). Machine operations are power, size, snapshot, rollback, clone, console and migration. Clusters, quorum and high-availability rules are shown and changed by orders.
 Servers and applications of version 1.x arrive the same way (assumption A5).
 
 **Workshop:** one machine at a time for AI and foreign code, entered by browser terminal or, if chosen, SSH, without an agent inside, 60 minutes by default, at most 8 hours, no secrets, named targets only. Then it is reset. Its results are proposals that no rule approves.

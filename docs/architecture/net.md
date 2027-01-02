@@ -121,6 +121,8 @@ The agent builds the gateway configuration from ledger entries. Where a target i
 - target on our node: the carrier's receipt of `switch` or `open`, signed with its node key, for this service and epoch;
 - `target: address`: address, port and `target_check` from the signed entry itself. Our last node before the device checks them too.
 
+**Moving or updating a gateway** is the common flow, with configuration, certificates and rules in place before `switch`. A silent node does not stop the others; one that left the fleet is dropped from `parts[]`.
+
 Access log: 20 MB per file, 5 files, 30 days. Missing security headers are added; `Strict-Transport-Security` only after a public certificate was seen working.
 
 What may run on the outer node and what it must never hold: [security.md](security.md) 4.4.
@@ -200,6 +202,7 @@ Default: nothing. One egress proxy per node leads to named internet hosts. It ch
 | NET-17 (security) | `sign.<zone>` is neither served nor certified at an outer gateway, and a signature made on another name is refused. |
 | NET-18 (security) | An outer hub or relay sees only encrypted bytes and cannot send in the name of a device or node. |
 | NET-19 | New addresses for all servers need no new joining. |
+| NET-20 | After a move of a gateway every name that answered before answers again, down to the application; otherwise the order goes back. |
 
 **Without the control plane** only the floating address of the inner gateway and the name service change nodes (VRRP between two named nodes).
 
@@ -215,7 +218,7 @@ P1, P2, P3, P4, P5, P6 (`LedgerPermit`, `StopProof`), P8, P11, P13, P16, P17.
 | 3 | every flow of 4, stopped at each step: no orphaned part, never two carriers |
 | 4 | old agent with new documents and the reverse |
 | 5 | same suite on nftables, ufw, firewalld, Proxmox firewall: TCP, UDP, IPv4, IPv6, container DNS |
-| 6 | split network with two inner gateways; late old leader with a lower epoch |
+| 6 | gateway moved there and back with two names, one node silent, one removed; split network with two inner gateways; late old leader with a lower epoch |
 | 7 | address on a filtering bridge, called from its own network; address held by a machine that answers only ARP; sender visible; HTTP upgrade, upload limit |
 | 8 | lock yourself out; reboot during the timer; lose hub, site; two sites behind routers without forwarding; new router with another range |
 | 9 | publish and withdraw on a phone; waiting DNS step |

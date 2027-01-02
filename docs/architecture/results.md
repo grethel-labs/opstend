@@ -16,6 +16,7 @@ An order ends `succeeded` only with at least one measurement for each target its
 
 - **At the target** means where the effect is used: a published name from outside, a permitted way from inside the application, a version as the target reports it, a renamed object in the store.
 - The receipt of the step that made the change is no measurement, nor is the word of a driver about its own success.
+- The **interruption** of an application is measured as well: from `net.close` to the first good answer from outside after `net.open`. The run time of a stop is not it.
 - If the value is missing, old or `Unknown`, the order does not end: it is measured again within its patience, then it is `halted` and says what could not be measured from where. A person may accept that; then it ends `failed` with `unclear`, never `succeeded`.
 - Pages, messages, command line and Zorec show the same sentence: what was measured, where, when. None of them writes "done" from a stored wish.
 
@@ -32,6 +33,7 @@ Every error a person, a program or Zorec sees has at least one entry in `next`, 
 
 - "Nothing to do" is a registered text of the area, chosen by the code that knows the reason; there is no general one.
 - An empty `next` is an error of OpsTend. Inside, a `Failure` may still lack it; the border of the API, where it becomes an answer, cannot build one without. At run time the answer then is `failed`, names the log of the order as the way on, and a finding is opened.
+- **A way on is open:** an operation in `next` is one OpsTend would accept now for this target (`can`), and its sentence fits the flow it stands in. A move never advises to install again, and a field is named only where it exists.
 - A halted order, a refused button and a finding follow the same rule.
 
 ## 3. Invariants
@@ -41,6 +43,7 @@ Every error a person, a program or Zorec sees has at least one entry in `next`, 
 | RES-1 | No order is `succeeded` without a measurement at each changed target, later than the last change to it |
 | RES-2 | Every shown success names what was measured, where and when |
 | RES-3 | No answer with an error, no halted order and no finding leaves the API with an empty `next` |
+| RES-4 | No operation named in `next` is refused at once for a reason known when it was named |
 
 ## 4. Test cases and phase
 
@@ -48,7 +51,7 @@ Every error a person, a program or Zorec sees has at least one entry in `next`, 
 | --- | --- |
 | 1 | success without measurement and answer without `next` do not compile; operation without a described measurement |
 | 2 | random answers of steps: `succeeded` never with a missing, old or `Unknown` value |
-| 4 | a fault planted behind each operation: every answer has a `next`; an empty one is refused by the schema |
+| 4 | a fault planted behind each operation: every answer has a `next`, and the operation it names passes `can` and the preview; an empty one is refused by the schema |
 | 5 | driver that reports success and changes nothing: the order is not `succeeded` |
 | 9 | each error of the ten main ways: a person names what to do now |
 | 13 | built-in errors: receipt taken as measurement, time of the order taken as time of the measurement |

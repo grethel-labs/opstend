@@ -81,7 +81,7 @@ A `branch` also needs its own verified point ([storage.md](storage.md) 4.4), whi
 
 | Step | Type, rule | If it stops here |
 | --- | --- | --- |
-| 1 Invite: a person chooses site and role, never the joining machine; the page shows a code with the fingerprint of the first ledger entry | `put_invitation`; works once, for 30 minutes, and permits nothing by itself | the code expires |
+| 1 Invite: a person chooses site and role, never the joining machine; the page shows a code with the fingerprint of the first ledger entry | `put_invitation`; works once, for 30 minutes, and permits nothing by itself | the code expires; one made by an order also ends with that order |
 | 2 On the machine: the signed file checks itself and the system, makes the node key | nothing is changed but its own files | inventory list backwards |
 | 3 `join`, signed with the new node key | `use_invitation`; the page shows fingerprint and facts of the machine | as 2 |
 | 4 Preview | `Change::Create` of a `Node`; effect `admits_node {node, role, deputies[]}`, so `serious`; a `LedgerDraft` of type `node` for it, and one for each server that gets a new deputy | decline |
