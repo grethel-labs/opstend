@@ -32,6 +32,27 @@ exception = "clippy::disallowed_methods"
 count = 2
 reason = "throwaway copies below the target folder"
 
+[[place]]
+rule = "R-22"
+file = "crates/tools/lab/src/shell/clock.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "the lab waits for a real machine to boot"
+
+[[place]]
+rule = "R-24"
+file = "crates/tools/lab/src/shell/program.rs"
+exception = "clippy::disallowed_methods"
+count = 1
+reason = "the lab starts its programs"
+
+[[place]]
+rule = "R-26"
+file = "crates/tools/lab/src/shell/files.rs"
+exception = "clippy::disallowed_methods"
+count = 3
+reason = "the lock, the download and the known hosts in the state folder of the lab"
+
 [[deny]]
 id = "syn@2"
 reason = "zeroize_derive still uses syn 2"
