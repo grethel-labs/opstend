@@ -140,7 +140,7 @@ Epochs, terms and stored states carry the same pair `{counter, digest}`.
 | `opening` | `side, target, direction, purpose`; publications also the fields of [net.md](net.md) 4.3, with `target: address` the address and `target_check`; programs `name, client, holder, rights[], from_networks[]`, commands those of [security.md](security.md) 4.1 |
 | `package` | `package, versions, rights[]` |
 | `test` | `targets[], from` |
-| `close` | `closes` (number), or `delete {volumes[], repositories[]}` |
+| `close` | `closes` (number), for a server also `dead`: `true` if a person says that it is off for good, else it left in order; or `delete {volumes[], repositories[]}` |
 
 ## 5. Approval and once-proof
 
@@ -248,9 +248,9 @@ Sealed files are age v1, binary, with recipients of the type `mlkem768x25519` on
 | `code-sign` | `b2599fa042050fd2593dba5dcd9e62055d40932e19dbaaceb56371753410b0a7` |
 | First ledger entry | `sha384:00a97edeb1eb24b7cc563539af5d512e6af30da9a405f9385e6fb10485358b166f1e769f58e16cf349c01705701c1a0f` |
 | Once-proof for two servers | `sha384:7ea4b2e51a0b21dfef2f04457857d7279503088e4174f251baff3b9ba3a5254d8ba5a245c23bcd642aa1ca20acf05838` |
-| One touch: entry 5, `close` of a server | `sha384:613af989f171165303d95a0c45f67f9b9ccdbf3c724895188c218c376dedad75926c33ca985280cbf499067a9bd954c5` |
-| its once-proof for two servers | `sha384:bcae1e55634bc0245167ed87b50d7d98db92a62ef383d28106d914e74891c8ac843eae6c54b9d44beae61d8a17e0234f` |
-| what is signed, `joint` | `sha384:f185844fd29c438984ed84b5d7c32fbe4aab923308e1656ae0f9c67d3a481a989390bc48c226c00a8507d916f674bab8` |
+| One touch: entry 5, `close` of a server | `sha384:513b239b1511b966ebc2a31118e8bab8811fd17ddbcea9fdea640a3cf55f21cfa2fab66e53ed9d941c9e4b9d7a49f2a4` |
+| its once-proof for two servers | `sha384:9e2ccce899134f4accc64aa4cd1ad05f031d57437437554902b84eaeaec944d9603b8444ba9ace17d5b601a0629145ab` |
+| what is signed, `joint` | `sha384:ed3039bd287e052acfe330fa56764bafe7da1ccafc70cbd0062662504e1735788d35c06db9daae288ecb9043a1624d5f` |
 
 Also there: three passkeys, one per algorithm; a chain of four entries and a fork; command line and code signatures; plan, approval, order, receipt, manifest, snapshot. Bad cases: wrong origin, `rp_id`, type, challenge, algorithm; person not verified; embedded page; name twice; fraction; every single wrong character of the code; a joint signature with the once-proof or the entry of another confirmation, used as an `approval`, with `joint` changed or removed.
 

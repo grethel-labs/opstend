@@ -19,7 +19,8 @@ use crate::wire::value;
 const LEASE: Seconds = Seconds::new(8 * 60);
 const MARGIN: Seconds = Seconds::new(2 * 60);
 
-/// What the leader knows about a lease.
+/// What the leader knows about a lease. It signs this only for an instance that really has one: any other goes on
+/// running without renewals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeaseRecord {
@@ -228,6 +229,10 @@ fn declared_dead(closes: Number, expected: &Expected<'_>) -> Result<(), Refused>
     let subject = entry.body.as_ref().and_then(|body| body.subject);
     if subject != Some(expected.holder.into()) {
         return Err(mismatch());
+    }
+    // An orderly leave does not say that the node is off.
+    if !expected.ledger.declares_dead(closes) {
+        return Err(no_proof());
     }
     // A `close` about a node may also end something else than the node itself.
     if expected.ledger.node_key(expected.holder).is_some() {

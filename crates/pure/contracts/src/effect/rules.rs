@@ -221,8 +221,9 @@ impl Effect {
             Self::Deletes { is_final, .. } => {
                 either(*is_final, OnceOrClose, Free(Allowed::KeepData))
             }
-            Self::ChangesPerson { on_nodes, .. } => {
-                either(*on_nodes, Entry(EntryType::Account), NotOnNode)
+            // `sudo` always works on nodes.
+            Self::ChangesPerson { on_nodes, sudo, .. } => {
+                either(*on_nodes || *sudo, Entry(EntryType::Account), NotOnNode)
             }
             Self::RunsCommand {
                 class, in_window, ..

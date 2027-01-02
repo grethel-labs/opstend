@@ -105,6 +105,7 @@ struct Ledger {
     closed_nodes: Vec<&'static str>,
     entries: BTreeMap<Number, LedgerEntry>,
     closed: Vec<Number>,
+    dead: Vec<Number>,
 }
 
 impl LedgerView for Ledger {
@@ -120,6 +121,10 @@ impl LedgerView for Ledger {
 
     fn is_closed(&self, no: Number) -> bool {
         self.closed.contains(&no) || !self.entries.contains_key(&no)
+    }
+
+    fn declares_dead(&self, no: Number) -> bool {
+        self.dead.contains(&no)
     }
 }
 
@@ -287,17 +292,21 @@ fn a_lease_of_an_older_history_proves_nothing() {
 #[test]
 fn only_a_close_of_the_node_itself_declares_it_dead() {
     let closes = Number::from(7);
-    let ask = |entry: LedgerEntry, closed_nodes| {
+    let with = |entry: LedgerEntry, closed_nodes, dead| {
         let ledger = Ledger {
             closed_nodes,
             entries: BTreeMap::from([(closes, entry)]),
             closed: Vec::new(),
+            dead,
         };
         check(&StopEvidence::Declared { closes }, &ledger, None, 0).map(|proof| proof.how())
     };
+    let ask = |entry, closed_nodes| with(entry, closed_nodes, vec![closes]);
     let about = |name: &str| format!(r#"{{"kind":"Node","uid":"{name}"}}"#);
     let right = entry("close", &about(NODE), "");
     assert_eq!(ask(right.clone(), vec![NODE]), Ok(How::DeclaredDead));
+    // The node left in order, or came back after it was declared dead: it may still run.
+    assert!(with(right.clone(), vec![NODE], vec![]).is_err());
     // The entry is about the node but ended something else, for the node still has its key.
     assert!(ask(right, vec![]).is_err());
     assert!(ask(entry("close", &about(OTHER), ""), vec![NODE]).is_err());
