@@ -20,29 +20,114 @@ checked_text!(
     |text| starts_with_letter(text) && text.bytes().all(|b| lower_or_digit(b) || b == b'-')
 );
 
+/// Whether `text` has only `a-z`, `0-9`, `_` and `.`. The same check runs for literals when they are compiled.
+const fn is_word(text: &str, max: usize) -> bool {
+    let mut rest = text.as_bytes();
+    if rest.is_empty() || rest.len() > max {
+        return false;
+    }
+    while let [byte, tail @ ..] = rest {
+        if !matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.') {
+            return false;
+        }
+        rest = tail;
+    }
+    true
+}
+
+/// Whether `text` is words joined by dots.
+const fn is_text_id(text: &str) -> bool {
+    let mut rest = text.as_bytes();
+    let mut after_dot = true;
+    while let [byte, tail @ ..] = rest {
+        let dot = *byte == b'.';
+        if dot && after_dot {
+            return false;
+        }
+        after_dot = dot;
+        rest = tail;
+    }
+    !after_dot && is_word(text, TextId::MAX)
+}
+
 checked_text!(
     /// A name the program fixes: an operation, a step, a field, a sub-kind.
     ///
-    /// 1 to 63 of `a-z`, `0-9`, `_` and `.`.
+    /// 1 to 63 of `a-z`, `0-9`, `_` and `.`. Code writes one with [`word!`](crate::word!).
     Word,
     "word",
     63,
-    |text| text
-        .bytes()
-        .all(|b| lower_or_digit(b) || b == b'_' || b == b'.')
+    is_short_word
 );
 
 checked_text!(
     /// The id of a text for people, such as `order.conflict`. The sentence stands in the texts of the area.
     ///
-    /// Words of `a-z`, `0-9` and `_`, joined by dots; at most 96 bytes.
+    /// Words of `a-z`, `0-9` and `_`, joined by dots; at most 96 bytes. Code writes one with
+    /// [`text_id!`](crate::text_id!).
     TextId,
     "text id",
     96,
-    |text| text
-        .split('.')
-        .all(|word| !word.is_empty() && word.bytes().all(|b| lower_or_digit(b) || b == b'_'))
+    is_text_id
 );
+
+macro_rules! fixed {
+    ($fixed:ident, $name:ident, $valid:expr, $what:literal) => {
+        #[doc = concat!("A literal that was checked when it was compiled: the source of a [`", stringify!($name), "`].")]
+        #[derive(Debug, Clone, Copy)]
+        pub struct $fixed(&'static str);
+
+        impl $fixed {
+            /// Used in a `const` only, as the macro does, so that a wrong literal does not compile.
+            #[must_use]
+            pub const fn new(text: &'static str) -> Self {
+                assert!($valid(text), $what);
+                Self(text)
+            }
+        }
+
+        impl From<$fixed> for $name {
+            fn from(fixed: $fixed) -> Self {
+                Self(fixed.0.to_owned())
+            }
+        }
+    };
+}
+
+const fn is_short_word(text: &str) -> bool {
+    is_word(text, Word::MAX)
+}
+
+fixed!(FixedWord, Word, is_short_word, "not a valid word");
+fixed!(FixedTextId, TextId, is_text_id, "not a valid text id");
+
+/// The [`Word`](crate::word::Word) of a literal. A wrong literal does not compile.
+///
+/// ```
+/// assert_eq!(opstend_contracts::word!("instance.stop").as_str(), "instance.stop");
+/// ```
+///
+/// ```compile_fail,E0080
+/// let word = opstend_contracts::word!("Instance stop");
+/// ```
+#[macro_export]
+macro_rules! word {
+    ($text:literal) => {
+        $crate::word::Word::from(const { $crate::word::FixedWord::new($text) })
+    };
+}
+
+/// The [`TextId`](crate::word::TextId) of a literal. A wrong literal does not compile.
+///
+/// ```compile_fail,E0080
+/// let id = opstend_contracts::text_id!("order..conflict");
+/// ```
+#[macro_export]
+macro_rules! text_id {
+    ($text:literal) => {
+        $crate::word::TextId::from(const { $crate::word::FixedTextId::new($text) })
+    };
+}
 
 checked_text!(
     /// The key with which a client makes a request repeatable (`Idempotency-Key`).
