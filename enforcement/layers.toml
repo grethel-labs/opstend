@@ -3,7 +3,7 @@
 # The row of a new crate and the removal of `planned` come with the crate; any other change comes alone (P-5).
 
 # What a pure crate may depend on, beside other crates of this repository (R-7).
-pure_may_use = ["serde", "thiserror", "zeroize"]
+pure_may_use = ["serde", "sha2", "thiserror", "zeroize"]
 
 [folders]
 pure = ["pure/*"]
