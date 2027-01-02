@@ -45,6 +45,8 @@ pub enum SysError {
     },
     #[error("{} is larger than {max} bytes", path.display())]
     FileTooLarge { path: PathBuf, max: u32 },
+    #[error("{} belongs to somebody else", path.display())]
+    NotOurs { path: PathBuf },
     #[error("{left} processes of {program} do not end")]
     StillRunning { program: &'static str, left: usize },
 }
@@ -63,6 +65,7 @@ impl SysError {
             | Self::Processes { .. }
             | Self::TooMuchOutput { .. }
             | Self::FileTooLarge { .. }
+            | Self::NotOurs { .. }
             | Self::StillRunning { .. } => ErrorKind::Failed,
         }
     }

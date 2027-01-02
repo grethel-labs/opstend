@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use opstend_contracts::kind::ErrorKind;
 
-use super::{Access, FileName, Folder, steps};
+use super::{Access, FOLDER, FileName, Folder, LOCK, steps};
 use crate::clock::SystemClock;
 use crate::error::SysError;
 use crate::ids::SystemIds;
@@ -38,6 +38,7 @@ fn names(path: &Path) -> Vec<String> {
     let mut names: Vec<String> = entries
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
+    names.retain(|name| name != LOCK);
     names.sort();
     names
 }
@@ -127,6 +128,69 @@ fn a_folder_gets_the_rights_asked_for_also_if_it_is_there() {
         let found = std::fs::metadata(made.path()).unwrap();
         assert_eq!(found.permissions().mode() & 0o7777, mode);
     }
+}
+
+#[test]
+fn a_folder_of_somebody_else_is_not_taken_over() {
+    // Belongs to root, and not even root can change its rights.
+    let folder = Folder::open(Path::new("/proc")).unwrap();
+    let error = folder.make_folder(&name("sys"), Access::Private);
+    assert!(matches!(error.unwrap_err(), SysError::NotOurs { .. }));
+}
+
+#[test]
+fn a_write_that_fails_leaves_nothing_behind() {
+    let place = place();
+    let made = place.folder.make_folder(&name("a"), Access::Private);
+    made.unwrap();
+    let error = place.folder.write(&name("a"), Access::Private, b"x");
+    let SysError::File { action, source, .. } = error.unwrap_err() else {
+        panic!("another error");
+    };
+    assert_eq!(
+        (action, source.kind()),
+        ("write", std::io::ErrorKind::IsADirectory)
+    );
+    assert_eq!(names(&place.path), ["a"]);
+}
+
+/// Everybody who may read a folder can lock it.
+#[test]
+fn a_lock_on_the_folder_itself_holds_up_nobody() {
+    let place = place();
+    let foreign = rustix::fs::open(&place.path, FOLDER, rustix::fs::Mode::empty()).unwrap();
+    rustix::fs::flock(&foreign, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let (said, heard) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let written = place.folder.write(&name("a"), Access::Public, b"x");
+            said.send(written.is_ok()).unwrap();
+        });
+        let heard = heard.recv_timeout(Duration::from_secs(5));
+        drop(foreign);
+        assert!(heard.unwrap());
+    });
+    let lock = std::fs::metadata(place.path.join(LOCK)).unwrap();
+    assert_eq!(lock.permissions().mode() & 0o7777, 0o600);
+}
+
+#[test]
+fn a_link_or_a_pipe_in_the_place_of_the_lock_is_an_error() {
+    let (place, other) = (place(), place());
+    symlink(other.path.join("made"), place.path.join(LOCK)).unwrap();
+    let folder = &place.folder;
+    assert!(folder.write(&name("a"), Access::Private, b"x").is_err());
+    assert!(names(&other.path).is_empty());
+
+    let mode = rustix::fs::Mode::from_raw_mode(0o600);
+    let at = &other.folder.at;
+    rustix::fs::mknodat(at, LOCK, rustix::fs::FileType::Fifo, mode, 0).unwrap();
+    assert!(
+        other
+            .folder
+            .write(&name("a"), Access::Private, b"x")
+            .is_err()
+    );
 }
 
 #[test]
