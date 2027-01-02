@@ -189,6 +189,7 @@
     "discard": [
       "DELETE /api/adapter-builds/{}",
       "POST /api/adapter-builds/{}/cancel",
+      "POST /api/updates/major/dismiss",
       "POST /api/publications/{}/withdraw",
       "POST /api/workloads/{}/discard",
       "POST /api/workloads/{}/relocate/decline",
