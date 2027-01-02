@@ -25,6 +25,12 @@ struct LocalFile {
     cores: u32,
     disk_gib: u32,
     keep_free_mib: u32,
+    #[serde(default = "default_max_load")]
+    max_load: u32,
+}
+
+fn default_max_load() -> u32 {
+    30
 }
 
 /// A number inside the allowed range. Only [`Config::vm`] makes one.
@@ -140,6 +146,11 @@ impl Config {
 
     pub(crate) fn keep_free_mib(&self) -> u32 {
         self.file.keep_free_mib
+    }
+
+    /// The lab makes no machine while the load of the host is this high.
+    pub(crate) fn max_load(&self) -> u32 {
+        self.file.max_load
     }
 }
 

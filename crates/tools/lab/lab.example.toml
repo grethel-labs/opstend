@@ -21,3 +21,5 @@ cores = 2
 disk_gib = 16
 # Memory that must stay available on the host after a machine has started.
 keep_free_mib = 20480
+# No machine is made while the load of the host is this high.
+max_load = 30

@@ -21,6 +21,21 @@ fn available_mib(meminfo: &str) -> Option<u64> {
     }
 }
 
+/// Whether the load of the last minute is below the limit; `loadavg` as the kernel writes it.
+pub(crate) fn calm(config: &Config, loadavg: &str) -> Outcome<()> {
+    let first = loadavg.split(['.', ' ']).next().unwrap_or_default();
+    let load: u32 = first.parse().map_err(|error: std::num::ParseIntError| {
+        LabError::NotEnough(format!("knowledge of the load: {error}"))
+    })?;
+    if load >= config.max_load() {
+        return Err(LabError::NotEnough(format!(
+            "rest: load {load}, a machine is made below {}",
+            config.max_load()
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn enough(config: &Config, meminfo: &str, storage_kib: u64) -> Outcome<()> {
     let needed = u64::from(config.memory_mib()) + u64::from(config.keep_free_mib());
     let available = available_mib(meminfo)
@@ -40,7 +55,8 @@ pub(crate) fn enough(config: &Config, meminfo: &str, storage_kib: u64) -> Outcom
     Ok(())
 }
 
-pub(crate) fn memory_and_space(door: &Proxmox<'_>) -> Outcome<()> {
+pub(crate) fn has_room(door: &Proxmox<'_>) -> Outcome<()> {
+    calm(door.config, &files::read(Path::new("/proc/loadavg"))?)?;
     let meminfo = files::read(Path::new(MEMINFO))?;
     enough(door.config, &meminfo, door.storage_available_kib()?)
 }
@@ -99,5 +115,13 @@ mod tests {
         assert!(enough(&config, &meminfo(2048 + 20479), plenty).is_err());
         assert!(enough(&config, "MemTotal: 5 kB\n", plenty).is_err());
         assert!(enough(&config, &meminfo(90_000), 1024).is_err());
+    }
+
+    #[test]
+    fn a_busy_host_gets_no_machine() {
+        let config = example();
+        assert!(calm(&config, "29.99 40.0 50.0 1/900 12\n").is_ok());
+        assert!(calm(&config, "30.00 1.0 1.0 1/900 12\n").is_err());
+        assert!(calm(&config, "").is_err());
     }
 }
