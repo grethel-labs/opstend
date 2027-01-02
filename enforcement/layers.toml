@@ -4,7 +4,7 @@
 # Read by `xtask layers`. A pattern is `folder/name` or `folder/*`. It changes alone (P-5).
 
 # What a pure crate may depend on, beside other crates of this repository (R-7).
-pure_may_use = ["serde", "thiserror"]
+pure_may_use = ["serde", "thiserror", "zeroize"]
 
 [folders]
 pure = ["pure/*"]

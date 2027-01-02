@@ -1,12 +1,17 @@
 //! The one shape of an error over HTTP (RFC 9457, `contracts/errors/v2/schema.json`).
 
-use std::collections::BTreeMap;
+mod parts;
+mod values;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::bounded::{List, Text};
 use crate::id::OrderId;
 use crate::kind::ErrorKind;
+use crate::opaque::{OpaqueFields, Refused};
+
+pub use self::parts::{FieldError, Next, Undone, Who};
+pub use self::values::{HttpStatus, Malformed, Params, TextId};
 
 /// The longest URI reference.
 pub const URI_MAX: usize = 200;
@@ -30,158 +35,10 @@ pub const SUB_MAX: usize = 64;
 pub const FIELDS_MAX: usize = 64;
 /// The longest JSON pointer to an input.
 pub const POINTER_MAX: usize = 200;
-
-/// A value that does not have the form of the schema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum Malformed {
-    /// A text id is words of `a-z`, `0-9` and `_`, joined by dots.
-    #[error("not a text id")]
-    TextId,
-    /// Too many parameters, or a name or value that is not allowed.
-    #[error("not a set of text parameters")]
-    Params,
-    /// An HTTP error status is 400 to 599.
-    #[error("not an HTTP error status")]
-    Status,
-}
-
-impl Malformed {
-    /// The error kind of this error.
-    #[must_use]
-    pub fn kind(self) -> ErrorKind {
-        match self {
-            Self::TextId | Self::Params | Self::Status => ErrorKind::Invalid,
-        }
-    }
-}
-
-fn is_word(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
-/// The id of a text for people.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct TextId(String);
-
-impl TextId {
-    /// The id as text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for TextId {
-    type Error = Malformed;
-
-    fn try_from(text: String) -> Result<Self, Malformed> {
-        let ok = text.len() <= TEXT_ID_MAX && text.split('.').all(is_word);
-        if ok {
-            Ok(Self(text))
-        } else {
-            Err(Malformed::TextId)
-        }
-    }
-}
-
-impl From<TextId> for String {
-    fn from(id: TextId) -> Self {
-        id.0
-    }
-}
-
-/// The named values of a text.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    try_from = "BTreeMap<String, String>",
-    into = "BTreeMap<String, String>"
-)]
-pub struct Params(BTreeMap<String, String>);
-
-impl TryFrom<BTreeMap<String, String>> for Params {
-    type Error = Malformed;
-
-    fn try_from(map: BTreeMap<String, String>) -> Result<Self, Malformed> {
-        let name_ok = |name: &String| {
-            name.len() <= PARAM_NAME_MAX
-                && is_word(name)
-                && name.starts_with(|c: char| c.is_ascii_lowercase())
-        };
-        let ok = map.len() <= PARAMS_MAX
-            && map
-                .iter()
-                .all(|(name, value)| name_ok(name) && value.chars().count() <= PARAM_VALUE_MAX);
-        if ok {
-            Ok(Self(map))
-        } else {
-            Err(Malformed::Params)
-        }
-    }
-}
-
-impl From<Params> for BTreeMap<String, String> {
-    fn from(params: Params) -> Self {
-        params.0
-    }
-}
-
-/// An HTTP error status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u16", into = "u16")]
-pub struct HttpStatus(u16);
-
-impl TryFrom<u16> for HttpStatus {
-    type Error = Malformed;
-
-    fn try_from(status: u16) -> Result<Self, Malformed> {
-        if (400..=599).contains(&status) {
-            Ok(Self(status))
-        } else {
-            Err(Malformed::Status)
-        }
-    }
-}
-
-impl From<HttpStatus> for u16 {
-    fn from(status: HttpStatus) -> Self {
-        status.0
-    }
-}
-
-/// A text with its parameters, shown to each reader in their own language.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Message {
-    /// Which text.
-    #[cfg_attr(test, schemars(with = "String", length(max = TEXT_ID_MAX)))]
-    pub text_id: TextId,
-    /// The values of its placeholders.
-    #[cfg_attr(test, schemars(with = "BTreeMap<String, String>"))]
-    pub params: Params,
-}
-
-/// What is wrong with one input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct FieldError {
-    /// JSON pointer to the input.
-    #[cfg_attr(test, schemars(with = "String", length(max = POINTER_MAX)))]
-    pub pointer: Text<POINTER_MAX>,
-    /// What programs read.
-    pub kind: ErrorKind,
-    /// The text for people.
-    #[cfg_attr(test, schemars(with = "String", length(max = TEXT_ID_MAX)))]
-    pub text_id: TextId,
-    /// The values of its placeholders.
-    #[cfg_attr(test, schemars(with = "BTreeMap<String, String>"))]
-    pub params: Params,
-}
+/// The longest name of an operation.
+pub const OPERATION_MAX: usize = 96;
+/// The longest name of the object an operation is for.
+pub const TARGET_MAX: usize = 200;
 
 /// Reads an optional member that may be left out but may not be `null`.
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -193,21 +50,28 @@ where
 }
 
 /// What went wrong, what was undone and what comes next.
+///
+/// This is the strict form, which the sender and the examples use. [`ReadFailure`] reads an answer of a newer
+/// version and keeps what it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Failure {
+#[cfg_attr(test, schemars(deny_unknown_fields, rename = "Failure"))]
+#[serde(bound(
+    serialize = "X: Serialize + Clone",
+    deserialize = "X: Deserialize<'de>"
+))]
+pub struct Failure<X = Refused> {
     /// URI reference of the problem type.
     #[serde(rename = "type")]
     #[cfg_attr(test, schemars(with = "String", length(max = URI_MAX)))]
     pub type_uri: Text<URI_MAX>,
-    /// Short English summary of the problem type.
+    /// Short summary of the problem type.
     #[cfg_attr(test, schemars(with = "String", length(max = TITLE_MAX)))]
     pub title: Text<TITLE_MAX>,
     /// HTTP status of the answer.
     #[cfg_attr(test, schemars(with = "u16", range(min = 400, max = 599)))]
     pub status: HttpStatus,
-    /// English explanation of this occurrence. Programs never read it.
+    /// Explanation of this occurrence. Programs never read it.
     #[serde(
         default,
         deserialize_with = "present",
@@ -229,14 +93,14 @@ pub struct Failure {
     #[cfg_attr(test, schemars(with = "String", length(max = TEXT_ID_MAX)))]
     pub text_id: TextId,
     /// The values of its placeholders.
-    #[cfg_attr(test, schemars(with = "BTreeMap<String, String>"))]
+    #[cfg_attr(test, schemars(with = "std::collections::BTreeMap<String, String>"))]
     pub params: Params,
-    /// What was undone.
-    #[cfg_attr(test, schemars(with = "Vec<Message>", length(max = MESSAGES_MAX)))]
-    pub undone: List<Message, MESSAGES_MAX>,
-    /// What comes next.
-    #[cfg_attr(test, schemars(with = "Vec<Message>", length(max = MESSAGES_MAX)))]
-    pub next: List<Message, MESSAGES_MAX>,
+    /// What was undone. Empty if nothing had been changed.
+    #[cfg_attr(test, schemars(with = "Vec<Undone>", length(max = MESSAGES_MAX)))]
+    pub undone: List<Undone<X>, MESSAGES_MAX>,
+    /// What can be done now, the best way out first.
+    #[cfg_attr(test, schemars(with = "Vec<Next>", length(max = MESSAGES_MAX)))]
+    pub next: List<Next<X>, MESSAGES_MAX>,
     /// The finer kind, such as `changed_since_plan`.
     #[serde(
         default,
@@ -260,7 +124,7 @@ pub struct Failure {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "u32"))]
-    pub retry_after: Option<u32>,
+    pub retry_after_s: Option<u32>,
     /// The wrong inputs.
     #[serde(
         default,
@@ -268,8 +132,17 @@ pub struct Failure {
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(test, schemars(with = "Vec<FieldError>", length(max = FIELDS_MAX)))]
-    pub fields: Option<List<FieldError, FIELDS_MAX>>,
+    pub fields: Option<List<FieldError<X>, FIELDS_MAX>>,
+    /// Fields of a newer version.
+    #[serde(flatten)]
+    #[cfg_attr(test, schemars(skip))]
+    pub unknown: X,
 }
+
+/// An answer as a client reads it.
+pub type ReadFailure = Failure<OpaqueFields>;
 
 #[cfg(test)]
 mod schema_tests;
+#[cfg(test)]
+mod tests;

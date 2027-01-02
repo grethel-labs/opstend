@@ -5,7 +5,11 @@
   "kind": "not_found",
   "text_id": "node.not_found",
   "params": {},
-  "undone": [],
-  "next": [],
-  "retry_after": -1
+  "undone": [
+    {
+      "text_id": "a.b",
+      "params": {}
+    }
+  ],
+  "next": []
 }

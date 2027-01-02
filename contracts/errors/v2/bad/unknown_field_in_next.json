@@ -10,7 +10,8 @@
     {
       "text_id": "a.b",
       "params": {},
-      "extra": 1
+      "extra": 1,
+      "who": "person"
     }
   ]
 }

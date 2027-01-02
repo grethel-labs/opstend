@@ -21,7 +21,7 @@
       "maxLength": 200
     },
     "title": {
-      "description": "Short English summary of the problem type.",
+      "description": "Short summary of the problem type.",
       "type": "string",
       "maxLength": 200
     },
@@ -32,7 +32,7 @@
       "maximum": 599
     },
     "detail": {
-      "description": "English explanation of this occurrence. Programs never read it.",
+      "description": "Explanation of this occurrence. Programs never read it.",
       "type": "string",
       "maxLength": 2000
     },
@@ -54,19 +54,19 @@
       "description": "The values of its placeholders."
     },
     "undone": {
-      "description": "What was undone.",
+      "description": "What was undone. Empty if nothing had been changed.",
       "type": "array",
       "maxItems": 32,
       "items": {
-        "$ref": "#/$defs/message"
+        "$ref": "#/$defs/undone"
       }
     },
     "next": {
-      "description": "What comes next.",
+      "description": "What can be done now, the best way out first.",
       "type": "array",
       "maxItems": 32,
       "items": {
-        "$ref": "#/$defs/message"
+        "$ref": "#/$defs/next"
       }
     },
     "sub": {
@@ -79,7 +79,7 @@
       "type": "string",
       "maxLength": 64
     },
-    "retry_after": {
+    "retry_after_s": {
       "description": "Seconds after which a repetition can succeed.",
       "type": "integer",
       "minimum": 0,
@@ -112,25 +112,6 @@
       "additionalProperties": {
         "type": "string",
         "maxLength": 500
-      }
-    },
-    "message": {
-      "description": "A text with its parameters.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "text_id",
-        "params"
-      ],
-      "properties": {
-        "text_id": {
-          "$ref": "#/$defs/text_id",
-          "description": "Which text."
-        },
-        "params": {
-          "$ref": "#/$defs/params",
-          "description": "The values of its placeholders."
-        }
       }
     },
     "kind": {
@@ -180,6 +161,70 @@
         "params": {
           "$ref": "#/$defs/params",
           "description": "The values of its placeholders."
+        }
+      }
+    },
+    "undone": {
+      "description": "Something that was taken back, or that stayed changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text_id",
+        "params",
+        "complete"
+      ],
+      "properties": {
+        "text_id": {
+          "$ref": "#/$defs/text_id",
+          "description": "Which text."
+        },
+        "params": {
+          "$ref": "#/$defs/params",
+          "description": "The values of its placeholders."
+        },
+        "complete": {
+          "description": "False names something that stayed changed.",
+          "type": "boolean"
+        }
+      }
+    },
+    "next": {
+      "description": "One way out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "who",
+        "text_id",
+        "params"
+      ],
+      "properties": {
+        "who": {
+          "description": "Who can take it.",
+          "type": "string",
+          "enum": [
+            "person",
+            "administrator",
+            "program",
+            "system"
+          ]
+        },
+        "text_id": {
+          "$ref": "#/$defs/text_id",
+          "description": "Which text."
+        },
+        "params": {
+          "$ref": "#/$defs/params",
+          "description": "The values of its placeholders."
+        },
+        "operation": {
+          "description": "The operation that helps.",
+          "type": "string",
+          "maxLength": 96
+        },
+        "target": {
+          "description": "What the operation is for.",
+          "type": "string",
+          "maxLength": 200
         }
       }
     }

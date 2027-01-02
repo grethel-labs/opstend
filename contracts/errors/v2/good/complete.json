@@ -14,18 +14,19 @@
       "text_id": "order.undone.copy",
       "params": {
         "node": "n-1"
-      }
+      },
+      "complete": true
     }
   ],
   "next": [
     {
       "text_id": "order.next.read_again",
-      "params": {}
+      "params": {},
+      "who": "person"
     }
   ],
   "sub": "changed_since_plan",
   "order": "o-17",
-  "retry_after": 5,
   "fields": [
     {
       "pointer": "/name",
@@ -35,5 +36,6 @@
         "max": "64"
       }
     }
-  ]
+  ],
+  "retry_after_s": 5
 }

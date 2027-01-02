@@ -1,0 +1,22 @@
+//! The strict and the reading form of an answer (C-3).
+
+use super::{Failure, ReadFailure};
+
+const NEWER: &str = r#"{"type":"about:blank","title":"t","status":409,"kind":"conflict","text_id":"a.b",
+    "params":{},"added":{"later":[1,-2,0.5,true,null,"x"]},"next":[],
+    "undone":[{"text_id":"a.c","params":{},"complete":false,"added":1}]}"#;
+
+#[test]
+fn the_strict_form_refuses_a_field_it_does_not_know() {
+    let refused = serde_json::from_str::<Failure>(NEWER).map(|_| ());
+    assert!(refused.unwrap_err().to_string().contains("unknown field"));
+}
+
+#[test]
+fn the_reading_form_keeps_unknown_fields_also_in_lists() {
+    let read: ReadFailure = serde_json::from_str(NEWER).unwrap();
+    assert!(!read.unknown.is_empty());
+    let written = serde_json::to_string(&read).unwrap();
+    let compare = |text| serde_json::from_str::<crate::opaque::OpaqueFields>(text).unwrap();
+    assert_eq!(compare(&written), compare(NEWER));
+}

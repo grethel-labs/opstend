@@ -7,4 +7,5 @@ pub mod failure;
 pub mod id;
 pub mod kind;
 pub mod observation;
+pub mod opaque;
 pub mod secret;
