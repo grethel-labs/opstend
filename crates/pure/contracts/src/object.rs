@@ -101,6 +101,14 @@ macro_rules! any_object {
                 }
             }
 
+            /// What it belongs to.
+            #[must_use]
+            pub fn parent(&self) -> Option<Target> {
+                match self {
+                    $(Self::$kind(object) => object.parent,)+
+                }
+            }
+
             /// Its revision.
             #[must_use]
             pub fn revision(&self) -> Revision {
@@ -138,4 +146,4 @@ any_object! {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

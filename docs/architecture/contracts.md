@@ -111,13 +111,13 @@ pub enum Change {
 An order holds 1 to 64 changes of one or more kinds. `describe` checks each against its schema; the module turns it into its own strict type before `plan`.
 
 ```rust
-pub struct View { at: Time, objects: Vec<AnyObject>, facts: Vec<(FactQuery, Observation<Fact>)>, ids: Vec<Uuid7> }
+pub struct View { at: Time, objects: Vec<AnyObject>, facts: Vec<Answered>, ids: Vec<Uuid7> }          // Answered { query: FactQuery, answer: Observation<Fact> }
 pub enum FactQuery {
-    Object(Target), ByParent(KindName, Target),
+    Object(Target), ByParent { object_kind: KindName, parent: Target },
     Capability { node: NodeId, key: Word }, Memory(NodeId), Image { node: NodeId, digest: Digest },
     VolumeWay { volume: VolumeId, to: NodeId }, NewestPoint(Target), Reach { target: Target, circle: Word }, Ledger(Target),
 }
-pub enum Fact { Object(AnyObject), Objects(Vec<AnyObject>), Can(Can), Memory(MemoryFact), Present(bool), Way(VolumeWay), Point(Option<PointFact>), Reach(bool), Entry(Option<u64>) }
+pub enum Fact { Object(AnyObject), Objects(Vec<AnyObject>), Can(Can), Memory(MemoryFact), Present(bool), Way(VolumeWay), Point { newest: Option<PointFact> }, Reach(bool), Entry { no: Option<u64> } }
 
 pub struct Plan { steps: Vec<Step>, back: Vec<BackStep>, premises: Vec<Premise>, effects: Vec<Effect>, locks: Vec<Lock>, claims: Vec<Claim>,
     ledger: Vec<LedgerDraft>, once: Vec<OnceNeed>, lines: Lines, duration: Seconds, way_back: WayBack, tightens: bool }
@@ -132,7 +132,7 @@ pub enum WayBack { Exact, Compensating, None }
 
 The digest of a plan covers the changes and the risk too: [formats.md](formats.md) 6. The risk is the highest of all effects, those of the plan and of each step in both directions; an area may raise it. A plan that does not show an effect of a forward step in its own `effects` has no digest.
 
-**How facts reach pure code:** the module lists them in `needs`, the kernel reads them from the store, the agents or another area, and calls `plan` with the result. `plan` may ask once more by returning `Err(NeedMore(Vec<FactQuery>))`, at most three times. A missing fact is `Unknown`, never left out.
+**How facts reach pure code:** the module lists them in `needs`, the kernel reads them from the store, the agents or another area, and calls `plan` with the result. `plan` may ask once more by returning `Err(NeedMore(Vec<FactQuery>))`, at most three times. A missing fact is `Unknown`, never left out: `View::fact(query)` gives `Unknown` also for an expired answer and for one that does not fit the question.
 
 ### 2.3 Order and step
 
@@ -234,7 +234,7 @@ pub trait Store: Send + Sync {
     fn snapshot(&self) -> async R<SnapshotFile>;
 }
 pub struct AreaDescription { area: Word, kinds: Vec<KindName>, operations: Vec<OperationDescription>, facts: Vec<Word> }
-pub struct OperationDescription { name: Word, on: KindName, input_schema: Word, role: Word, risk: Option<Risk>, effects: Vec<Word>, repeat: Repeat, way_back: WayBack, page: Word }
+pub struct OperationDescription { name: Word, on: KindName, input_schema: Word, role: Word, risk: Option<Risk>, effects: Vec<Word>, repeat: Repeat, way_back: WayBack, measured: TextId, page: Word }
 pub struct Judgement { can: Can, stage: Stage }                                      // Supported | Allowed | Ready | Observed
 pub struct Preview { plan: Plan, plan_digest: Digest, risk: Risk, needs: Vec<ProofNeed>, obstacles: Vec<Failure>, expires: Time }
 pub enum When { Now, Window, At(Time) }   pub enum HaltLevel { Automation, Changes, Everything }
