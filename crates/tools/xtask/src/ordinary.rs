@@ -143,6 +143,10 @@ fn named(schema: &str) -> String {
 fn a_new_value_of_a_contract_passes_with_its_capability() {
     let mut input = unchanged();
     let schema = "contracts/errors/v2/schema.json";
+    // As it is once the contract is released.
+    let changes = "contracts/errors/v2/CHANGES.md";
+    input.head.insert(changes, "Released.\n");
+    input.base = Some(input.head.clone());
     let code = "crates/pure/contracts/src/problem/parts.rs";
     edit(
         &mut input,

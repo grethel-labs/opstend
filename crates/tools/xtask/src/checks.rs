@@ -8,6 +8,7 @@ use crate::finding::Finding;
 use crate::repo::Repo;
 use crate::shell::program::Program;
 use crate::shell::{files, program};
+use crate::tree::Input;
 use crate::{contracts, layers, pr, public, rules, texts, words};
 
 pub(crate) struct Report {
@@ -50,15 +51,20 @@ const CHECKS: [(&str, Check); 10] = [
         Ok(Report::findings(&contracts::check(&r.input)))
     }),
     ("texts", |r| Ok(Report::findings(&texts::check(&r.input)))),
-    ("release", |r| {
-        Ok(Report::findings(&texts::release(&r.input)))
-    }),
+    ("release", |r| Ok(Report::findings(&release(&r.input)))),
     ("words", |r| Ok(Report::findings(&words::check(&r.input)))),
     ("public", public_names),
     ("secrets", secrets),
     ("tools", tools),
     ("pr", pull_request),
 ];
+
+/// What a release demands beyond a pull request.
+pub(crate) fn release(input: &Input) -> Vec<Finding> {
+    let mut found = texts::release(input);
+    found.extend(contracts::release(input));
+    found
+}
 
 pub(crate) fn find(name: &str) -> Option<Check> {
     CHECKS

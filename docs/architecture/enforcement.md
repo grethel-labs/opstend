@@ -118,9 +118,9 @@ Also hard without a rule of their own: oxlint category `correctness` with `jsx-a
 | C-3 | bad example with an unknown field for each type and each variant; round trip of a stored object; the reading type of each answer keeps an added field | fast | `{"kind":"flush","x":1}` | shown for one bad example per contract; strict and reading type at each object of a good example, by a test in `xtask`; stored objects to build (N1) |
 | C-4 | `xtask contracts`: names and units | fast | `graceMs`; a duration without unit | shown |
 | C-8 | `xtask contracts` | fast | operation without repeat class | to build (N1, with the first operation) |
-| C-5 | `xtask contracts` against the merge base; the API with an OpenAPI comparison such as [oasdiff](https://github.com/oasdiff/oasdiff) | fast | field removed; new value of a choice without its capability | shown for contracts; the comparison of the API to build (N1) |
+| C-5 | `xtask contracts` against the merge base; the API with an OpenAPI comparison such as [oasdiff](https://github.com/oasdiff/oasdiff) | fast | field removed; new value of a choice without its capability; released version opened again; release with an open version | shown for contracts; the comparison of the API to build (N1) |
 | C-6 | test over all routes and error kinds | fast | route answers with plain text | to build (N1, with the first route) |
-| C-7 | good and bad examples in Rust and TypeScript; deleted examples against the merge base | fast | example deleted | shown |
+| C-7 | good and bad examples in Rust and TypeScript; deleted examples against the merge base | fast | example deleted; `Not released.` added in the same change | shown |
 | T-1, T-9 | | reading | | |
 | T-2 | field in the pull request | reading | | |
 | T-3 | registry of fakes: each names its suite, a test compares | fast | fake without suite | to build (N1, with the first fake) |

@@ -1,4 +1,4 @@
-#= C-2 C-4
+#= C-2 C-4 C-5
 contracts/open/v1/schema.json:0 C-2
 contracts/open/v1/schema.json:0 C-7
 contracts/unbounded/v1/schema.json:0 C-2
@@ -21,3 +21,14 @@ contracts/map/v1/schema.json:0 C-2
 contracts/map/v1/schema.json:0 C-7
 contracts/capability/v1/schema.json:0 C-2
 contracts/capability/v1/schema.json:0 C-7
+contracts/open/v1/CHANGES.md:0 C-5
+contracts/unbounded/v1/CHANGES.md:0 C-5
+contracts/list/v1/CHANGES.md:0 C-5
+contracts/names/v1/CHANGES.md:0 C-5
+contracts/unit/v1/CHANGES.md:0 C-5
+contracts/undocumented/v1/CHANGES.md:0 C-5
+contracts/choice/v1/CHANGES.md:0 C-5
+contracts/keyword/v1/CHANGES.md:0 C-5
+contracts/outside/v1/CHANGES.md:0 C-5
+contracts/map/v1/CHANGES.md:0 C-5
+contracts/capability/v1/CHANGES.md:0 C-5
