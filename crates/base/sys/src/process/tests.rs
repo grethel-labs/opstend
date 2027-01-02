@@ -1,6 +1,6 @@
 //! Real programs: what they get, what comes back, and that nothing of them stays.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,13 +8,42 @@ use opstend_contracts::kind::ErrorKind;
 use opstend_contracts::secret::Secret;
 
 use super::{Ended, Executable, Program, Programs, table};
-use crate::clock::{Clock, SystemClock, within};
+use crate::clock::{Clock, Moment, Pending, SystemClock, within};
 use crate::error::SysError;
 use crate::ids::SystemIds;
 
 const SHELL: Executable = Executable::any("/bin/sh");
 const SHORT: Duration = Duration::from_millis(300);
 const LONG: Duration = Duration::from_secs(5);
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// A clock on which an hour is over as soon as a file is there, so that no slow computer misses the deadline.
+struct OverWhenReady {
+    clock: SystemClock,
+    ready: PathBuf,
+}
+
+impl Clock for OverWhenReady {
+    fn unix_ms(&self) -> u64 {
+        self.clock.unix_ms()
+    }
+
+    fn moment(&self) -> Moment {
+        self.clock.moment()
+    }
+
+    fn sleep_until(&self, end: Moment) -> Pending<'_, ()> {
+        if end.since(self.moment()) < HOUR / 2 {
+            return self.clock.sleep_until(end);
+        }
+        Box::pin(async {
+            while !self.ready.exists() {
+                self.clock.sleep(Duration::from_millis(5)).await;
+            }
+        })
+    }
+}
 
 fn programs() -> Programs {
     let clock = Arc::new(SystemClock::start());
@@ -128,14 +157,19 @@ async fn output_over_the_maximum_ends_the_program() {
 async fn after_the_deadline_nothing_runs_also_what_ignores_the_request_to_end() {
     let folder = tempfile::tempdir().unwrap();
     let program = stubborn(folder.path(), "while :; do sleep 1; done");
-    let program = program.deadline(Duration::from_secs(1)).grace(SHORT);
-    let error = programs().run(program).await.unwrap_err();
+    let clock = Arc::new(OverWhenReady {
+        clock: SystemClock::start(),
+        ready: folder.path().join("ready"),
+    });
+    let programs = Programs::new(clock.clone(), Arc::new(SystemIds::new(clock)));
+    let error = programs.run(program.deadline(HOUR).grace(SHORT)).await;
+    let error = error.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Timeout);
     assert_eq!(left(folder.path()), Vec::<&str>::new());
 }
 
 #[tokio::test]
-async fn what_a_program_leaves_behind_ends_with_it() {
+async fn what_a_program_leaves_running_ends_with_it_also_if_that_was_meant() {
     let folder = tempfile::tempdir().unwrap();
     let finished = programs().run(stubborn(folder.path(), "echo done")).await;
     assert_eq!(finished.unwrap().out, b"done\n");

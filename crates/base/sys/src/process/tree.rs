@@ -5,7 +5,7 @@ use std::io;
 use std::time::Duration;
 
 use opstend_contracts::id::Uuid;
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
 use super::table::{self, Entry};
 use crate::clock::Clock;
@@ -43,8 +43,8 @@ impl Tree {
         })
     }
 
-    fn running(&self) -> Result<BTreeSet<i32>, SysError> {
-        let look = || -> io::Result<BTreeSet<i32>> {
+    fn running(&self) -> Result<Vec<Entry>, SysError> {
+        let look = || -> io::Result<Vec<Entry>> {
             let all = table::all()?;
             let mut marked = BTreeSet::new();
             // Nothing older than the leader belongs to it.
@@ -61,19 +61,13 @@ impl Tree {
     /// Signals every member and says how many there were.
     fn signal(&self, signal: Signal) -> Result<usize, SysError> {
         let running = self.running()?;
-        for pid in running.iter().filter_map(|pid| Pid::from_raw(*pid)) {
-            // Right after the look, so the number still names the same process. An error means that it has
-            // ended or may not be signalled; in both cases the next look tells.
-            if let Err(error) = kill_process(pid, signal) {
+        for entry in &running {
+            // An error means that the process has ended or may not be signalled; the next look tells which.
+            if let Err(error) = signal_exactly(entry, signal) {
                 tracing::debug!(program = self.program, %error, "a process was not signalled");
             }
         }
         Ok(running.len())
-    }
-
-    /// Whether nothing runs any more. A process may start another one and end during one look, so it takes two.
-    fn is_gone(&self) -> Result<bool, SysError> {
-        Ok(self.running()?.is_empty() && self.running()?.is_empty())
     }
 
     /// Ends everything: asks first, and kills what is left after `grace`.
@@ -81,14 +75,15 @@ impl Tree {
         if !grace.is_zero() {
             self.signal(Signal::TERM)?;
             let end = clock.moment().after(grace);
-            while !self.is_gone()? && clock.moment() < end {
+            while !self.running()?.is_empty() && clock.moment() < end {
                 clock.sleep(LOOK_AGAIN).await;
             }
         }
         let end = clock.moment().after(KILLED_WITHIN);
         loop {
             let left = self.signal(Signal::KILL)?;
-            if left == 0 && self.is_gone()? {
+            // A process may start another one and end during one look, so it takes two.
+            if left == 0 && self.running()?.is_empty() {
                 self.gone = true;
                 return Ok(());
             }
@@ -114,5 +109,36 @@ impl Drop for Tree {
                 }
             }
         }
+    }
+}
+
+/// Signals this process and never another one that got its number meanwhile.
+fn signal_exactly(entry: &Entry, signal: Signal) -> io::Result<()> {
+    let Some(pid) = Pid::from_raw(entry.pid) else {
+        return Ok(());
+    };
+    // From here on the handle names one process, whatever happens to the number.
+    let handle = pidfd_open(pid, PidfdFlags::empty())?;
+    let now = table::entry(entry.pid)?;
+    if now.is_some_and(|now| now.started == entry.started) {
+        pidfd_send_signal(&handle, signal)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rustix::process::{Signal, getpid};
+
+    use super::{signal_exactly, table};
+
+    /// The stranger is this test itself: were it signalled, the test would end here.
+    #[test]
+    fn a_stranger_with_the_same_number_is_not_signalled() {
+        let mut entry = table::entry(getpid().as_raw_nonzero().get())
+            .unwrap()
+            .unwrap();
+        entry.started -= 1;
+        signal_exactly(&entry, Signal::KILL).unwrap();
     }
 }

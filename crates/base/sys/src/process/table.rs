@@ -88,10 +88,10 @@ pub(super) fn carries(pid: i32, variable: &[u8]) -> io::Result<bool> {
     Ok(environment.is_some_and(|e| e.split(|b| *b == 0).any(|v| v == variable)))
 }
 
-/// The running members among `all`: the group of the leader, what is `marked`, and everything they started.
+/// The running members among `all`, by number: the group of the leader, what is `marked`, and everything they started.
 ///
 /// After the last member of a group has ended, the system may give its number to a stranger.
-pub(super) fn members(all: &[Entry], leader: &Entry, marked: &BTreeSet<i32>) -> BTreeSet<i32> {
+pub(super) fn members(all: &[Entry], leader: &Entry, marked: &BTreeSet<i32>) -> Vec<Entry> {
     let taken = all
         .iter()
         .any(|e| e.pid == leader.pid && e.started != leader.started);
@@ -111,8 +111,8 @@ pub(super) fn members(all: &[Entry], leader: &Entry, marked: &BTreeSet<i32>) -> 
         }
         found.extend(children);
     }
-    let ended = all.iter().filter(|e| e.ended).map(|e| e.pid).collect();
-    &found - &ended
+    let running = all.iter().filter(|e| !e.ended && found.contains(&e.pid));
+    running.copied().collect()
 }
 
 #[cfg(test)]
@@ -133,9 +133,8 @@ mod tests {
 
     fn found(all: &[Entry], marked: &[i32]) -> Vec<i32> {
         let marked: BTreeSet<i32> = marked.iter().copied().collect();
-        members(all, &entry(10, 1, 10), &marked)
-            .into_iter()
-            .collect()
+        let found = members(all, &entry(10, 1, 10), &marked);
+        found.iter().map(|e| e.pid).collect()
     }
 
     #[test]

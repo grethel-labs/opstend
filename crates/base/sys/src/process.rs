@@ -3,6 +3,9 @@
 //! A program gets an absolute path, a list of arguments, an empty environment, a deadline and a maximum of output.
 //! When it has ended, when its deadline passes, or when the future is dropped, everything it started ends too.
 //!
+//! That holds also for what is meant to stay: a container of `podman run --detach` or a machine of `qm start`
+//! would be killed. Such things are started by the service manager or through an API, never by [`Programs::run`].
+//!
 //! What escapes: a process that leaves its group, loses its parent **and** clears its environment. Against that
 //! the service manager or a container holds the line, not this module.
 

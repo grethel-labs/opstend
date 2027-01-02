@@ -1,4 +1,7 @@
 //! The programs that may be started. Each driver adds its own line; a shell or an interpreter never stands here.
+//!
+//! Neither does a program for the sake of something it leaves running, such as a container or a machine: that
+//! would end together with the program.
 
 /// A program by its absolute path. Only this file makes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
