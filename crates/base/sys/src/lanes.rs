@@ -50,7 +50,9 @@ impl Lane {
         let place = place.map_err(|source| SysError::Busy { source })?;
         let running = Arc::clone(&self.running).acquire_owned().await;
         Ok(Turn {
-            _running: running.map_err(|source| SysError::Closed { source })?,
+            _running: running.map_err(|source| SysError::Closed {
+                source: Some(source),
+            })?,
             _place: place,
         })
     }

@@ -38,7 +38,7 @@ pub enum SysError {
     #[error("the queue is closed")]
     Closed {
         #[source]
-        source: AcquireError,
+        source: Option<AcquireError>,
     },
     #[error("the work ended with a panic")]
     Panicked {
