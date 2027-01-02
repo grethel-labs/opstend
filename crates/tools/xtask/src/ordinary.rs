@@ -87,6 +87,20 @@ fn a_new_exception_with_its_file_passes() {
     assert_eq!(reported(&input), [("P-5", foreign.to_owned())]);
 }
 
+/// The schema with the capability of `ordinary_case` at the choice of `who`, which may name others already.
+fn named(schema: &str) -> String {
+    let (head, tail) = schema.split_once("\"Who can take it.\"").unwrap();
+    let (node, rest) = tail.split_once('}').unwrap();
+    let entry = "\"ordinary_case\": \"ordinary_cases\"";
+    let tail = if node.contains("\"x-capability\"") {
+        tail.replacen('{', &format!("{{{entry}, "), 1)
+    } else {
+        let member = format!("\"x-capability\": {{{entry}}}, \"enum\"");
+        format!("{}}}{rest}", node.replacen("\"enum\"", &member, 1))
+    };
+    format!("{head}\"Who can take it.\"{tail}")
+}
+
 #[test]
 fn a_new_value_of_a_contract_passes_with_its_capability() {
     let mut input = unchanged();
@@ -101,15 +115,8 @@ fn a_new_value_of_a_contract_passes_with_its_capability() {
     // The Rust type grows in the same change; the checks read it as part of the program, not as a file.
     input.changed.push(code.to_owned());
     assert_eq!(reported(&input), [("C-5", schema.to_owned())]);
-    let named = "\"x-capability\": {\"ordinary_case\": \"ordinary_cases\"}, \"enum\"";
     let from = input.head.get(schema).unwrap().to_owned();
-    let (head, tail) = from.split_once("\"Who can take it.\"").unwrap();
-    let tail = tail.replacen("\"enum\"", named, 1);
-    write(
-        &mut input,
-        schema,
-        &format!("{head}\"Who can take it.\"{tail}"),
-    );
+    write(&mut input, schema, &named(&from));
     assert_eq!(reported(&input), []);
     input.changed.push("clippy.toml".to_owned());
     assert_eq!(reported(&input), [("P-5", "clippy.toml".to_owned())]);
