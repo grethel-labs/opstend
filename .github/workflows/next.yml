@@ -1,6 +1,8 @@
 name: Next
 
 # The gate of the rewrite. The only required check is `gate`.
+# A pull request is checked as GitHub merges it, so its base is the first parent of that merge. The base in the
+# event may be older and would count what others merged meanwhile.
 on:
   pull_request:
     branches: [next]
@@ -38,7 +40,7 @@ jobs:
           key: next-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
       - name: Rust
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           base=()
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
@@ -63,7 +65,7 @@ jobs:
           key: next-web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
       - name: Web
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           base=()
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
@@ -88,7 +90,7 @@ jobs:
           key: next-repo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
       - name: Repository rules and secret scan
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
           OPSTEND_FORBIDDEN_NAMES: ${{ secrets.FORBIDDEN_NAMES }}
         run: |
           base=()
@@ -114,7 +116,7 @@ jobs:
           key: next-violations-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
       - name: Violations
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           base=()
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then base=(--base "$BASE"); fi
@@ -140,7 +142,7 @@ jobs:
           key: next-pr-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
       - name: Pull request
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
