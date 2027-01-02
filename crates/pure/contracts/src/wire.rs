@@ -149,6 +149,27 @@ pub(crate) mod tests {
         read
     }
 
+    /// The JSON of a value with something else at one place, such as `/steps/0/name`.
+    pub(crate) fn changed<T: Serialize>(value: &T, place: &str, new: impl Serialize) -> String {
+        let mut json = serde_json::to_value(value).unwrap();
+        *json.pointer_mut(place).expect(place) = serde_json::to_value(new).unwrap();
+        json.to_string()
+    }
+
+    /// The JSON of a value with an unknown field at one place.
+    pub(crate) fn with_unknown<T: Serialize>(value: &T, place: &str) -> String {
+        let mut json = serde_json::to_value(value).unwrap();
+        json.pointer_mut(place).expect(place)["later"] = 1.into();
+        json.to_string()
+    }
+
+    /// The JSON of a value without one of its fields.
+    pub(crate) fn without<T: Serialize>(value: &T, field: &str) -> String {
+        let mut json = serde_json::to_value(value).unwrap();
+        json.as_object_mut().unwrap().remove(field).expect(field);
+        json.to_string()
+    }
+
     /// A failure names the line of the test and not the text: what is read may hold something secret.
     #[track_caller]
     pub(crate) fn refuses<T: DeserializeOwned>(text: &str) {
