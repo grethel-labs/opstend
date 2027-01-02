@@ -54,6 +54,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "opstend-testkit"
+version = "0.0.0"
+dependencies = [
+ "opstend-contracts",
+ "thiserror",
+]
+
+[[package]]
 name = "opstend-xtask"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,15 @@
+[package]
+name = "opstend-testkit"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Test tools: a clock and random values under control, and a file system that loses power"
+
+[lints]
+workspace = true
+
+[dependencies]
+opstend-contracts.workspace = true
+thiserror.workspace = true

@@ -298,7 +298,6 @@ planned = true
 
 [crates.testkit]
 folder = "tools"
-planned = true
 
 [crates.lab]
 folder = "tools"
