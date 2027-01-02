@@ -172,11 +172,11 @@ pub enum StepAnswer { Became(Became), Observed(Seen), Stored(StepFacts), Refused
 ### 2.4 Receipts and proofs
 
 ```rust
-pub struct Receipt { fleet: FleetId, node: NodeId, key: StepKey, seq: u64, begun: bool, result: Result<StepFacts, Failure>, content: Digest,
+pub struct Receipt { fleet: FleetId, node: NodeId, key: StepKey, seq: u64, begun: bool, result: StepResult, content: Digest,      // StepResult: Ok(StepFacts) | Failed(Failure)
     started_at: Time, ended_at: Time, boot_id: Uuid }
 pub type SignedReceipt = Signed<Receipt>;
-pub enum Became { Done(SignedReceipt), Running, NeverReceived, Unclear }     // NeverReceived only after the tombstone is on disk
-pub enum StepFacts { None, Instance(Observation<InstanceState>), EpochEnded(EpochEnd), Image(Digest), Check(CheckResult), Powered(PowerState),
+pub enum Became { Done(Box<SignedReceipt>), Running, NeverReceived, Unclear }     // NeverReceived only after the tombstone is on disk
+pub enum StepFacts { None, Instance(Observation<InstanceState>), EpochEnded(EpochEnd), Images(Vec<Digest>), Check(CheckResult), Powered(PowerState),
     Carries { service: Uid<Service>, address: String, epoch: Epoch }   // receipt of net.switch and net.open; gateways believe only it
     /* later slices add variants */ }
 pub struct NodeOrder { fleet: FleetId, term: Term, order: OrderId, plan_digest: Digest, flow: Word, version: u16, node: NodeId, deadline: Time,
@@ -436,10 +436,10 @@ S1 is one order: command line → control plane → agent → a container runs �
 ```rust
 pub struct ImageRef { repository: String, digest: Digest }
 pub struct InstanceDefinition { instance: InstanceId, application: AppId, release: u32, role: Role, id_range: Option<IdRange>, units: Vec<UnitDefinition>, stop_grace: Seconds }
-pub struct UnitDefinition { name: Name, image: ImageRef, command: Vec<String>, environment: BTreeMap<String, String>, mounts: Vec<Mount>, after: Vec<Name>,
+pub struct UnitDefinition { name: Name, image: ImageRef, command: Vec<Text>, environment: BTreeMap<String, Text>, mounts: Vec<Mount>, after: Vec<Name>,
     memory_low: Bytes, memory_max: Bytes, tasks_max: u32, read_only: bool, health: Option<Check> }
 pub struct Mount { volume: VolumeId, folder: Name, path: String, write: bool }        // empty in S1
-pub enum Check { Http { port: u16, path: String, status: Vec<u16> }, Tcp { port: u16 }, Command { unit: Name, argv: Vec<String> } }
+pub enum Check { Http { port: u16, path: String, status: Vec<u16> }, Tcp { port: u16 }, Command { unit: Name, argv: Vec<Text> } }
 pub struct CheckResult { passed: bool, seen: String, took_ms: u32 }
 pub struct InstanceState { phase: Phase, units: Vec<UnitState> }                        // Phase: Missing | Prepared | Running | Stopped
 pub struct UnitState { name: Name, running: bool, since: Time, restarts: u32, ended: Option<EndedBy>, memory: Bytes }
@@ -453,7 +453,7 @@ pub enum Operation { ImageFetch { images: Vec<ImageRef> }, InstancePrepare { def
 | Operation | Runs on | Input → facts | Repeat · observe | Effects | Limit |
 | --- | --- | --- | --- | --- | --- |
 | `claim_memory` | kernel | `Claim` → – | `safe` | – | – |
-| `image.fetch` | node | `images: Vec<ImageRef>` → `Image` | `safe` | `installs` | 30 min |
+| `image.fetch` | node | `images: Vec<ImageRef>` → `Images` | `safe` | `installs` | 30 min |
 | `instance.prepare` | node | `definition, mark` → `Instance(Prepared)` | `safe` | `installs` | 2 min |
 | `grant_run_right` | kernel | `subject, expected_epoch, holder, evidence` → epoch | `safe` | – | – |
 | `instance.start` | node | `instance, epoch, quiet: false` → `Instance(Running)` | `safe` · `instance.inspect` | `starts` | 2 min |
