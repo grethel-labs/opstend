@@ -120,6 +120,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "opstend-lab"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "opstend-xtask"
 version = "0.0.0"
 dependencies = [
