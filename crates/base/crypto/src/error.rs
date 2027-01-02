@@ -15,6 +15,9 @@ pub enum CryptoError {
         #[from]
         source: Malformed,
     },
+    /// It says no more, because every detail would tell something of the code.
+    #[error("the code has a typing error")]
+    Typo,
     #[error("the same key is there twice")]
     Twice,
     #[error("the library refuses the key")]
@@ -36,7 +39,7 @@ impl CryptoError {
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
         match self {
-            Self::Form { .. } | Self::Twice | Self::Key { .. } => ErrorKind::Invalid,
+            Self::Form { .. } | Self::Typo | Self::Twice | Self::Key { .. } => ErrorKind::Invalid,
             Self::Malformed { source } => source.kind(),
             Self::Failed { .. } => ErrorKind::Failed,
         }

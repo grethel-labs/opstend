@@ -1,5 +1,7 @@
 //! Signing with our own keys: command line, paper code and node. Always ML-DSA-65 (FIPS 204).
 
+use aws_lc_rs::error::Unspecified;
+use aws_lc_rs::rand;
 use aws_lc_rs::signature::{KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use opstend_contracts::digest::KeyId;
 use opstend_contracts::purpose::{self, Purpose};
@@ -18,6 +20,29 @@ impl Seed {
     #[must_use]
     pub fn new(bytes: [u8; 32]) -> Self {
         Self(bytes)
+    }
+
+    /// A new one.
+    pub fn random() -> Result<Self, CryptoError> {
+        Self::filled("get random bytes", |bytes| rand::fill(bytes))
+    }
+
+    /// Writes the bytes where they stay, so that no copy is left behind.
+    pub(crate) fn filled(
+        action: &'static str,
+        fill: impl FnOnce(&mut [u8; 32]) -> Result<(), Unspecified>,
+    ) -> Result<Self, CryptoError> {
+        let mut seed = Self([0; 32]);
+        fill(&mut seed.0).map_err(|source| CryptoError::Failed { action, source })?;
+        Ok(seed)
+    }
+
+    pub(crate) fn xor(&self, other: &Self) -> Self {
+        let mut seed = Self(self.0);
+        for (byte, other) in seed.0.iter_mut().zip(&other.0) {
+            *byte ^= other;
+        }
+        seed
     }
 
     /// The bytes themselves. Call this only where they are stored sealed.

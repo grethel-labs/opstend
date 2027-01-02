@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 aho-corasick = { version = "1", default-features = false, features = ["std", "perf-literal"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws-lc-sys"] }
+bech32 = { version = "0.12", default-features = false, features = ["alloc"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 opstend-contracts = { path = "crates/pure/contracts" }
 opstend-sys = { path = "crates/base/sys" }
