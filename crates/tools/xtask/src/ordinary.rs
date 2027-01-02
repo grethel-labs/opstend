@@ -1,5 +1,5 @@
 //! Three changes that the rules allow, played against the checks of the gate on this repository (REP-11):
-//! a new crate, a new exception and a new value in a contract. Each is green, and red with one foreign file.
+//! a new crate, a new exception, a new value in a contract and a deleted crate. Each is green, and red with one foreign file.
 
 use crate::finding::Finding;
 use crate::repo::Repo;
@@ -55,6 +55,44 @@ fn a_new_crate_with_its_row_passes() {
     let table = input.head.get("enforcement/layers.toml").unwrap();
     let table = format!("{table}\n[crates.ordinary-case]\nfolder = \"pure\"\nmay = []\n");
     write(&mut input, "enforcement/layers.toml", &table);
+    assert_eq!(reported(&input), []);
+    let foreign = "crates/pure/contracts/src/id.rs";
+    input.changed.push(foreign.to_owned());
+    assert_eq!(reported(&input), [("P-5", foreign.to_owned())]);
+}
+
+#[test]
+fn a_deleted_crate_with_its_row_passes() {
+    let mut input = unchanged();
+    let manifest = "[package]\nname = \"opstend-ordinary-case\"\n[lints]\nworkspace = true\n";
+    let files = [
+        ("crates/pure/ordinary-case/Cargo.toml", manifest),
+        (
+            "crates/pure/ordinary-case/src/lib.rs",
+            "#![deny(missing_docs)]\n",
+        ),
+    ];
+    let root = input.head.get("Cargo.toml").unwrap().to_owned();
+    let table = input
+        .head
+        .get("enforcement/layers.toml")
+        .unwrap()
+        .to_owned();
+    // The crate exists before the change.
+    let mut before = input.head.clone();
+    files
+        .iter()
+        .for_each(|(path, text)| before.insert(*path, *text));
+    let member = "members = [\"crates/pure/ordinary-case\", ";
+    before.insert("Cargo.toml", root.replacen("members = [", member, 1));
+    let row = "\n[crates.ordinary-case]\nfolder = \"pure\"\nmay = []\n";
+    before.insert("enforcement/layers.toml", format!("{table}{row}"));
+    input.base = Some(before);
+    let touched = files
+        .iter()
+        .map(|(path, _)| *path)
+        .chain(["Cargo.toml", "enforcement/layers.toml"]);
+    input.changed = touched.map(str::to_owned).collect();
     assert_eq!(reported(&input), []);
     let foreign = "crates/pure/contracts/src/id.rs";
     input.changed.push(foreign.to_owned());

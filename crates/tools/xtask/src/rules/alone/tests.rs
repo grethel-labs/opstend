@@ -46,14 +46,37 @@ fn the_end_of_planned_travels_with_its_crate_only() {
 }
 
 #[test]
-fn a_changed_or_removed_row_comes_alone() {
+fn a_changed_row_comes_alone() {
     let before = [(LAYERS, PLANNED)];
-    for after in ["[crates.a]\nfolder = \"edge\"\nplanned = true\n", ""] {
+    for after in [
+        "[crates.a]\nfolder = \"edge\"\nplanned = true\n",
+        "[crates.a]\nfolder = \"edge\"\n",
+    ] {
         assert_eq!(
             refused(&before, &[(LAYERS, after), (PRODUCT, "")]),
             [LAYERS]
         );
     }
+}
+
+#[test]
+fn a_removed_row_travels_with_the_deletion_of_its_crate() {
+    let row = "[crates.a]\nfolder = \"base\"\n";
+    let found = |left: &[&str], changed: &[&str]| {
+        let mut input = of(&[(LAYERS, "[crates]\n")]);
+        left.iter().for_each(|path| input.head.insert(*path, ""));
+        let mut base = of(&[(EXCEPTIONS, ""), (LAYERS, row), (PRODUCT, "")]).head;
+        left.iter().for_each(|path| base.insert(*path, ""));
+        input.base = Some(base);
+        input.changed = changed.iter().map(|p| (*p).to_owned()).collect();
+        let files = check(&input).into_iter().map(|f| f.file);
+        files.collect::<Vec<_>>()
+    };
+    let other = "crates/base/b/src/lib.rs";
+    assert!(found(&[], &[LAYERS, PRODUCT]).is_empty());
+    assert_eq!(found(&[other], &[LAYERS, PRODUCT, other]), [other]);
+    // Without the deletion the row may not go beside product code.
+    assert_eq!(found(&[PRODUCT, other], &[LAYERS, other]), [LAYERS]);
 }
 
 #[test]

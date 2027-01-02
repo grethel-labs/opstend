@@ -38,39 +38,53 @@ fn below(input: &Input, folders: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// A new row, or the end of `planned`, travels with the files of that crate.
+/// `crates/<folder>/<name>/` of a row.
+fn home(name: &str, row: &toml::Value) -> Option<String> {
+    let folder = row.get("folder")?.as_str()?;
+    Some(if folder == "extensions" {
+        format!("extensions/{name}/")
+    } else {
+        format!("crates/{folder}/{name}/")
+    })
+}
+
+/// Whether the row only lost its `planned`.
+fn built(was: &toml::Value, row: &toml::Value) -> bool {
+    was.as_table().is_some_and(|table| {
+        let mut written = table.clone();
+        written.remove("planned").is_some() && row.as_table() == Some(&written)
+    })
+}
+
+/// A new row, or the end of `planned`, travels with the files of that crate; a removed row with the deletion
+/// of that crate.
 fn layers(mut old: toml::Table, mut new: toml::Table, input: &Input) -> Option<Change> {
     let rows = |t: &mut toml::Table| match t.remove("crates") {
         Some(toml::Value::Table(rows)) => Some(rows),
         _ => None,
     };
     let (before, after) = (rows(&mut old)?, rows(&mut new)?);
-    if old != new || before.keys().any(|name| !after.contains_key(name)) {
+    if old != new {
         return None;
     }
-    let mut folders = Vec::new();
+    let mut homes = Vec::new();
     for (name, row) in &after {
-        let was = before.get(name);
-        if was == Some(row) {
-            continue;
+        match before.get(name) {
+            Some(was) if was == row => {}
+            Some(was) if !built(was, row) => return None,
+            Some(_) | None => homes.push(home(name, row)?),
         }
-        if let Some(was) = was {
-            let mut written = was.as_table()?.clone();
-            written.remove("planned");
-            if row.as_table() != Some(&written) {
-                return None;
-            }
-        }
-        let folder = row.get("folder")?.as_str()?;
-        let place = if folder == "extensions" {
-            format!("extensions/{name}/")
-        } else {
-            format!("crates/{folder}/{name}/")
-        };
-        folders.push(place);
     }
-    let files = below(input, &folders);
-    (!files.is_empty()).then_some(Change::Addition(files))
+    for (name, was) in before.iter().filter(|(name, _)| !after.contains_key(*name)) {
+        let gone = home(name, was)?;
+        if input.head.below(&gone).next().is_some() {
+            return None;
+        }
+        homes.push(gone);
+    }
+    // Each row that changes has files of its crate in the change.
+    let touched = |home: &String| input.changed.iter().any(|p| p.starts_with(home.as_str()));
+    (!homes.is_empty() && homes.iter().all(touched)).then(|| Change::Addition(below(input, &homes)))
 }
 
 type Entries = BTreeMap<(String, String), toml::Table>;
