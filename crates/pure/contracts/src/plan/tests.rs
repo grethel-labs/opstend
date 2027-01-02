@@ -79,6 +79,12 @@ fn plan(of: &Covered) -> Plan {
     }
 }
 
+/// The plan of the example `plan_start` with its changes.
+pub(crate) fn start_plan() -> (Plan, Changes) {
+    let start: Start = example("plan_start");
+    (plan(&start.object), start.object.changes)
+}
+
 fn digest(of: &Covered) -> Digest {
     plan(of).digest(of.fleet, &of.changes, of.risk).unwrap()
 }

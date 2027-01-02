@@ -145,7 +145,10 @@ pub struct Approval { by: Uid<Person>, how: ApprovalKind, plan_digest: Digest, a
 pub enum OrderState { Waiting(WaitFor), Running, Returning, Halted { reason: Failure, buttons: Vec<Button>, tries_again: Option<Time> }, Ended }
 pub enum WaitFor { Person, Window, Lock(OrderId), Node(NodeId), Memory(NodeId), Date(Time) }
 pub enum Button { Resume, GoBack, ServerGone(NodeId), AcceptAsIs }
-pub enum Outcome { Succeeded, TakenBack, Failed { left: Left, cut_off_by: Option<OrderId> }, Declined(Answer), Resolved, Superseded }   // Left: Unchanged | Unclear
+pub enum Outcome { Succeeded(Success), TakenBack, Failed { left: Left, cut_off_by: Option<OrderId> }, Declined(Answer), Resolved, Superseded }   // Left: Unchanged | Unclear
+pub struct Success { changed: NonEmpty<Changed>, measured: NonEmpty<Measured> }   // private; `of` and reading refuse it unless each target was measured later than its last change
+pub struct Changed { target: Target, at: Time }
+pub struct Measured { target: Target, what: Line, source: Source, at: Time }      // what a person says is no measurement: results.md 1
 pub enum Risk { Light, Noticeable, Serious }
 
 pub struct Step { name: Word, target: StepTarget, does: Operation, kind: StepKind, repeat: Repeat, observe: Option<Operation>, in_use: bool,

@@ -2,6 +2,7 @@
 
 #![deny(missing_docs)]
 
+pub mod actor;
 pub mod approval;
 pub mod blob;
 pub mod bounded;
@@ -26,6 +27,9 @@ pub mod object_kind;
 pub mod observation;
 pub mod opaque;
 pub mod operation;
+pub mod order;
+pub mod order_run;
+pub mod outcome;
 pub mod plan;
 pub mod problem;
 pub mod proof;
