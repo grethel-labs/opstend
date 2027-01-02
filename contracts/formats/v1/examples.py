@@ -241,6 +241,36 @@ HOST, FLEET, AT = "sign.example.org", "f1e2d3c4-0000-4000-8000-000000000001", "2
 NODES = ["0a0a0a0a-0000-4000-8000-000000000001", "0b0b0b0b-0000-4000-8000-000000000002"]; ORDER, APP = "c0c0c0c0-0000-4000-8000-000000000003", "a0a0a0a0-0000-4000-8000-000000000005"
 ORDER2, VOL, REPO = "c1c1c1c1-0000-4000-8000-000000000006", "d0d0d0d0-0000-4000-8000-000000000007", "e0e0e0e0-0000-4000-8000-000000000008"
 T = lambda kind, uid: {"kind": kind, "uid": uid}
+def plan_start(step, on, history):
+    """The flow `start` of contracts.md 8, and one other value for each field the digest covers."""
+    app, held, ran, inst = T("Application", APP), {"history": history, "number": 5}, {"history": history, "number": 4}, "f0f0f0f0-0000-4000-8000-000000000009"
+    runs, stop = {"kind": "starts", "instance": inst, "role": {"kind": "live"}, "epoch": held}, {"kind": "interrupts", "target": T("Instance", inst), "duration_s": 30, "people": False}
+    reads = lambda what: {"kind": "reads", "target": T("Instance", inst), "what": what}
+    steps = [step("prove", on(NODES[0]), {"kind": "instance.stop_proof", "instance": inst, "epoch": ran}, "reversible", [reads("stop")]),
+        step("grant", {"kind": "kernel"}, {"kind": "grant_run_right", "subject": app, "expected_epoch": ran, "holder": NODES[0], "evidence": "stop"}, "reversible", [], needs=["prove"]),
+        step("start", on(NODES[0]), {"kind": "instance.start", "instance": inst, "epoch": held, "quiet": False}, "reversible", [runs], observe={"kind": "instance.inspect", "instance": inst}),
+        step("check", on(NODES[0]), {"kind": "check.inside", "instance": inst, "checks": [{"kind": "http", "port": 8080, "path": "/", "status": [200]}], "until_passed_s": 60}, "reversible", [reads("health")])]
+    back = [{"step": step("stop", on(NODES[0]), {"kind": "instance.stop", "instance": inst, "epoch": held, "grace_s": 30}, "reversible", [stop]), "if_intended": "start"},
+        {"step": step("release", {"kind": "kernel"}, {"kind": "release_run_right", "subject": app, "expected_epoch": held}, "reversible", [], needs=["stop"]), "if_intended": "grant"}]
+    plan = {"format": "plan/v1", "fleet": FLEET, "changes": [{"kind": "invoke", "target": app, "expected": 7, "operation": "start", "input": {}}], "steps": steps, "back": back,
+        "premises": [{"target": app, "revision": 7}, {"target": T("Node", NODES[0]), "revision": 2}], "effects": sorted([runs, reads("stop"), reads("health")], key=jcs), "risk": "light", "way_back": "exact", "ledger": [], "once": []}
+    draft = {"entry_type": "opening", "subject": app, "content": {"side": "network_in"}, "until": AT, "says": "opening.new"}
+    other = {"/fleet": NODES[1], "/changes/0/operation": "restart", "/changes/0/expected": 8, "/changes/0/input": {"a": 1}, "/risk": "noticeable", "/way_back": "compensating", "/effects": sorted([runs, reads("stop"), reads("health"), reads("more")], key=jcs),
+        "/premises/0/revision": 8, "/premises/1/target/uid": NODES[1], "/back": back[:1], "/back/0/if_intended": "check", "/back/0/step/does/grace_s": 31, "/once": [{"node": NODES[0], "step": "start", "content": D("once-content", steps[2]["does"])}],
+        "/ledger": [draft], "/steps/2/name": "begin", "/steps/2/target": on(NODES[1]), "/steps/2/does/quiet": True, "/steps/2/kind": "turning", "/steps/2/repeat": "read_first", "/steps/2/observe": {"kind": "instance.inspect", "instance": APP}, "/steps/2/in_use": True,
+        "/steps/2/limit_s": 121, "/steps/2/patience_s": 601, "/steps/2/bounds": [{"field": "address", "allowed": {"kind": "one_of", "value": ["a"]}}], "/steps/2/needs": ["grant"], "/steps/2/proof": {"kind": "entry", "value": "node"}, "/steps/2/effects": []}
+    drafts = {"/ledger/0/entry_type": "test", "/ledger/0/subject/uid": ORDER, "/ledger/0/content": {}, "/ledger/0/until": "2030-01-02T03:04:06Z", "/ledger/0/says": "opening.old"}
+    def put(o, pointer, v):
+        o = at = json.loads(json.dumps(o)); *way, last = [int(x) if x.isdigit() else x for x in pointer[1:].split("/")]
+        for x in way: at = at[x]
+        at[last] = v; return o
+    signed = dict(plan, ledger=[draft])
+    changed = [{"with": {p: v}, "plan_digest": D("plan", put(plan, p, v))} for p, v in other.items()] + [{"with": {"/ledger": [draft], p: v}, "plan_digest": D("plan", put(signed, p, v))} for p, v in drafts.items()]
+    whole = [{k: v for k, v in draft.items() if k != "subject"}]   # concerns the whole fleet
+    changed.append({"with": {"/ledger": whole}, "plan_digest": D("plan", dict(plan, ledger=whole))})
+    assert len({D("plan", plan)} | {c["plan_digest"] for c in changed}) == len(changed) + 1
+    return {"object": plan, "plan_digest": D("plan", plan), "changed": changed}
+
 def build():
     X = {"note": "TEST KEYS ONLY. Every key comes from a public, fixed seed.", "host": HOST}
     code = bytes(range(32)); so, ss = hk(code, "opstend:code-open:v1"), hk(code, "opstend:code-sign:v1")
@@ -277,16 +307,19 @@ def build():
     f4 = entry(4, e3["digest"], {"counter": 2}, "key", None, {"new_history": {"ends": [{"node": NODES[0], "no": 3, "digest": e3["digest"]}]}}); f4["signatures"] = [plain(codekey, "code", d(f4))]
     X["ledger"] = {"entries": [e1, e2, e3, e4], "fork": f4}
     content = [{"kind": "volume.delete", "volume": VOL}, {"kind": "repository.forget", "repository": REPO}]
+    step = lambda name, target, does, kind, effects, **more: {"name": name, "target": target, "does": does, "kind": kind, "repeat": "safe", "in_use": False, "limit_s": 120, "patience_s": 600, "bounds": [], "needs": [], "effects": effects, **more}
+    on = lambda node: {"kind": "node", "value": node}; deletes = {"kind": "deletes", "target": T("Volume", VOL), "final": True}
     plan = {"format": "plan/v1", "fleet": FLEET, "changes": [{"kind": "delete", "target": T("Application", APP), "expected": 7, "keep_data": False}], "back": [], "way_back": "none",
-        "steps": [{"name": "delete", "target": {"kind": "node", "value": NODES[0]}, "does": content[0], "kind": "turning", "repeat": "safe"}, {"name": "forget", "target": {"kind": "node", "value": NODES[1]}, "does": content[1], "kind": "forward_only", "repeat": "safe"}],
-        "premises": [{"target": {"kind": "Application", "uid": APP}, "revision": 7}], "effects": [{"kind": "deletes", "target": T("Volume", VOL), "final": True}], "risk": "serious", "ledger": [], "once": [{"node": n, "step": s, "content": D("once-content", c)} for n, s, c in zip(NODES, ("delete", "forget"), content)]}
+        "steps": [step("delete", on(NODES[0]), content[0], "turning", [deletes], proof={"kind": "once"}), step("forget", on(NODES[1]), content[1], "forward_only", [], proof={"kind": "once"})],
+        "premises": [{"target": T("Application", APP), "revision": 7}], "effects": [deletes], "risk": "serious", "ledger": [], "once": [{"node": n, "step": s, "content": D("once-content", c)} for n, s, c in zip(NODES, ("delete", "forget"), content)]}
     X["plan"] = {"object": plan, "plan_digest": D("plan", plan)}
+    X["plan_start"] = plan_start(step, on, H1)
     def signed(purpose, o, sigs): return {"purpose": purpose, "signed": o, "digest": D(purpose, o), "signatures": [f(raw(purpose, o)) for f in sigs]}
     X["approval"] = signed("approval", {"format": "approval/v1", "fleet": FLEET, "orders": [{"request": ORDER, "plan": X["plan"]["plan_digest"]}]}, [lambda g: es.sign(g, HOST)])
     once = {"format": "once-proof/v1", "fleet": FLEET, "history": H1, "orders": [{"request": ORDER, "plan": X["plan"]["plan_digest"]}], "grants": [{"node": n, "request": ORDER, "content": D("once-content", c), "value": b64u(seed("value " + n))} for n, c in zip(NODES, content)]}
     X["once_contents"] = content
     X["once_proof"] = signed("once-proof", once, [lambda g: es.sign(g, HOST)]); X["once_proof_command_line"] = signed("once-proof", once, [lambda g: plain(cli, "command_line", g)])
-    close2 = {"closes": 2, "dead": False}; plan2 = dict(plan, ledger=[{"entry_type": "close", "subject": T("Node", NODES[0]), "content": close2}]); pd2 = D("plan", plan2)
+    close2 = {"closes": 2, "dead": False}; plan2 = dict(plan, ledger=[{"entry_type": "close", "subject": T("Node", NODES[0]), "content": close2, "says": "node.closes"}]); pd2 = D("plan", plan2)
     e5 = entry(5, e4["digest"], H1, "close", T("Node", NODES[0]), close2, pd2)
     once2 = dict(once, orders=[{"request": ORDER2, "plan": pd2}], grants=[dict(x, request=ORDER2, value=b64u(seed("value 2 " + x["node"]))) for x in once["grants"]]); od2 = D("once-proof", once2)
     X["joint"] = {"plan": plan2, "plan_digest": pd2, "entry": e5, "once_proof": {"purpose": "once-proof", "signed": once2, "digest": od2}, "signed_digest": D("joint", {"ledger": e5["digest"], "once": od2}),

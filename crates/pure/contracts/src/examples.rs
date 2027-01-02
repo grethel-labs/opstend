@@ -76,7 +76,7 @@ impl<T: Format + Serialize> Example<T> {
 }
 
 /// The example under `name`.
-fn example<T: for<'de> Deserialize<'de>>(name: &str) -> T {
+pub(crate) fn example<T: for<'de> Deserialize<'de>>(name: &str) -> T {
     let all: BTreeMap<String, Value> = examples();
     serde_json::from_str(&to_text(&all[name]).unwrap()).unwrap()
 }
