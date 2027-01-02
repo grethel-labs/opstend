@@ -73,3 +73,84 @@ macro_rules! checked_text {
 }
 
 pub(crate) use checked_text;
+
+/// A variant with one unnamed value: `{"kind": "...", "value": ...}`. For `#[serde(with = "value")]`.
+pub(crate) mod value {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct One<T> {
+        value: T,
+    }
+
+    pub(crate) fn serialize<T: Serialize, S: Serializer>(
+        value: &T,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        One { value }.serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<T, D::Error> {
+        One::deserialize(deserializer).map(|one| one.value)
+    }
+}
+
+/// A variant without fields in a choice that has others: `{"kind": "..."}`. For `#[serde(with = "empty")]`.
+/// Without it serde would accept unknown fields beside it.
+pub(crate) mod empty {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Nothing {}
+
+    pub(crate) fn serialize<S: Serializer>(serializer: S) -> Result<S::Ok, S::Error> {
+        Nothing {}.serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+        Nothing::deserialize(deserializer).map(|Nothing {}| ())
+    }
+}
+
+/// A member that may be missing but not `null`. For `#[serde(default, with = "opt", skip_serializing_if =
+/// "Option::is_none")]`.
+pub(crate) mod opt {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(crate) fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        T::deserialize(deserializer).map(Some)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::fmt::Debug;
+
+    use serde::Serialize;
+    use serde::de::DeserializeOwned;
+
+    /// Reads the text and expects the same text back.
+    pub(crate) fn comes_back<T: DeserializeOwned + Serialize>(text: &str) -> T {
+        let read: T = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), text);
+        read
+    }
+
+    pub(crate) fn refuses<T: DeserializeOwned + Debug>(text: &str) {
+        let read = serde_json::from_str::<T>(text);
+        assert!(read.is_err(), "{text} became {read:?}");
+    }
+}
