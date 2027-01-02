@@ -67,6 +67,18 @@ pub enum SysError {
     NotOurs { path: PathBuf },
     #[error("these tasks did not end when asked: {}", names.join(", "))]
     TasksLeft { names: Vec<&'static str> },
+    #[error("more than {max} secrets")]
+    TooManySecrets { max: usize },
+    #[error("the secrets cannot be searched for")]
+    Values {
+        #[source]
+        source: aho_corasick::BuildError,
+    },
+    #[error("the forms of keys cannot be searched for")]
+    Form {
+        #[source]
+        source: regex::Error,
+    },
     #[error("{left} processes of {program} do not end")]
     StillRunning { program: &'static str, left: usize },
 }
@@ -90,6 +102,9 @@ impl SysError {
             | Self::FileTooLarge { .. }
             | Self::NotOurs { .. }
             | Self::TasksLeft { .. }
+            | Self::TooManySecrets { .. }
+            | Self::Values { .. }
+            | Self::Form { .. }
             | Self::StillRunning { .. } => ErrorKind::Failed,
         }
     }
