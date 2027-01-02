@@ -18,6 +18,8 @@ use crate::receipt::{Receipt, SignedReceipt};
 use crate::signed::{Format, Method, Signature, Signed, Verifier};
 use crate::time::Time;
 
+mod permits;
+
 const NODE: &str = "0a0a0a0a-0000-4000-8000-000000000001";
 const OTHER: &str = "0b0b0b0b-0000-4000-8000-000000000002";
 const FLEET: &str = "f1e2d3c4-0000-4000-8000-000000000001";
