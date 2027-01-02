@@ -71,7 +71,7 @@ Every signed type also has the fields `format` and `fleet`; `format` accepts its
 **Unknown fields** are refused in what a person or leader signs. `EntryHead`, `EntryBody`, `Receipt` and `Failure` with what they hold keep them in `unknown`, so digests still fit after an update or its way back. Such a field is passed on and never changes a decision.
 A failure over HTTP is the type `Problem` of [api.md](api.md) 3; `Failure` is the one inside. `Problem.next` is a `NonEmpty<Next>`, a list that cannot be built without an entry; `Failure.next` may be empty.
 `Fork` means equal counter and other digest. It is never treated as less or greater.
-`Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<Spec, Status>` per kind, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
+`Effect` is the closed enum with one variant per row of 5. `AnyObject` is the closed enum with one `Object<Spec, Status>` per kind, `EntryType` the one of the ten types in [security.md](security.md) 2.2, `Purpose` the one of the rows in [formats.md](formats.md) 2. `LedgerView` is the trait by which types here ask the checked ledger: `node_key(node)`, `entry(no)`, `is_closed(no)`, `declares_dead(no)`. Only `LedgerState` of the crate `ledger` implements it, and only `Ledger::verify` makes one.
 **JSON:** structs are objects with `snake_case` names, and fields of the types `Seconds` and `Bytes` end in `_s` and `_bytes`. Enums without fields are texts. Enums with fields are objects with the variant in `kind` (C-2); a single unnamed value stands in `value`, such as `{"kind": "node", "value": "…"}`. So no variant has a field of its own called `kind`. `Option` is left out when empty.
 
 ## 2. Objects, changes, orders
@@ -196,7 +196,7 @@ pub struct Nobody<'a> { fleet: FleetId, subject: Target, earlier: &'a [(NodeId, 
 impl StopProof { pub fn verify(evidence: &StopEvidence, by: &dyn Verifier, expected: &Expected) -> Result<StopProof, Refused> }
 ```
 
-`StopProof`, `NoHolder`, `LedgerPermit`, `CheckedBackup`, `OncePermit`, `DeletePermit`, `Fence` and `OwnedBy` have private fields, one public `verify` each, and neither `Deserialize` nor `Default`. Stored and sent is only the evidence. `Declared` names the ledger entry `close` of the server, which carries the person's signature; the node must have no key in force any more. `StopProof::verify` accepts exactly the expected epoch.
+`StopProof`, `NoHolder`, `LedgerPermit`, `CheckedBackup`, `OncePermit`, `DeletePermit`, `Fence` and `OwnedBy` have private fields, one public `verify` each, and neither `Deserialize` nor `Default`. Stored and sent is only the evidence. `Declared` names the ledger entry `close` of the server, which carries the person's signature; it says `dead: true` and ended the newest entry of the server, and the node must have no key in force any more. `StopProof::verify` accepts exactly the expected epoch.
 
 ## 3. Traits of the control plane
 
@@ -309,7 +309,7 @@ Closed list. The module states them, the kernel computes the risk, and the agent
 | `prepares_disk` | `disk` | serious | `once` |
 | `admits_node` | `node, role, deputies[]` | serious | `node` |
 | `removes_node` | `node, dead` | serious | `close` |
-| `changes_person` | `person, rights[] (new ones), sudo, on_nodes` | serious; without new rights noticeable | `account` for servers, else – |
+| `changes_person` | `person, rights[] (new ones), sudo, on_nodes` | serious; without new rights noticeable | `account` for servers and for `sudo`, else – |
 | `changes_key` | `key, how` | serious | `key` |
 | `trusts` | `publisher, trust` (five kinds of [security.md](security.md) 2.3) | serious | `publisher` |
 | `grants_program` | `program, rights[]` | serious | `opening` |

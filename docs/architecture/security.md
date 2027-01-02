@@ -49,7 +49,7 @@ A numbered chain in which each entry holds the digest of the one before. Bytes, 
 | `opening` | subject, side, target, end; publications ([net.md](net.md) 4.3; to an address also its `target_check`), access of programs, commands (4.1) | passkey |
 | `package` | rights beyond the signed small ones; foreign or self-built package | passkey |
 | `test` | attack rehearsal: own targets, duration | passkey |
-| `close` | the number that ends, or data to delete; final | passkey |
+| `close` | the number that ends, for a server also whether it is dead, or data to delete; final | passkey |
 
 **Keys of a server.** `node` names only the node key. The link key and the seal key are signed by the node key and appear in no entry, so they can change every 90 days without a person. `key` never names a server key and never a CA for servers.
 
