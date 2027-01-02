@@ -149,10 +149,15 @@ pub(crate) mod tests {
         read
     }
 
-    /// The JSON of a value with something else at one place, such as `/steps/0/name`.
+    /// The JSON of a value with something else at one place, such as `/steps/0/name`. The place may be new.
     pub(crate) fn changed<T: Serialize>(value: &T, place: &str, new: impl Serialize) -> String {
         let mut json = serde_json::to_value(value).unwrap();
-        *json.pointer_mut(place).expect(place) = serde_json::to_value(new).unwrap();
+        let (around, last) = place.rsplit_once('/').unwrap();
+        let around = json.pointer_mut(around).expect(place);
+        match last.parse::<usize>() {
+            Ok(index) => around[index] = serde_json::to_value(new).unwrap(),
+            Err(_name) => around[last] = serde_json::to_value(new).unwrap(),
+        }
         json.to_string()
     }
 

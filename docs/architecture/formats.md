@@ -167,11 +167,11 @@ A server sees of the others only identifiers and digests. Silent servers: [ledge
 
 | Object | Covered by the digest | Left out |
 | --- | --- | --- |
-| Plan, `plan/v1` | `fleet, changes[], steps[], back[], premises[], effects[], risk, way_back, ledger[], once[]` | texts, estimates of time and cost, locks and claims, measured values |
+| Plan, `plan/v1` | `fleet, changes[], steps[], back[], premises[], effects[], risk, way_back, ledger[], once[]` | `lines`, `duration_s`, `locks`, `claims`, `tightens`: texts, estimates, and what the effects say already |
 | `NodeOrder`, `node-order/v1` | all fields of the type | – |
 | Receipt, `receipt/v1` | all fields of the type | – |
 
-`plan_digest` = `D("plan", plan)`. `steps[]` stand in the order of the flow, `premises[]` sorted by kind and identifier, `effects[]` by their canonical form. What the plan leaves out may change without a new question.
+`plan_digest` = `D("plan", plan)`. `steps[]` and `back[]` are covered with all their fields, also limits and patience, and a ledger draft with the sentence a person reads. `steps[]` stand in the order of the flow, `premises[]` sorted by the name of the kind and the identifier, `effects[]` by their canonical form, both by bytes. What the plan leaves out may change without a new question.
 `content` of a receipt is the `once-content` digest of what was done. A receipt is evidence for a `StopProof` only through `StopProof::verify` ([contracts.md](contracts.md)).
 
 ## 7. Paper code
@@ -246,11 +246,12 @@ Sealed files are age v1, binary, with recipients of the type `mlkem768x25519` on
 | Paper code | `OPSTEND1 QQQQ SYQC YQ5R QWZQ FPG9 SCRG WPUG PZYS NZS2 3V9C CRYD PK8Q ARC0 SMJV XUH` |
 | `code-open` | `fffff5d90ff6c6c083b88e54998824a489cde840720dd6c32bdf9b55ea69af10` |
 | `code-sign` | `b2599fa042050fd2593dba5dcd9e62055d40932e19dbaaceb56371753410b0a7` |
+| Plan of the flow `start` | `sha384:1fffa5aa495d21f941d9cfbbfc3b961bec59c7f66406ccf4cb9a15b0665efadda8883b74a11a946f5ae00357321c75ce` |
 | First ledger entry | `sha384:00a97edeb1eb24b7cc563539af5d512e6af30da9a405f9385e6fb10485358b166f1e769f58e16cf349c01705701c1a0f` |
-| Once-proof for two servers | `sha384:7ea4b2e51a0b21dfef2f04457857d7279503088e4174f251baff3b9ba3a5254d8ba5a245c23bcd642aa1ca20acf05838` |
-| One touch: entry 5, `close` of a server | `sha384:513b239b1511b966ebc2a31118e8bab8811fd17ddbcea9fdea640a3cf55f21cfa2fab66e53ed9d941c9e4b9d7a49f2a4` |
-| its once-proof for two servers | `sha384:9e2ccce899134f4accc64aa4cd1ad05f031d57437437554902b84eaeaec944d9603b8444ba9ace17d5b601a0629145ab` |
-| what is signed, `joint` | `sha384:ed3039bd287e052acfe330fa56764bafe7da1ccafc70cbd0062662504e1735788d35c06db9daae288ecb9043a1624d5f` |
+| Once-proof for two servers | `sha384:02da31ddc81eb1e784cefc5dbd18277210986737c5ea04227f24ef2e7ee5d79207b93b68567bedd1e37ed211b8f0744a` |
+| One touch: entry 5, `close` of a server | `sha384:fe70f296235d7d9fe983760c705dae97b5e9bedf3687f9b2c2cb0555fd29135e88960c085e6ebb9a8ce3b598cbcd1e7e` |
+| its once-proof for two servers | `sha384:88197e8528fa205bec578f17647277a84d9792ebfe8e7a3891cc364191be15e448e1ab80cfb2bd22b4ba1e86fc7ee8a7` |
+| what is signed, `joint` | `sha384:70eb2124a07701f02b474fd5922098f8af60b3186deca330866dac2e1162e6752f003a1eef499ffd7521cf9a4cd67921` |
 
 Also there: three passkeys, one per algorithm; a chain of four entries and a fork; command line and code signatures; plan, approval, order, receipt, manifest, snapshot. Bad cases: wrong origin, `rp_id`, type, challenge, algorithm; person not verified; embedded page; name twice; fraction; every single wrong character of the code; a joint signature with the once-proof or the entry of another confirmation, used as an `approval`, with `joint` changed or removed.
 

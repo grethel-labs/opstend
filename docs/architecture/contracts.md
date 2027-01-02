@@ -102,7 +102,7 @@ pub struct Condition { kind: Word, state: Observation<bool>, text_id: TextId, pa
 ```rust
 pub enum Change {
     Create { object_kind: KindName, name: Name, spec: OpaqueFields },
-    Update { target: Target, expected: Revision, patch: OpaqueFields },      // RFC 7396 on spec
+    Update { target: Target, expected: Revision, patch: OpaqueFields, remove: Vec<String> },   // RFC 7396 on spec; what it writes as null stands in `remove` as JSON pointer
     Delete { target: Target, expected: Revision, keep_data: bool },
     Invoke { target: Target, expected: Option<Revision>, operation: Word, input: OpaqueFields },
 }
@@ -124,13 +124,13 @@ pub struct Plan { steps: Vec<Step>, back: Vec<BackStep>, premises: Vec<Premise>,
 pub struct Premise { target: Target, revision: Revision }
 pub struct Lock { target: Target, mode: LockMode }                           // Alone | Shared
 pub enum Claim { Memory { node: NodeId, owner: Target, ram: Bytes, gpu: Option<(Name, Bytes)>, until: Option<Time> }, IdRange { node: NodeId, owner: Target, size: u32 } }
-pub struct LedgerDraft { entry_type: EntryType, subject: Target, content: OpaqueFields, until: Option<Time>, says: TextId }
+pub struct LedgerDraft { entry_type: EntryType, subject: Option<Target>, content: OpaqueFields, until: Option<Time>, says: TextId }
 pub struct OnceNeed { node: NodeId, step: Word, content: Digest }
 pub struct Lines { interruption: Line, data: Line, openings: Line, way_back: Line, cost: Line }   // Line { text_id, params }
 pub enum WayBack { Exact, Compensating, None }
 ```
 
-The digest of a plan covers the changes and the risk too: [formats.md](formats.md) 6.
+The digest of a plan covers the changes and the risk too: [formats.md](formats.md) 6. The risk is the highest of all effects, those of the plan and of each step in both directions; an area may raise it. A plan that does not show an effect of a forward step in its own `effects` has no digest.
 
 **How facts reach pure code:** the module lists them in `needs`, the kernel reads them from the store, the agents or another area, and calls `plan` with the result. `plan` may ask once more by returning `Err(NeedMore(Vec<FactQuery>))`, at most three times. A missing fact is `Unknown`, never left out.
 

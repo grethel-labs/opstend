@@ -3,7 +3,7 @@
 use crate::kind::ErrorKind;
 
 /// A value that does not have the form of its type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
 pub enum Malformed {
     /// The characters or the order of the parts are wrong.
     #[error("not a valid {what}")]
