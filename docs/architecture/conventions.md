@@ -30,6 +30,8 @@ A scanner alert is repaired in the code. It is never dismissed.
 
 **G-7 Generated code** is never edited by hand, and the pipeline generates it again and compares.
 
+**G-8 No conflict markers.** A line of a committed text file never starts with `<<<<<<< ` or `>>>>>>> `. A line of `=` alone is a heading and stays allowed.
+
 ## Rust
 
 Base: the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html). Their ids stand in brackets.

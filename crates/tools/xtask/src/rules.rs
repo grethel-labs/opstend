@@ -3,6 +3,7 @@
 mod alone;
 mod docs;
 mod exceptions;
+mod markers;
 mod rust;
 mod settings;
 mod web;
@@ -17,6 +18,7 @@ pub(crate) fn check(input: &Input) -> Vec<Finding> {
     found.extend(docs::check(input));
     found.extend(settings::check(input));
     found.extend(alone::check(input));
+    found.extend(markers::check(input));
     found
 }
 
