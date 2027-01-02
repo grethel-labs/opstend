@@ -3,6 +3,7 @@ node that does not vote and runs no applications."""
 
 import asyncio
 import json
+import subprocess
 import sys
 from io import StringIO
 from pathlib import Path
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from opstend import agent, directory, directory_realm, directory_vm
+from opstend import agent, directory, directory_backup, directory_realm, directory_vm
 from opstend.adapters.runner import Result
 from opstend.config import Config
 from opstend.core.jobs import Job, JobError, JobState
@@ -250,6 +251,7 @@ class Server:
         self.calls: list[dict] = []
 
     serve_code = 0
+    alive: dict = {"exists": False, "answers": False}
 
     async def run(self, argv, **kw):
         assert argv in ([directory_vm.OPSTEND, "directory-vm"],
@@ -261,6 +263,8 @@ class Server:
                 return Result(argv, self.serve_code, "", "the Directory did not become healthy")
             return Result(argv, 0, json.dumps({"state": "healthy", "ca_pem": CA_PEM}), "")
         out = {"vmid": 9301, "storage": "local-lvm"} if asked["action"] == "create" else {}
+        if asked["action"] == "alive":
+            out = self.alive
         return Result(argv, 0, json.dumps(out), "")
 
 
@@ -442,3 +446,104 @@ async def test_the_directory_vm_is_never_made_a_controller(rt):
     assert "10.0.0.48" in rt.local_addresses()
     assert "10.0.0.48" not in rt.web_addresses()
     assert set(rt.web_addresses()) == set(rt.local_addresses()) - {"10.0.0.48"}
+
+
+def test_the_directory_vm_does_not_put_its_own_name_on_the_loopback_address():
+    """ipa-server-install refuses a host name that resolves to 127.0.0.1 or ::1."""
+    req = hostside.Request.model_validate(CREATE)
+    data = json.loads(hostside.user_data(req).split("\n", 1)[1])
+    assert data["manage_etc_hosts"] is False
+
+
+async def test_after_the_vm_was_lost_and_removed_a_new_one_can_be_made(rt, monkeypatch):
+    """#1327: after a total loss the restored state still names the old VM and selects its
+    Directory; the form was gone and the job refused, so no copy could ever be put back."""
+    fake_vm(rt, monkeypatch)
+    assert (await run_job(rt)).state == JobState.SUCCEEDED
+    assert directory.selected(rt) == "directory"
+    # Listed still: it is not known to be lost.
+    with pytest.raises(JobError, match="already runs"):
+        await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+    await rt.write({"op": "delete", "kind": "node", "id": "node-ipa01"})
+    assert directory_vm.overview(rt)["vm"] is None
+    assert directory_backup.vm(rt) is None
+    await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+
+
+async def test_a_machine_still_listed_under_the_vms_name_is_named_before_anything(rt, monkeypatch):
+    fake_vm(rt, monkeypatch)
+    await rt.write({"op": "put", "kind": "node", "id": "node-ipa01",
+                    "data": {"id": "node-ipa01", "name": "ipa01", "state": "healthy",
+                             "address": "10.0.0.9", "host_id": "linux:ipa01"}})  # fmt: skip
+    with pytest.raises(JobError, match=r"ipa01.*still listed"):
+        await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+
+
+@pytest.mark.parametrize(
+    ("alive", "says"),
+    [
+        ({"exists": True, "answers": True}, "still runs"),
+        ({"exists": False, "answers": True}, "still runs"),  # on a server nobody asked
+        ({"exists": True, "answers": False}, r"9301.*still exists"),  # it could be started
+    ],
+)
+async def test_a_removed_node_is_not_yet_a_lost_vm(rt, monkeypatch, alive, says):
+    """A node can be removed while its VM runs: a second Directory of the same name and
+    address would follow, and both would take writes."""
+    server, _, _ = fake_vm(rt, monkeypatch)
+    assert (await run_job(rt)).state == JobState.SUCCEEDED
+    await rt.write({"op": "delete", "kind": "node", "id": "node-ipa01"})
+    server.alive = alive
+    server.calls.clear()
+    with pytest.raises(JobError, match=says):
+        await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+    assert server.calls == [{"action": "alive", "vmid": 9301, "address": "10.0.0.20/24"}]
+
+
+async def test_the_job_asks_again_before_anything_is_created(rt, monkeypatch):
+    server, _, _ = fake_vm(rt, monkeypatch)
+    assert (await run_job(rt)).state == JobState.SUCCEEDED
+    await rt.write({"op": "delete", "kind": "node", "id": "node-ipa01"})
+    action = directory_vm.MakeVm(rt)
+    job = directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin")
+    preview = await action.preview(job.steps[0].params, None)
+    assert "Replaces the lost Directory VM 9301" in preview
+    server.alive = {"exists": True, "answers": True}  # started again since the preview
+    server.calls.clear()
+    with pytest.raises(JobError, match="still runs"):
+        await action.run(job.steps[0].params, None)
+    assert [c["action"] for c in server.calls] == ["alive"]
+
+
+@pytest.mark.parametrize(
+    ("neighbour", "port", "answers"),
+    [
+        ("10.0.0.20 dev vmbr0 lladdr bc:24:11:00:00:01 REACHABLE\n", False, True),
+        ("10.0.0.20 dev vmbr0 FAILED\n", False, False),
+        ("", True, True),  # behind a router: only its ports say so
+        ("", False, False),
+    ],
+)
+def test_the_server_sees_whether_the_old_address_answers(tmp_path, neighbour, port, answers):
+    pve = Pve(tmp_path, used=(9301,), ours=(9301,))
+
+    def run(argv):
+        if argv[:3] == ["ip", "neigh", "show"]:
+            return neighbour
+        if argv[0] == "ping":
+            raise subprocess.CalledProcessError(1, argv)  # no reply is not an error here
+        return pve(argv)
+
+    asked: list[tuple[str, int]] = []
+
+    def connect(address, number):
+        asked.append((address, number))
+        return port
+
+    req = hostside.Request(action="alive", vmid=9301, address="10.0.0.20/24")
+    out = hostside.handle(req, run, connect=connect)
+    assert out == {"vmid": 9301, "exists": True, "answers": answers}
+    # What the kernel still remembered of the VM is forgotten before it is asked.
+    assert ["ip", "neigh", "flush", "to", "10.0.0.20"] in pve.calls
+    if not port and not answers:
+        assert asked == [("10.0.0.20", 443), ("10.0.0.20", 636)]

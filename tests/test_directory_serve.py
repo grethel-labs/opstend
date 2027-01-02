@@ -24,6 +24,8 @@ def vm(tmp_path, monkeypatch):
     for name in ("QUADLET", "FIREWALL", "SYSCTL", "INSTALLED"):
         monkeypatch.setattr(directory_serve, name, tmp_path / name.lower())
     monkeypatch.setattr("opstend.workloads.hostprep.prepare", lambda: None)
+    monkeypatch.setattr(directory_serve, "HOSTS", tmp_path / "hosts")
+    (tmp_path / "hosts").write_text("127.0.0.1 localhost\n::1 localhost ip6-localhost\n")
     return tmp_path
 
 
@@ -285,3 +287,124 @@ def test_a_failed_restore_never_quotes_the_installer_log_of_the_original(vm, tmp
     said = str(failed.value)
     assert "did not become healthy" in said
     assert "old reason" not in said and "Probe-9f3c1a7e" not in said
+
+
+# --- the VM's own name (#1327) --------------------------------------------------------
+
+
+def test_the_containers_hosts_file_is_not_the_one_of_the_vm():
+    """A line of the VM's /etc/hosts for its own name on the loopback address would come
+    along, and ipa-server-install refuses that."""
+    req = Request.model_validate(INSTALL).checked()
+    for bootstrap in (True, False):
+        unit = directory_serve.quadlet(req, bootstrap=bootstrap)
+        assert "--hosts-file=none" in unit and "AddHost=ipa01.ipa.home.arpa:10.0.0.20" in unit
+
+
+def test_an_installed_directory_is_not_restarted_for_the_new_argument(vm):
+    req = Request.model_validate(INSTALL).checked()
+    old = directory_serve.quadlet(req, bootstrap=False).replace(" --hosts-file=none", "")
+    assert "--hosts-file" not in old
+    directory_serve.QUADLET.write_text(old)
+    directory_serve.INSTALLED.write_text("{}")
+    host = Host()
+    directory_serve.handle(req, host, lambda s: None)
+    assert directory_serve.QUADLET.read_text() == old
+    assert not any(c[:2] == ["systemctl", "restart"] for c in host.calls)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["127.0.0.1 ipa01.ipa.home.arpa ipa01", "::1 localhost IPA01.ipa.home.arpa # cloud-init"],
+)
+def test_a_name_on_the_loopback_address_is_refused_before_anything_is_installed(vm, line):
+    directory_serve.HOSTS.write_text(f"{line}\n10.0.0.20 ipa01.ipa.home.arpa\n")
+    host = Host()
+    with pytest.raises(RuntimeError, match=r"ipa01\.ipa\.home\.arpa.*/etc/hosts"):
+        directory_serve.handle(Request.model_validate(INSTALL), host, lambda s: None)
+    assert not any(c[:2] == ["systemctl", "start"] for c in host.calls)
+    assert not any(c[:3] == ["podman", "secret", "create"] for c in host.calls)
+
+
+def _failing(data, journal=""):
+    class Failing(Host):
+        def __call__(self, argv, **kw):
+            if argv[:3] == ["podman", "volume", "inspect"]:
+                return subprocess.CompletedProcess(argv, 0, f"{data}\n", "")
+            if argv[:2] == ["systemctl", "is-active"]:
+                return subprocess.CompletedProcess(argv, 3, "failed\n", "")
+            if argv[:1] == ["journalctl"]:
+                return subprocess.CompletedProcess(argv, 0, journal, "")
+            return super().__call__(argv, **kw)
+
+    return Failing(healthy=False)
+
+
+def _said(tmp_path, log, journal=""):
+    data = tmp_path / "volume"
+    (data / "var/log").mkdir(parents=True)
+    (data / "var/log/ipaserver-install.log").write_text(log)
+    with pytest.raises(RuntimeError) as failed:
+        directory_serve.handle(
+            Request.model_validate(INSTALL), _failing(data, journal), lambda s: None
+        )
+    return str(failed.value)
+
+
+def test_a_message_of_several_lines_is_said_whole_with_passwords_masked(tmp_path, vm):
+    said = _said(
+        tmp_path,
+        "2027-01-01T00:00:00Z DEBUG ScriptError: Password policy is not met:\n"
+        "the password of admin must not be 'Zk3-zzzzzzzzzzzzzzzzzzzzzzzzz'\n"
+        f"or {ADMIN}\n"
+        "2027-01-01T00:00:01Z DEBUG importing plugin module x\n"
+        "2027-01-01T00:00:02Z ERROR The ipa-server-install command failed. See /var/log/x\n",
+    )
+    assert "Password policy is not met: the password of admin must not be" in said
+    assert "zzzzzzzzzz" not in said and "AAAAAA" not in said
+    assert "importing plugin" not in said
+
+
+def test_an_installer_without_a_message_is_explained_by_what_it_printed(tmp_path, vm):
+    """#1327: ipa-server-install raises an empty ScriptError and prints why only to its
+    output, which is in the unit's journal."""
+    said = _said(
+        tmp_path,
+        "2027-01-01T00:00:00Z DEBUG The ipa-server-install command failed, exception: "
+        "ScriptError: \n"
+        "2027-01-01T00:00:00Z ERROR The ipa-server-install command failed. See /var/log/x\n",
+        "Checking DNS domain ipa.home.arpa., please wait ...\n"
+        "The hostname resolves to the localhost address (127.0.0.1/::1)\n"
+        "Please change your /etc/hosts file so that the hostname\n"
+        "resolves to the ip address of your network interface.\n"
+        "The ipa-server-install command failed. See /var/log/x\n",
+    )
+    assert "resolves to the localhost address" in said
+    assert len(said) <= 700
+
+
+# The end of a real installer log of a VM whose name was on the loopback address too
+# (names and addresses changed, the traceback shortened).
+LOOPBACK_LOG = r"""2026-12-31T21:56:46Z INFO Checking DNS domain example.test., please wait ...
+2026-12-31T21:56:46Z DEBUG Name ipa01.example.test resolved to {UnsafeIPAddress('::1'), UnsafeIPAddress('127.0.0.1'), UnsafeIPAddress('10.0.0.20')}
+2026-12-31T21:56:46Z DEBUG   File "/usr/lib/python3.9/site-packages/ipapython/admintool.py", line 219, in execute
+    return_value = self.run()
+  File "/usr/lib/python3.9/site-packages/ipaserver/install/dns.py", line 360, in install_check
+    ip_addresses = get_server_ip_address(hostname, options.unattended,
+  File "/usr/lib/python3.9/site-packages/ipaserver/install/installutils.py", line 531, in get_server_ip_address
+    raise ScriptError()
+
+2026-12-31T21:56:46Z DEBUG The ipa-server-install command failed, exception: ScriptError: 
+2026-12-31T21:56:46Z ERROR The ipa-server-install command failed. See /var/log/ipaserver-install.log for more information
+"""
+
+
+def test_the_real_log_of_an_installer_that_refused_without_a_message(tmp_path, vm):
+    said = _said(
+        tmp_path,
+        LOOPBACK_LOG,
+        "The hostname resolves to the localhost address (127.0.0.1/::1)\n"
+        "The ipa-server-install command failed. See /var/log/ipaserver-install.log\n",
+    )
+    assert "resolves to the localhost address" in said
+    assert "site-packages" not in said

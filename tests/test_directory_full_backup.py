@@ -859,3 +859,13 @@ def test_a_restore_takes_no_other_image():
     req = directory_serve.Request(action="load-image", **SETTINGS, image=foreign, image_id="c" * 64)
     with pytest.raises(ValueError):
         req.checked()
+
+
+async def test_a_copy_brought_back_stands_in_for_the_record_it_was_made_of(lost):
+    """#1327: after the loss of the controller its successor has the same name, so the
+    old records seem to be held by it, though their files are gone."""
+    await a_copy(lost, "c" * 12, directory_backup.FULL, age=0, fetched="f" * 12)
+    await a_copy(lost, "b" * 12, directory_backup.WORKLOAD, age=0, fetched="d" * 12)
+    assert [c["id"] for c in directory_backup.whole_copies(lost)] == ["c" * 12]
+    full = directory_realm._record(lost, "c" * 12, directory_backup.FULL)
+    assert directory_realm.newer_data(lost, full).id == "b" * 12
