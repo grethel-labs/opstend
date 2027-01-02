@@ -163,7 +163,9 @@ def user_data(req: Request) -> str:
         "hostname": short,
         "fqdn": req.fqdn,
         "prefer_fqdn_over_hostname": True,
-        "manage_etc_hosts": True,
+        # Not True: cloud-init would put the name on 127.0.0.1 and ::1 too, which
+        # ipa-server-install refuses (#1327).
+        "manage_etc_hosts": False,
         "ssh_deletekeys": False,
         "ssh_genkeytypes": [],
         "ssh_keys": {

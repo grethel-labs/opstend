@@ -72,6 +72,7 @@ HEALTHY_WITHIN_S = 1800
 # container has the host network, so nothing else there may hold one of them.
 FREEIPA_PORTS = frozenset({53, 80, 88, 389, 443, 464, 636, 749, 8005, 8009, 8080, 8443})
 INSTALL_LOG = "var/log/ipaserver-install.log"
+HOSTS = Path("/etc/hosts")
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 # A restore runs the image its copy was made with, and only a pinned one of FreeIPA's:
 # from the Directory project's copy, or from quay.io, where earlier copies got it.
@@ -197,7 +198,7 @@ def install_options(req: Request) -> str:
     return "\n".join(options) + "\n"
 
 
-def quadlet(req: Request, bootstrap: bool, image: str = IMAGE) -> str:
+def quadlet(req: Request, bootstrap: bool, image: str = IMAGE, own_hosts: bool = True) -> str:
     lines = [
         "[Unit]",
         "Description=The Directory (FreeIPA), run by OpsTend",
@@ -215,7 +216,9 @@ def quadlet(req: Request, bootstrap: bool, image: str = IMAGE) -> str:
         "ReadOnly=true",
         f"Volume={VOLUME}:/data:Z",
         "Environment=IPA_SERVER_IP=no-update",
-        "PodmanArgs=--systemd=always --userns=auto:size=65536 --pids-limit=2048",
+        # Not the VM's hosts file: its own lines for this name would come along.
+        "PodmanArgs=--systemd=always --userns=auto:size=65536 --pids-limit=2048"
+        + (" --hosts-file=none" if own_hosts else ""),
         "HealthCmd=ipactl status",
         "HealthInterval=30s",
         "HealthTimeout=15s",
@@ -330,8 +333,8 @@ def check_ports(req: Request, run: Run) -> None:
 
 
 def installer_said(req: Request, run: Run) -> str:
-    """The telling lines of FreeIPA's installer, without a password: they are gone with
-    the VM. Empty when there is no log."""
+    """The telling messages of FreeIPA's installer, whole and without passwords: they are
+    gone with the VM. Empty when there is no log."""
     try:
         data = _mountpoint(run, VOLUME)
         log = data / INSTALL_LOG
@@ -342,24 +345,54 @@ def installer_said(req: Request, run: Run) -> str:
             text = handle.read().decode(errors="replace")
     except (OSError, RuntimeError, subprocess.CalledProcessError):
         return ""
-    # Also a password cut short, or quoted: its beginning is enough to find it.
-    starts = [
-        s.get_secret_value()[:6]
-        for s in (req.admin_password, req.manager_password)
-        if s.get_secret_value()
-    ]
     found: list[str] = []
-    for line in text.splitlines():
-        if not re.search(r" (ERROR|CRITICAL) |failed", line, re.IGNORECASE):
+    for message in re.split(r"(?m)^(?=\d{4}-\d\d-\d\dT[\d:]+Z )", text):
+        if not re.search(r" (ERROR|CRITICAL) |failed|ScriptError", message, re.IGNORECASE):
             continue
-        if "password" in line.lower() or "See /var/log" in line:
+        if "See /var/log" in message or message.count("\n  File ") > 0:
             continue
-        for start in starts:
-            line = re.sub(re.escape(start) + r"[A-Za-z0-9_+-]*", "…", line)
-        line = re.sub(r"^\S+Z (DEBUG|INFO|WARNING|ERROR|CRITICAL) ", "", line.strip())[:200]
-        if line not in found:
-            found.append(line)
-    return " | ".join(found[-4:])[-450:]
+        said = _masked(req, re.sub(r"^\S+Z (DEBUG|INFO|WARNING|ERROR|CRITICAL) ", "", message))
+        if said and said not in found:
+            found.append(said[:300])
+    # Some refusals carry no message at all: why is only printed, and so in the journal.
+    if not found or found[-1].endswith("ScriptError:"):
+        found += _printed(req, run)
+    return " | ".join(found[-4:])[-600:]
+
+
+def _masked(req: Request, text: str) -> str:
+    """One line without passwords: also one cut short or quoted, and anything as long as
+    a password of OpsTend's."""
+    for secret in (req.admin_password, req.manager_password):
+        if start := secret.get_secret_value()[:6]:
+            text = re.sub(re.escape(start) + r"[A-Za-z0-9_+-]*", "…", text)
+    text = re.sub(r"[A-Za-z0-9_+-]{24,}", "…", text)
+    text = re.sub(r"(?i)(--[a-z-]*password=)\S+", r"\1…", text)
+    return " ".join(text.split())
+
+
+def _printed(req: Request, run: Run) -> list[str]:
+    """What the installer printed before it gave up."""
+    lines = run(["journalctl", "-u", UNIT, "-n", "60", "--no-pager", "-o", "cat"]).stdout
+    said = lines.splitlines()
+    ends = [i for i, line in enumerate(said) if "command failed" in line]
+    said = said[max(0, ends[0] - 8) : ends[0]] if ends else []
+    text = _masked(req, " ".join(said))
+    return [text[-400:]] if text else []
+
+
+def check_name(req: Request) -> None:
+    """ipa-server-install refuses a host name that is also on the loopback address, and
+    says so only to its output."""
+    for line in HOSTS.read_text().splitlines():
+        address, *names = line.split("#", 1)[0].split() or [""]
+        if (address.startswith("127.") or address == "::1") and req.fqdn.lower() in [
+            n.lower() for n in names
+        ]:
+            raise RuntimeError(
+                f"{req.fqdn} points to {address} in /etc/hosts of this machine; remove it "
+                "from that line: FreeIPA needs its name to mean its own address only"
+            )
 
 
 def _prepare(req: Request, run: Run) -> None:
@@ -385,7 +418,11 @@ def installed_image() -> str:
 def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str, Any]:
     _prepare(req, run)
     if INSTALLED.exists():
-        if _write(QUADLET, quadlet(req, bootstrap=False, image=installed_image())):
+        # An installed realm keeps its unit's hosts file: no restart for an argument that
+        # only an installation needs.
+        kept = QUADLET.is_file() and "--hosts-file=none" not in QUADLET.read_text()
+        unit = quadlet(req, bootstrap=False, image=installed_image(), own_hosts=not kept)
+        if _write(QUADLET, unit):
             run(["systemctl", "daemon-reload"], check=True)
             run(["systemctl", "restart", UNIT], check=True)
         elif _state(run) != "active":
@@ -397,6 +434,7 @@ def install(req: Request, run: Run, sleep: Callable[[float], None]) -> dict[str,
         run(["systemctl", "stop", UNIT])
         run(["podman", "rm", "-f", NAME])
         run(["podman", "volume", "rm", VOLUME], check=True)
+    check_name(req)
     check_ports(req, run)
     run(["podman", "secret", "rm", SECRET])
     run(["podman", "secret", "create", SECRET, "-"], input=install_options(req), check=True)
@@ -603,6 +641,7 @@ def start_restored(req: Request, run: Run, sleep: Callable[[float], None]) -> di
     if not any(_mountpoint(run, VOLUME).iterdir()):
         raise RuntimeError("the data volume is empty: nothing is started from it")
     run(["systemctl", "stop", UNIT])  # an earlier try must not count as holding the ports
+    check_name(req)
     check_ports(req, run)
     # From here the realm is the one in the volume, as after an installation.
     INSTALLED.parent.mkdir(parents=True, exist_ok=True)

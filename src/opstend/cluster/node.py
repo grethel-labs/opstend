@@ -382,7 +382,8 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             raise HTTPException(
                 409,
                 tr(
-                    "A node named {name} is already in the cluster. Join under another name.",
+                    "A machine named {name} is still listed in the cluster. "
+                    "Remove it first (Cluster and roles), or join under another name.",
                     name=existing.get("name", node_id),
                 ),
             )
@@ -395,7 +396,8 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             raise HTTPException(
                 409,
                 tr(
-                    "A node named {name} is already in the cluster. Join under another name.",
+                    "A machine named {name} is still listed in the cluster. "
+                    "Remove it first (Cluster and roles), or join under another name.",
                     name=name,
                 ),
             )

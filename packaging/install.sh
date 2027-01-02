@@ -673,6 +673,11 @@ if [ "$ok" != "yes" ]; then
     ln -sfn "$PREV" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
     [ "$INIT" = "systemd" ] && systemctl restart opstend.service || rc-service opstend restart
   fi
+  # A refused join stops the service before its web app: its own words say why.
+  if [ -n "$JOIN" ] && need journalctl; then
+    WHY="$(journalctl -u opstend.service -b --no-pager -o cat 2>/dev/null | sed -n 's/^ERROR opstend: //p' | tail -n 1)"
+    [ -z "$WHY" ] || die "$WHY"
+  fi
   die "OpsTend did not answer on port $WEB_PORT; see the service log (not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code)"
 fi
 

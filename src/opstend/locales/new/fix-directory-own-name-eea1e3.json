@@ -1,0 +1,8 @@
+{
+ "A machine named {name} is still listed in the cluster. Remove it first (Cluster and roles), or give the Directory's VM another name.": {
+  "de": "Eine Maschine namens {name} ist im Cluster noch eingetragen. Entferne sie zuerst (Cluster und Rollen) oder gib der VM des Verzeichnisses einen anderen Namen.",
+  "es": "Una máquina llamada {name} sigue registrada en el clúster. Quítala primero (Clúster y funciones) o da otro nombre a la máquina virtual del Directorio.",
+  "fr": "Une machine nommée {name} figure encore dans le cluster. Retirez-la d’abord (Cluster et rôles) ou donnez un autre nom à la VM de l’annuaire.",
+  "it": "Una macchina chiamata {name} è ancora registrata nel cluster. Rimuovila prima (Cluster e ruoli) oppure dai un altro nome alla VM della Directory."
+ }
+}

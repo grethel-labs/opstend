@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from opstend import agent, directory, directory_realm, directory_vm
+from opstend import agent, directory, directory_backup, directory_realm, directory_vm
 from opstend.adapters.runner import Result
 from opstend.config import Config
 from opstend.core.jobs import Job, JobError, JobState
@@ -442,3 +442,34 @@ async def test_the_directory_vm_is_never_made_a_controller(rt):
     assert "10.0.0.48" in rt.local_addresses()
     assert "10.0.0.48" not in rt.web_addresses()
     assert set(rt.web_addresses()) == set(rt.local_addresses()) - {"10.0.0.48"}
+
+
+def test_the_directory_vm_does_not_put_its_own_name_on_the_loopback_address():
+    """ipa-server-install refuses a host name that resolves to 127.0.0.1 or ::1."""
+    req = hostside.Request.model_validate(CREATE)
+    data = json.loads(hostside.user_data(req).split("\n", 1)[1])
+    assert data["manage_etc_hosts"] is False
+
+
+async def test_after_the_vm_was_lost_and_removed_a_new_one_can_be_made(rt, monkeypatch):
+    """#1327: after a total loss the restored state still names the old VM and selects its
+    Directory; the form was gone and the job refused, so no copy could ever be put back."""
+    fake_vm(rt, monkeypatch)
+    assert (await run_job(rt)).state == JobState.SUCCEEDED
+    assert directory.selected(rt) == "directory"
+    # Listed still: it is not known to be lost.
+    with pytest.raises(JobError, match="already runs"):
+        await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+    await rt.write({"op": "delete", "kind": "node", "id": "node-ipa01"})
+    assert directory_vm.overview(rt)["vm"] is None
+    assert directory_backup.vm(rt) is None
+    await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
+
+
+async def test_a_machine_still_listed_under_the_vms_name_is_named_before_anything(rt, monkeypatch):
+    fake_vm(rt, monkeypatch)
+    await rt.write({"op": "put", "kind": "node", "id": "node-ipa01",
+                    "data": {"id": "node-ipa01", "name": "ipa01", "state": "healthy",
+                             "address": "10.0.0.9", "host_id": "linux:ipa01"}})  # fmt: skip
+    with pytest.raises(JobError, match="ipa01.*still listed"):
+        await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))

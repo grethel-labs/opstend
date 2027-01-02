@@ -90,6 +90,13 @@ def current(rt: Runtime) -> dict[str, Any] | None:
     return rt.store.get(directory.KIND, DOC)
 
 
+def standing(rt: Runtime) -> dict[str, Any] | None:
+    """The VM while its node is listed. One removed from the cluster is lost: a new one
+    may be made in its place, from the copies of the old one."""
+    doc = current(rt)
+    return doc if doc and rt.store.get("node", doc.get("node") or "") else None
+
+
 def servers(rt: Runtime) -> list[dict[str, Any]]:
     """Proxmox VE servers that are OpsTend nodes, with their bridges, for the form."""
     out = []
@@ -108,7 +115,7 @@ def servers(rt: Runtime) -> list[dict[str, Any]]:
 
 def overview(rt: Runtime) -> dict[str, Any]:
     return {
-        "vm": current(rt),
+        "vm": standing(rt),
         "servers": servers(rt),
         "admin_password": directory_realm.has_secret(rt, directory_realm.ADMIN_SECRET),
         "backups": directory_backup.records(rt),
@@ -248,9 +255,19 @@ class MakeVm:
             raise JobError(tr("The settings for the Directory's VM are not valid.")) from exc
 
     def _refusal(self, s: Settings) -> str | None:
-        if current(self.rt):
+        if standing(self.rt):
             return tr("OpsTend already runs a Directory VM.")
-        if directory.selected(self.rt) != "disabled" and directory.address(self.rt):
+        name = s.fqdn.split(".", 1)[0]
+        if self.rt.node_by_name(name):
+            return tr(
+                "A machine named {name} is still listed in the cluster. Remove it first "
+                "(Cluster and roles), or give the Directory's VM another name.",
+                name=name,
+            )
+        lost = current(self.rt)
+        # The Directory of a lost VM of OpsTend's own is still selected: that one is replaced.
+        ours = lost and (directory.managed(self.rt) or {}).get("vm") == lost.get("vmid")
+        if not ours and directory.selected(self.rt) != "disabled" and directory.address(self.rt):
             return tr(
                 "Another Directory is selected. Turn it off on System services before "
                 "OpsTend makes its own."

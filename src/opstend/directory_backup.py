@@ -221,7 +221,7 @@ def vm(rt: Runtime) -> dict[str, Any] | None:
     """The Directory VM, when it is the Directory the fleet uses."""
     from opstend import directory_vm
 
-    doc = directory_vm.current(rt)
+    doc = directory_vm.standing(rt)
     managed = directory.managed(rt) or {}
     if not doc or managed.get("vm") != doc.get("vmid") or directory.selected(rt) != "directory":
         return None

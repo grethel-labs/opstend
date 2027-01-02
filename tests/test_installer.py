@@ -382,3 +382,21 @@ def test_the_last_line_names_an_address_that_answers(tmp_path, web, shown, not_s
     )
     out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout  # noqa: S607
     assert shown in out and not_shown not in out, out
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+def test_a_refused_join_says_why_instead_of_a_silent_port(tmp_path):
+    """#1327: a lost machine still listed under the same name; the installer only said
+    that nothing answered on the web port."""
+    text = INSTALLER.read_text()
+    block = text[text.index('if [ "$ok" != "yes" ]; then') : text.index('\nWEB_HOST="$(')]
+    why = "OpsTend could not join with the code in /x: A node named pve is still listed."
+    (tmp_path / "journalctl").write_text(f'#!/bin/sh\necho "INFO x"\necho "ERROR opstend: {why}"\n')
+    (tmp_path / "journalctl").chmod(0o755)
+    script = (
+        f'PATH={tmp_path}:$PATH; ok=no; PREV=""; JOIN=x; INIT=systemd; WEB_PORT=8443; AS_ROOT=""\n'
+        'PREFIX=/opt/x; say() { printf "%s\\n" "$*"; }; die() { say "$*"; exit 1; }\n'
+        'need() { command -v "$1" >/dev/null; }\n' + block
+    )
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True)  # noqa: S607
+    assert out.returncode == 1 and why in out.stdout, out.stdout

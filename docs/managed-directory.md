@@ -107,11 +107,14 @@ there, or *never*. A Directory OpsTend does not run is **not** backed up by OpsT
 
 1. If every machine is lost, restore OpsTend first ([recovery](disaster-recovery.md)).
    Signing in to OpsTend does not need the Directory.
-2. **Settings → Storage → What is there**: **Bring back** the newest copy of *the
+2. A lost machine is still listed, and one with its name cannot join. **Cluster and
+   roles → Remove** it (the list of the Directory's copies stays), then add the new one.
+   Do the same for the Directory's old VM before step 4 makes a new one of that name.
+3. **Settings → Storage → What is there**: **Bring back** the newest copy of *the
    Directory* with the whole state, and the newest data backup made after it. They go to
    one of your nodes; the Directory's VM is never given access to a storage location. Only
    copies a node holds now are offered.
-3. **Run the Directory in its own VM**, choose the copy under **Start from**. It must have
+4. **Run the Directory in its own VM**, choose the copy under **Start from**. It must have
    the same host name and the same address (FreeIPA holds it in its DNS zones); it starts
    with the image the copy was made with. A different name or address, or a server with
    another processor architecture, is refused before anything is created.
