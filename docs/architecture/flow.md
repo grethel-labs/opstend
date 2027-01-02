@@ -127,7 +127,7 @@ Before the direction changes, the open step is settled: `done`, `never_received`
 | **6 Start quietly** | `instance.start(epoch, quiet)` (new) | `safe` | as phase 5 |
 | | `check.inside` (new) | `safe` | – |
 | **7 Switch** | `net.switch(epoch, audience: check)` (each carrier) | `safe` | `net.close` (new) |
-| | `check.outside` (gateway or second server) | `safe` | – |
+| | `check.outside` (gateway or second server; with one server its own agent, through the published address) | `safe` | – |
 | **8 Open** | `net.open`, `instance.leave_quiet` (new) | `safe` | **turning point**: none |
 | **9 Keep** | `instance.keep` (old): role `kept`, openings end; `net.clean_up`, `secrets.withdraw_grant` (old) | `safe` | – |
 
@@ -135,7 +135,7 @@ Before the direction changes, the open step is settled: `done`, `never_received`
 - **Quiet** means: no way out, no bindings to other services, scheduled work off where the package can switch it. If a package declares that it cannot start this way, `instance.start` is the turning point and the preview says so.
 - **Until phase 8** the address answers the check only.
 - **Without proof** in phase 4 nothing becomes valid and nothing is overwritten; precopies are never valid by themselves.
-- Phase 9 does not delete. A later maintenance order deletes old data after the retention (default 14 days, 0 to 365), and only as [storage.md](storage.md) 4.4 allows: a newer state is verified at another place. Without one the data stays, with a finding.
+- Phase 9 does not delete. A later maintenance order deletes old data after the retention (default 14 days, 0 to 365), and only as [storage.md](storage.md) 4.4 allows: a newer state is verified at another place, or at the only one there is. Without such a point the data stays, with a finding.
 
 **Way back**, in this order, each hanging on the intent in brackets: take the address from `new` (`net.switch`) → stop and prove **whoever holds the run right now**, old or new, started or not → grant to `old` with epoch + 1 → start `old` → check inside (all `instance.stop`) → `net.switch` to `old` with this epoch, `net.open` (both `net.close`) → release the hold → keep the data of `new` as `replaced` → remove what phase 1 created.
 Before phase 8 only checks wrote there. Data that people wrote, as in a `branch`, is never deleted by a flow or a rule ([apps.md](apps.md) 4.6).

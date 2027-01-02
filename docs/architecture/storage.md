@@ -190,10 +190,10 @@ Without `fence` in the driver and without power control, the volume cannot move;
 Without a person, a `keep` volume in state `replaced` is deleted only if all hold, and the agent checks each itself:
 
 1. It was replaced at least 14 days ago. A shorter setting needs a once-proof at deletion.
-2. A newer state of the same source is verified at another place: signed receipt of another server, or this agent's own read-back from a target.
+2. A newer state of the same source is verified at another place: signed receipt of another server, or this agent's own read-back from a target. In a fleet with one place only: a verified point in a repository there, outside this volume.
 3. The mark matches, no `Hold`, order or point check needs it, and it is no `branch`.
 
-**A branch** holds what people wrote and no other copy has. It is deleted only with a once-proof or `close`, and a backup point **of this branch** verified at another place; the other line does not count.
+**A branch** holds what people wrote and no other copy has. It is deleted only with a once-proof or `close`, and a backup point **of this branch** verified at another place, or in a fleet with one place only, in a repository there; the other line does not count.
 
 `download` and `cache` may go as soon as nobody uses them. Volumes of a removed application with "keep data" have a reminder, never an end. A volume found without an object is shown and stays.
 

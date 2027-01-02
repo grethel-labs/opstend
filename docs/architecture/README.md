@@ -43,6 +43,14 @@ If two files disagree, the file in this table is right, and the other one is a b
 | Guide, translated pages, online demo, threat model, list of capabilities | [documentation.md](documentation.md) |
 | Rules for code, and the tool that checks each | [conventions.md](conventions.md), [enforcement.md](enforcement.md) |
 
+## One server is enough
+
+OpsTend runs completely on a single server with a single disk. A second server, a second disk, a vault or a copy outside the house is **recommended, never demanded**:
+
+- No setup, release, update or deletion waits for one. Where a rule asks for "another place", a fleet with one place uses that one.
+- What is then not protected is said once, in plain words, where the person decides; the finding about it can be marked as intended without an end.
+- A check that would be made from another server is made from the own one, and its result says "seen from inside".
+
 ## Numbers used everywhere
 
 **Phases:** N0 contracts, lab, list of today's abilities · N1 one server, one application, whole circle · N2 moves and cluster · N3 Proxmox and all base systems · N4 network, devices, sites, sign-in, directory · N5 envelope, ledger, self-care, updates · N6 web complete, Zorec · N7 shadow run beside 1.x · N8 takeover, server by server · N9 new abilities.
@@ -57,7 +65,6 @@ Worked with, but not yet confirmed by the owner:
 | | Assumption |
 | --- | --- |
 | A1 | Storage and backup are part of OpsTend, without a container of their own |
-| A2 | One paper code, plus one vault outside the house, is enough |
 | A3 | Fixed addresses and envelope come first; all device functions of today before stop 2 |
 | A5 | Version 1.x gets "hand over server" |
 | A6 | A trial reaches only targets named for trials |

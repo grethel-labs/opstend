@@ -94,7 +94,7 @@ Exit code 3 of restic is ambiguous: it gives `incomplete`, never success.
 ### 4.1 Backing up
 
 1. Prepare: export, pause or stop, following the 60-second rule of [storage.md](storage.md) 4.1. Without a snapshot a second pass runs while stopped.
-2. Write to the **first repository**: on another server, else another disk, else the same disk with the finding "no backup".
+2. Write to the **first repository**: on another server, else another disk, else the same disk. The last two bring the finding `only_one_place`, which says what the loss of this server or disk would take. A person can mark it as intended without an end.
 3. Release and start again. This always runs, also after an agent restart.
 4. Check, transfer to the other targets, check there, thin out.
 
@@ -129,7 +129,7 @@ Without the control plane the agent follows its last plan into the first reposit
 | --- | --- |
 | Every point | names and structure, then **restored and started in an envelope without a way out**; the package's `proof` decides. No memory free: `inconclusive`, again next night |
 | Weekly | 10 % of the data at each other place is read back |
-| Monthly | a changing source is fetched from outside and started without any registry. A deputy reads a source straight from the vault |
+| Monthly | a changing source is fetched from outside, if it lies there, and started without any registry. A deputy reads a source straight from the vault |
 | Every new snapshot of the secrets store | **without the code:** the root part on its server opens it in an empty environment with the key meant for the package, reads a test value, seals the key to the code, signs both digests |
 | Every half year, as a reminder that can be switched off | **with the code, by a person:** in one sitting the rescue tool opens the newest package, and one source straight from the vault if no deputy does |
 | Yearly | total loss and break-in, in an empty environment with that package |
@@ -138,14 +138,15 @@ The page shows both proofs side by side with their dates. Rehearsals touch no re
 
 ### 4.4 Paper code and emergency package
 
-One code of 256 random bits (assumption A2). The rescue tool on a person's computer or the terminal at setup makes it; a browser can be chosen, with a warning. It gives two key pairs, for opening and signing; their public parts stand in the ledger. It is stored nowhere; where it may be typed: [recovery.md](recovery.md) 1.
+One code of 256 random bits. The rescue tool on a person's computer or the terminal at setup makes it; a browser can be chosen, with a warning. It gives two key pairs, for opening and signing; their public parts stand in the ledger. It is stored nowhere; where it may be typed: [recovery.md](recovery.md) 1.
 
-**The sheet**, printed twice: code · where copies lie, with access · three lines each for outage, break-in, lost phone · fingerprints of our release key and the first ledger entry · registrar, router, rented server · reading with restic alone. It names no access to the vault and can be split in two.
+**The sheet**, printed twice: code · where copies lie, with access, or "only on this server" · three lines each for outage, break-in, lost phone · fingerprints of our release key and the first ledger entry · registrar, router, rented server · reading with restic alone. It names no access to the vault and can be split in two.
 
 **The emergency package** `start/<time>-<number>.age` holds all that a new fleet needs ([formats.md](formats.md) 8).
 
 - Signed by the leader's node key and sealed to the code; what the control plane may not see goes in already sealed.
 - Within 10 minutes after a change it lies on every own server, then at the targets and in the vault. "Ready" means read back and digest compared; "opened" is said only after the proof with the code.
+- Without a place outside the fleet, the page recommends one and offers the package as a download; both can be declined for good. The package is ready and nothing waits.
 - Kept: 3 newest, 7 days, 4 weeks, one a month for a year.
 - Beside it in clear: label, rescue tool, both signed, and how to read all without OpsTend.
 
@@ -153,7 +154,7 @@ One code of 256 random bits (assumption A2). The rescue tool on a person's compu
 
 ### 4.5 The vault
 
-A place outside the fleet that **pulls**. It has no open port and no key, and no server holds an access to it.
+Optional: a place outside the fleet that **pulls**. It has no open port and no key, and no server holds an access to it.
 
 | Rule | |
 | --- | --- |
@@ -199,7 +200,7 @@ It asks what, when and where. Preselected is the newest verified point, or the n
 | BAK-3 (security) | No order removes the last verified copy without a person's proof, and none shortens the 30 days before deletion |
 | BAK-4 (security) | K is never in the control plane unsealed |
 | BAK-5 | Release runs after every preparation, also after a crash |
-| BAK-6 | The code and one place are enough to read every source, without OpsTend and registries |
+| BAK-6 | The code and one place that still has a copy are enough to read every source, without OpsTend and registries |
 | BAK-7 | A package is "ready" only after it was read back, and "opened" only after a person did it with the code |
 | BAK-8 | A failed restore leaves today's state unchanged |
 | BAK-9 (security) | A restore widens no opening and no right |
@@ -208,6 +209,7 @@ It asks what, when and where. Preselected is the newest verified point, or the n
 | BAK-12 (security) | Recipients are only the code, the server and its deputies from the ledger |
 | BAK-13 (security) | Nothing written after a deputyship ended can be read with a K the former deputy knew |
 | BAK-14 (security) | The unseal key leaves its server only sealed to the code, and only after it opened the snapshot it belongs to |
+| BAK-15 | Nothing waits for a second server, a second disk or a place outside: a fleet with one place sets up, backs up, updates, restores and deletes |
 
 ## 6. Patterns
 

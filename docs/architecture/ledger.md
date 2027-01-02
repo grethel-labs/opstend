@@ -9,6 +9,7 @@ Invariants PRT-3, PRT-4, PRT-7 and PRT-16 to PRT-18 of [security.md](security.md
 - Every server holds the signed part of **every** entry, and so can check the whole chain.
 - It holds the full content of entries that concern it, and of all `key`, `node` and `close` entries: a server must be able to check receipts, recipients and keys of every other one.
 - A server that was told an older state than it has refuses. What it was **not** told, it cannot know. So closing counts as done on a server only when that server has signed its new highest number; page and command line show who has not, and the command line asks each server directly.
+- A `key` or `close` that it does not fully understand makes a server refuse the whole addition with `too_old`; its present state stays valid. Of any other type, only the thing concerned stays closed.
 - Entries end on a day announced beforehand, never at a boot and never with an unsafe clock.
 
 ## 2. Keys and the code
@@ -23,7 +24,8 @@ Invariants PRT-3, PRT-4, PRT-7 and PRT-16 to PRT-18 of [security.md](security.md
 - **A request with the code alone** waits 48 hours. Each server counts them from its own receipt with its own clock, and sends the message itself on every channel it has.
 - A passkey that is not suspended can revoke it **once**. The same request, repeated with the code in the terminal of a server, cannot be revoked by any passkey; its 48 hours start anew.
 - **While a request waits**, no passkey signs an entry that opens or trusts anything, and no once-proof. Closing and suspending stay possible.
-- On servers that were set up empty in the same rebuild, the code counts at once.
+- **A server whose ledger was empty** takes over everything up to and including the `node` entry that carries its own key, without waiting; signatures are checked as always. It trusts the whole chain through its fingerprint at that moment anyway, and gets keys only from older servers, which count their own 48 hours. This holds for joining and for a rebuild. The ledger sees it by itself; no caller can claim it.
+- With an unsafe clock the 48 hours stand still.
 - An emergency account gets serious rights by registering a new key with the code (assumption A7).
 - Passkeys kept in an application of this fleet do not count as a second key, and the page warns.
 
@@ -40,7 +42,8 @@ A new history begins when a fleet is restored from an older state or without its
 | A server that gets it | Does |
 | --- | --- |
 | stands at the fork point or before it | fetches what is missing, accepts |
-| stands behind the fork point, on another branch | accepts; **keeps every `close` and every suspension it knows**; its other later entries count as closed until a person confirms them again; it hands them all over for that |
+| stands behind the fork point, on another branch | accepts; **keeps every `close`, every suspension and every removal or replacement of a key it knows**; its other later entries count as closed until a person confirms them again; it hands them all over for that |
+| knows a newer code than the one that signed | refuses, asks a person |
 | knows no such fork point | refuses, asks a person |
 | knows the same counter with another start | refuses both, asks a person |
 
@@ -91,7 +94,7 @@ A `branch` also needs its own verified point ([storage.md](storage.md) 4.4), whi
 | 8 Protection, desired state, two local accounts, directory | `put_desired`; [identity.md](identity.md) 4.5; the same preview named them | repeat; root sign-in goes off last |
 | 9 Servers it is deputy for reseal their keys for it | `reseal` ([backup.md](backup.md) 3.3), recipients from the ledger | repeat |
 
-Until the first passkey exists, the word of the control plane signs step 5 ([security.md](security.md) 4.3).
+Until the first key of a person exists, the word of the control plane signs step 5 ([security.md](security.md) 4.3).
 If an empty disk is to be prepared as well, that is a second order: only a server of the ledger can give a random value.
 
 ### 5.2 First setup

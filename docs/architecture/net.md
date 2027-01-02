@@ -139,7 +139,7 @@ Ports never forwarded raw: 22, 80, 443, the control plane port, the VPN port. Ot
 4. `sign_in`: guard at the gateway and, if the application can do it, a client.
 5. `route_inner`, `route_outer` with audience `check`: everybody else gets 503.
 6. `name_outer`, `certificate`, `name_inner`.
-7. `verifying`: from another place through the gateway to the **target**; a 502 or sign-in page proves nothing.
+7. `verifying`: from another place, or with one server from that one, through the gateway to the **target**; a 502 or sign-in page proves nothing.
 8. Audience `all` → `published`. Otherwise: "not checked from outside".
 
 A new group in the `AppAccess` of an internet publication needs a new signature; a new person in a group does not.
