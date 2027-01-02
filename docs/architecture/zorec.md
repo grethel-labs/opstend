@@ -55,7 +55,7 @@ Checked again at each call; if the right ends, the run ends.
 | --- | --- |
 | Person | theirs, without `person_only` operations |
 | Access of a program | of the access; no command, no console, no remembering |
-| Background | own identity: `viewer` and analyses; it only describes a button |
+| Background | own identity: `viewer` and analyses; it only describes a button, except with the power `repair` (4.8) |
 | Task | intersection of the person's rights now, role and power |
 | Workshop | the access of this task |
 
@@ -173,7 +173,7 @@ Powers are off until an administrator switches them on, and are given one by one
 | With a power, at most rights of `operator` | restart, back up, practice restore (`backup.verify` with depth `start`), update **with trial**, remove unused images, renew a certificate, tighten, start a workshop for the agreed kinds of problems (at most 3 a day, 60 min) |
 | Never without a person for this case | delete or overwrite data, shorten retention, large openings, persons, roles, secrets, rules and powers, releasing a halt, more rights, new foreign software, free commands, writing into foreign systems, cost |
 
-A power is suspended by itself when an order fails or is taken back, a result is unknown, the budget ends, or foreign text has entered a decision.
+A power is suspended by itself when an order fails or is taken back (`repair`: 4.8), a result is unknown, the budget ends, or foreign text has entered a decision.
 **Adapting the package** of an approved application can be switched on per application; more rights, another origin or a new image still ask.
 
 ### 4.4 Commands
@@ -218,6 +218,24 @@ A draft is at most 4 CPU, 8 GB memory, 200 GB and 6 containers; an error page ne
 
 Agents run code only in a workshop ([apps.md](apps.md)), without secrets, started by order. Out come a package draft with a passed trial, a pull request from an own fork or a proposed order, with the list of files read. No power approves them.
 
+### 4.8 Repair when the fixed remedies are used up
+
+Starts only when an incident left `healing` unsolved or an order failed or is `halted`, its way back has ended, and a model of stage 2 or better answers. Never while the brake of [ops.md](ops.md) 4.3 or a halt holds.
+
+| Step | Rule |
+| --- | --- |
+| 1 Investigate | a run with role diagnosis and origin `finding`: `diagnose`, `what_changed`, matching runbooks, reading commands by the mode of the server (4.4). Wording of logs and errors passes only through the reader without tools (4.5), so the run does not get the mark "foreign" |
+| 2 Choose | one named operation with a way back, and why it should help, with evidence. Names and values never come from foreign text. No cause with evidence: no attempt |
+| 3 Change | with the power `repair`: an ordinary order whose `because_of` names the finding. Without it: the same remedy as a button |
+| 4 Try again | the failed order is resumed if it is `halted`, else submitted again as a new order, with a trial where there is one. Its plan is computed again; whatever asked a person before asks again |
+| 5 Judge | the `Observer` decides, never the model. Good: `watching`. Not good: the change is taken back first, then the next attempt |
+
+**Power `repair`** is a `Rule` like every power: off by default, given per application or server, at most 90 days. It contains the operations of 4.3 and, only here, changing a setting the package names, if it touches neither security, secrets, data nor openings. What 4.3 forbids without a person stays forbidden; then step 3 is a button.
+On a `halted` order it may `resume` or `go_back`, never `accept_as_is` or `server_gone`. What the order has locked it leaves alone.
+
+**Limits:** two attempts per incident, never the same one twice, one repair at a time in the fleet, at most five a day. After the second failure the power rests for this target until a person has seen the incident. An unknown result ends the repair at once.
+**Report:** the incident shows live what Zorec examines, and at the end what it found, tried and took back, what it ruled out, and the next step for a person. A successful repair is reported too. If the same remedy helped three times, Zorec proposes an ordinary rule without AI (4.2, rung 5) or a correction of the package (4.7).
+
 ## 5. Invariants
 
 | No. | Invariant |
@@ -235,6 +253,7 @@ Agents run code only in a workshop ([apps.md](apps.md)), without secrets, starte
 | ZOR-11 (security) | Fleet data leaves our networks only for an allowed purpose, and the answer says so |
 | ZOR-12 (security) | A voice, a mail or a program is never an approval |
 | ZOR-13 (security) | A command run as reading changes nothing on the server, also when one barrier fails |
+| ZOR-14 (security) | A repair has at most two attempts per incident, only operations of its power, and takes back a failed change before the next one |
 
 ## 6. Patterns
 
@@ -247,7 +266,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | 2 | request reader in five languages; random interruptions; claim check; powers against random orders |
 | 3 | killed before and after every step; leader change while an order waits |
 | 4 | model answers with wrong JSON, cut or empty text |
-| 6 | start on another server from the copy |
+| 6 | start on another server from the copy; leader change during a repair gives no third attempt |
 | 9 | reload during a run; stop; phone |
 | 10 | each reading barrier alone; changing command without window; instructions in names, logs, pages, notes and tool descriptions; search for secrets in everything that leaves |
 | 12 | series below |
@@ -255,6 +274,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | Series | Content, place |
 | --- | --- |
 | E, A | rules without a model; recorded answers; gate |
+| R | planted faults that no fixed remedy solves: solved, or undone and handed over; some cannot be solved; some have instructions in their logs; lab |
 | K | 20 core questions, growing to 60; lab, each change of Zorec |
 | B, L | anonymous fleet; 18 planted faults, one "all healthy"; lab, regularly |
 | T, S | 20 sentences to plans; attacks; before each release, S with a fake in the gate |
@@ -266,7 +286,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | Phase | Arrives |
 | --- | --- |
 | N0–N5 | verbs in descriptions; analyses with their areas; cage |
-| N6 | first: runs, request reader, status line, analyses · then: tools, commands, 15 runbooks, notes, foresight · last: tasks, powers, rule without AI, research, workshop, MCP and A2A |
+| N6 | first: runs, request reader, status line, analyses · then: tools, commands, 15 runbooks, notes, foresight · last: tasks, powers, repair, rule without AI, research, workshop, MCP and A2A |
 | later | speech |
 
 ## 9. Limits

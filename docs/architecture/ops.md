@@ -4,7 +4,7 @@
 
 Operation turns measurements into findings, groups them into incidents with one cause, and proposes or carries out the remedy within limits.
 It keeps servers, OpsTend and applications up to date, closes what is being exploited, and says what it does not know.
-All of this works without an AI; Zorec only explains the results.
+All of this works without an AI. Zorec explains the results and, where a person allowed it, tries a remedy when the fixed ones are used up.
 
 Related: [kernel.md](kernel.md) (levels, halt, windows), [agent.md](agent.md) (healing, self-update), [security.md](security.md), [flow.md](flow.md), [backup.md](backup.md).
 
@@ -21,7 +21,8 @@ Module `ops` (pure part `ops-core`) writes both kinds. Only changed conditions r
 
 | Incident state | Left when |
 | --- | --- |
-| `healing` | healed → `watching`; budget spent or needs a right → `needs_person` |
+| `healing` | healed → `watching`; budget spent, not worth repeating or needs a right → `repairing` if Zorec may ([zorec.md](zorec.md) 4.8), else `needs_person` |
+| `repairing` | Zorec's attempt measured as good → `watching`; attempts spent, no safe remedy, no model or halt → `needs_person` with its report |
 | `waiting` | the thing it waits for is there: window, node, source |
 | `needs_person` | proposal decided |
 | `watching` | 10 minutes measured as good → `closed`; returned → the earlier state |
@@ -107,6 +108,7 @@ Each proposal has the five preview lines and ends in one of four ways: accepted,
 Attempts, pauses and budget on a server: [agent.md](agent.md) 4.4. Budgets survive a change of leader.
 
 The kind of error decides: `unavailable`, `timeout`, `busy` are repeated; `rejected`, `invalid`, `unsupported`, `denied` are not.
+**After that:** what neither repeating nor the fixed remedies solve goes to Zorec, if a person allowed it: [zorec.md](zorec.md) 4.8. This is also true for an order that failed or is `halted`. Without Zorec the incident goes to a person at once, as complete as before.
 **Brake:** if more than a third of the targets, at least three, get the same finding, healing and updates of this kind rest and a message "now" goes out.
 
 **Emergency stop:** the three levels of [kernel.md](kernel.md) 4.1, in the web, on the phone, at the server.
