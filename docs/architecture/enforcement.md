@@ -28,6 +28,7 @@ Proof: **shown** `cargo xtask violations` turns the check red with the settings 
 | G-5 | `xtask rules`: Rust file 400 | fast | file with 401 lines | shown |
 | G-6 | secret scanner; `xtask public`: private addresses outside the example ranges; names compared with a list that is a pipeline secret, never in the repository | fast | a private address or a listed name in a doc; a token in a file | shown; the list of names in the pipeline (unproven) |
 | G-7 | generate again, then `git diff --exit-code` | fast | changed line in the client | to build (N1, with the first generated client) |
+| G-8 | `xtask rules`: a line of any committed text file that starts with a marker of a merge | fast | a marker left in a document | shown |
 
 ## Rust
 

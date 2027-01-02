@@ -1,0 +1,4 @@
+A heading
+<<<<<<< branch
+=======
+  <<<<<<< indented is a quotation
