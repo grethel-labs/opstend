@@ -214,7 +214,7 @@ P1, P2, P3, P5, P6 (`Secret`), P7, P9, P17.
 | N6 | models and tools through the broker |
 | N8 | last step of the takeover of each server: its store of 1.x, every copy of it and the old data key are deleted; the receipt ends the takeover |
 
-One code on paper plus one copy of the package outside the house is enough (assumption A2).
+One code on paper plus one copy of the package is enough. A copy outside the house is recommended, never demanded.
 
 ## 9. Limits
 

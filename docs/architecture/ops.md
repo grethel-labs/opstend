@@ -28,7 +28,7 @@ Module `ops` (pure part `ops-core`) writes both kinds. Only changed conditions r
 | `watching` | 10 minutes measured as good → `closed`; returned → the earlier state |
 | `closed` | returns within a day: the same incident opens again; after the third return it stays open |
 
-**Meant so:** a person marks a finding as intended, with reason and end. It hides only as long as the fingerprint of the situation is the same. Zorec cannot do this, and decoys and broken signatures have no such button.
+**Meant so:** a person marks a finding as intended, with reason and end; only `only_one_place` ([backup.md](backup.md) 4.1) may stay hidden without an end. It hides only as long as the fingerprint of the situation is the same. Zorec cannot do this, and decoys and broken signatures have no such button.
 **Evidence** is redacted, at most 5 MB per finding and 500 MB per server, kept 14 days.
 
 Fields and rules, not kinds: an update is an `Order` with `because_of`; a message channel is an `ExternalSystem` with the built-in driver `notify`; quiet hours and the plan for a power cut are `Rule`s.
@@ -81,7 +81,7 @@ Agents measure every 30 seconds into a ring file of 32 MB: one day exact, daily 
 
 - **Meaning first:** a value is shown with what is usual and what follows. Usual is the middle half of 28 days; below 7 days nothing is called usual.
 - A server or service counts as unreachable after three rounds, and only if a comparison target still answers. Otherwise the observer is the problem.
-- **Applications** are also checked every minute from another server, through their address, as people use them; and from inside, whether each still gets out by its permitted ways (forwarding, default route, names).
+- **Applications** are also checked every minute from another server (with one server from this one, and the result says so), through their address, as people use them; and from inside, whether each still gets out by its permitted ways (forwarding, default route, names).
 - An observation older than `valid_until` turns into `unknown`.
 
 ### 4.2 Cause and proposals

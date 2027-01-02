@@ -139,11 +139,11 @@ Modes: *House* (default), *Strict* (minimums fixed, command line key beside the 
 | --- | --- | --- |
 | Passkey, or command line key (ML-DSA-65) | all types but `key`; once-proofs; **suspending** a key; detaching | at once |
 | Passkey **and** code | `key` | at once |
-| Code alone | `key` | after 48 hours. At once on servers that were set up empty in the same rebuild |
-| Control plane | everything but `key`, **only until the first passkey** | at once; shown as "distance 0 to the control plane" |
+| Code alone | `key` | after 48 hours. At once on a server that joins, for entries up to its own `node` entry ([ledger.md](ledger.md) 2) |
+| Control plane | everything but `key`, **only until the first key of a person** | at once; shown as "distance 0 to the control plane" |
 | System | suspending an opening, never ending it | at once |
 
-- **First passkey:** confirmed in the terminal of the first server. It then signs the initial stock in one confirmation.
+- **First key of a person** (passkey or command line): confirmed in the terminal of the first server, whose agent then signs the entry `key` with the node key of entry 1, beside the code and the new key. Every other server checks that against the fingerprint it joined with and accepts at once; without it, the entry counts as code alone. It then signs the initial stock in one confirmation.
 - **One signature** covers the whole chain up to its entry, and the page lists **every** entry not yet signed. Entries that end soon stand on one page and are renewed with one confirmation.
 - **Signing name:** signatures are made only under `sign.<zone>` ([net.md](net.md) 4.2). Signing passkeys belong to exactly this name, and every server checks it.
 - **The code beats the passkey**, a new history keeps every known `close`, and one order needs one touch, also on several servers and for entry and once-proof together: [ledger.md](ledger.md).
@@ -168,7 +168,7 @@ A role for one or two servers per site: a rented server, which is preferred, or 
 ### 4.5 Self check
 
 - **Probe:** from inside each envelope after every start and daily, towards server, neighbours, home, internet, secrets store. Each target must first answer from a permitted place. A restart or an update of kernel, runtime or filter makes it stale.
-- **From outside:** monthly a second server tests ports, TLS and known flaws with a fixed list. Each hit is repeated before it is reported.
+- **From outside:** monthly a second server, if there is one, tests ports, TLS and known flaws with a fixed list. Each hit is repeated before it is reported.
 - **Decoys:** an `Access` with purpose `decoy`, and a decoy person. Only the **use** of the secret counts, and it is certain.
 - **Attack rehearsal** (later): needs entry `test`, own proven targets, and a barrier outside the tested machine. A model proposes, fixed rules limit.
 
