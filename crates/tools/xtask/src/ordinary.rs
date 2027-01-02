@@ -46,14 +46,14 @@ fn reported(input: &Input) -> Vec<(&'static str, String)> {
 #[test]
 fn a_new_crate_with_its_row_passes() {
     let mut input = unchanged();
-    let manifest = "[package]\nname = \"opstend-sample\"\n[lints]\nworkspace = true\n";
-    write(&mut input, "crates/pure/sample/Cargo.toml", manifest);
+    let manifest = "[package]\nname = \"opstend-ordinary-case\"\n[lints]\nworkspace = true\n";
+    write(&mut input, "crates/pure/ordinary-case/Cargo.toml", manifest);
     let code = "//! A new crate.\n\n#![deny(missing_docs)]\n";
-    write(&mut input, "crates/pure/sample/src/lib.rs", code);
-    let member = "members = [\"crates/pure/sample\", ";
+    write(&mut input, "crates/pure/ordinary-case/src/lib.rs", code);
+    let member = "members = [\"crates/pure/ordinary-case\", ";
     edit(&mut input, "Cargo.toml", "members = [", member);
     let table = input.head.get("enforcement/layers.toml").unwrap();
-    let table = format!("{table}\n[crates.sample]\nfolder = \"pure\"\nmay = []\n");
+    let table = format!("{table}\n[crates.ordinary-case]\nfolder = \"pure\"\nmay = []\n");
     write(&mut input, "enforcement/layers.toml", &table);
     assert_eq!(reported(&input), []);
     let foreign = "crates/pure/contracts/src/id.rs";
@@ -64,20 +64,20 @@ fn a_new_crate_with_its_row_passes() {
 #[test]
 fn a_new_exception_with_its_file_passes() {
     let mut input = unchanged();
-    let file = "crates/pure/contracts/src/stop.rs";
-    let code = "#[expect(clippy::exit, reason = \"sample\")]\nfn stop() {}\n";
+    let file = "crates/pure/contracts/src/ordinary_case.rs";
+    let code = "#[expect(clippy::exit, reason = \"ordinary case\")]\nfn stop() {}\n";
     write(&mut input, file, code);
     let lib = "crates/pure/contracts/src/lib.rs";
     edit(
         &mut input,
         lib,
         "pub mod secret;\n",
-        "pub mod secret;\nmod stop;\n",
+        "pub mod secret;\nmod ordinary_case;\n",
     );
     let list = "enforcement/exceptions.toml";
     let entry = format!(
         "{}\n[[place]]\nrule = \"R-10\"\nfile = \"{file}\"\nexception = \"clippy::exit\"\n\
-         count = 1\nreason = \"sample\"\n",
+         count = 1\nreason = \"ordinary case\"\n",
         input.head.get(list).unwrap()
     );
     write(&mut input, list, &entry);
@@ -96,16 +96,12 @@ fn a_new_value_of_a_contract_passes_with_its_capability() {
         &mut input,
         schema,
         "\"system\"",
-        "\"system\", \"neighbour\"",
+        "\"system\", \"ordinary_case\"",
     );
-    edit(
-        &mut input,
-        code,
-        "    System,\n",
-        "    System,\n    /// A neighbour.\n    Neighbour,\n",
-    );
+    // The Rust type grows in the same change; the checks read it as part of the program, not as a file.
+    input.changed.push(code.to_owned());
     assert_eq!(reported(&input), [("C-5", schema.to_owned())]);
-    let named = "\"x-capability\": {\"neighbour\": \"neighbours\"}, \"enum\"";
+    let named = "\"x-capability\": {\"ordinary_case\": \"ordinary_cases\"}, \"enum\"";
     let from = input.head.get(schema).unwrap().to_owned();
     let (head, tail) = from.split_once("\"Who can take it.\"").unwrap();
     let tail = tail.replacen("\"enum\"", named, 1);
