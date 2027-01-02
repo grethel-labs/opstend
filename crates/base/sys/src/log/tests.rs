@@ -145,6 +145,13 @@ fn before_the_secrets_are_known_only_names_and_switches_leave() {
 }
 
 #[test]
+fn nobody_else_gets_a_text_out_by_naming_it_like_the_place_of_a_panic() {
+    let lines = logged(&Redactor::default(), |_| tracing::info!(panic_at = "text"));
+    let expected = r#""INFO" "message":null,"fields":{"panic_at":null"#;
+    assert_eq!(lines, [expected]);
+}
+
+#[test]
 fn a_long_text_is_cut_after_its_secrets_are_hidden() {
     let text = format!("{}correct-horse", "ä".repeat(TEXT_MAX / 2 - 3));
     let lines = logged(&ready(), |_| tracing::info!(text));
@@ -175,6 +182,21 @@ fn lines_that_could_not_be_written_are_counted_in_the_next_one() {
     );
 }
 
+/// A process of its own, because the log and the hook are global.
+#[test]
+fn a_panic_before_the_secrets_are_known_shows_its_place_and_not_its_text() {
+    let out = Out::default();
+    let clock = Arc::new(SystemClock::start());
+    super::install(clock, Redactor::default(), LevelFilter::INFO, out.clone()).unwrap();
+    let ended = std::panic::catch_unwind(|| panic!("with correct-horse"));
+    assert!(ended.is_err());
+    let line = String::from_utf8(out.written.lock().unwrap().clone()).unwrap();
+    let place = r#""at":"crates/base/sys/src/log/tests.rs:"#;
+    assert!(line.contains(place), "{line}");
+    assert!(line.contains(r#""fields":{"panic":null}"#), "{line}");
+    assert!(!line.contains("horse"), "{line}");
+}
+
 /// A process of its own, because both are global.
 #[test]
 fn a_panic_is_a_line_of_the_log_and_nothing_else() {
@@ -188,7 +210,7 @@ fn a_panic_is_a_line_of_the_log_and_nothing_else() {
     let line = String::from_utf8(out.written.lock().unwrap().clone()).unwrap();
     assert_eq!(line.lines().count(), 1);
     assert!(
-        line.contains(r#""message":"panic","fields":{"panic":"with [hidden]","place":"crates/"#),
+        line.contains(r#""message":"panic","fields":{"panic":"with [hidden]"}"#),
         "{line}"
     );
 }

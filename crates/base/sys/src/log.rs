@@ -22,6 +22,9 @@ use crate::redact::Redactor;
 /// A longer text is cut, after the secrets in it were hidden.
 pub const TEXT_MAX: usize = 8 * 1024;
 
+/// Only the hook for panics logs under this name.
+const PANIC: &str = "opstend::panic";
+
 /// An error with everything that caused it, for a field of the log: `error = %causes(&error)`.
 pub fn causes(error: &dyn Error) -> impl Display {
     let mut text = error.to_string();
@@ -47,8 +50,8 @@ pub fn install(
     // The hook of Rust would print the text of a panic as it is.
     std::panic::set_hook(Box::new(|panic| {
         let text = panic.payload_as_str();
-        let place = panic.location().map(ToString::to_string);
-        tracing::error!(panic = text, place, "panic");
+        let panic_at = panic.location().map(ToString::to_string);
+        tracing::error!(target: PANIC, panic = text, panic_at, "panic");
     }));
     Ok(())
 }
@@ -89,6 +92,8 @@ enum Shown {
 /// What an event or a span says.
 #[derive(Debug, Clone, Default)]
 struct Said {
+    /// Where a panic began.
+    panic_at: Option<String>,
     message: Option<String>,
     fields: BTreeMap<&'static str, Shown>,
 }
@@ -97,6 +102,8 @@ struct Said {
 struct Collect<'a> {
     redactor: &'a Redactor,
     said: &'a mut Said,
+    /// The event comes from the hook for panics.
+    of_panic: bool,
 }
 
 impl Collect<'_> {
@@ -140,7 +147,12 @@ impl Visit for Collect<'_> {
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.text(field, value);
+        if self.of_panic && field.name() == "panic_at" {
+            // A place in the code, as in every line: known before any secret is.
+            self.said.panic_at = Some(value.to_owned());
+        } else {
+            self.text(field, value);
+        }
     }
 
     fn record_error(&mut self, field: &Field, value: &(dyn Error + 'static)) {
@@ -200,6 +212,7 @@ impl<W> JsonLines<W> {
         Collect {
             redactor: &self.redactor,
             said,
+            of_panic: false,
         }
     }
 }
@@ -233,14 +246,17 @@ where
                 said.fields.extend(around.fields.clone());
             }
         }
-        event.record(&mut self.collect(&mut said));
         let place = event.metadata();
+        let mut collect = self.collect(&mut said);
+        collect.of_panic = place.target() == PANIC;
+        event.record(&mut collect);
         let file = place.file().unwrap_or_else(|| place.target());
+        let here = || format!("{file}:{}", place.line().unwrap_or_default());
         let mut line = Line {
             time: self.clock.now(),
             unix_ms: self.clock.unix_ms(),
             level: place.level().as_str(),
-            at: format!("{file}:{}", place.line().unwrap_or_default()),
+            at: said.panic_at.unwrap_or_else(here),
             lost_before: None,
             message: said.message,
             fields: said.fields,
