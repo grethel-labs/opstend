@@ -154,7 +154,7 @@ Package names carry the prefix `opstend-`. "+" means: besides `contracts`. A cra
 | `crates/pure/<area>-core/src/` | `model.rs`, `check.rs`, `plan.rs`, `reconcile.rs`, `flows/` |
 | `crates/pure/<area>-core/texts/<language>.json` | sentences of the area |
 | `crates/modules/areas/src/<area>/` | `can`, `discover`, `may_go_down`, observations |
-| `docs/<area>/` | pages for people |
+| `docs/<area>/` | pages for people ([documentation.md](documentation.md)) |
 
 A port is a trait without an implementation, so it may return a future in a pure crate. Pure code never calls it; the shell does.
 
@@ -193,7 +193,6 @@ Other repositories take service kit and contracts by tag and digest; crates are 
 | Root | in the agent | no | no | only if root enters key and digest on the server |
 
 Steps of a third party: template → `check` and `test` → sign → an administrator enters the source → publisher remembered → preview of rights → sandbox → order. A package names the contract versions it needs; an older fleet says "update OpsTend first" (`too_old`).
-Draft is a state, not a trust level.
 
 ### 4.2 Repositories
 
@@ -221,7 +220,7 @@ Draft is a state, not a trust level.
 
 Every foreign image is mirrored to our registry by digest, so a digest deleted by its publisher stays available.
 
-A release is red if one output lacks a signature, `release.json` names a digest that was not tested, or a page, command and tool list differs from the descriptions. It carries a list of all licences.
+A release is red if one output lacks a signature, `release.json` names a digest that was not tested, or a page, command and tool list differs from the descriptions. It carries a list of all licences; images of applications: [logs.md](logs.md) 2.
 
 ### 4.4 Project files
 
@@ -243,7 +242,7 @@ A release is red if one output lacks a signature, `release.json` names a digest 
 | REP-5 (security) | The agent is accepted only from its own release run and with both signatures |
 | REP-6 | `extensions/` uses nothing that a third party cannot use |
 | REP-7 (security) | No foreign code is loaded into a process of ours |
-| REP-8 | Every foreign image is named by digest in `images.lock` and nowhere else |
+| REP-8 | Every foreign image of a release is named by digest in `images.lock` and nowhere else |
 | REP-9 | One release has one version and one build; what is tested is what is published |
 | REP-10 (security) | More rights, another publisher or a lower version never update by themselves, except rights an administrator has switched to automatic |
 | REP-11 | Every kind of change that the rules allow has an order of pull requests in which each one is green |

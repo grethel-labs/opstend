@@ -21,7 +21,10 @@ If two files disagree, the file in this table is right, and the other one is a b
 | Bytes of everything signed, sealed or read by another program; worked examples | [formats.md](formats.md) |
 | Order of steps, way back, `StopProof`, crash test | [flow.md](flow.md) |
 | What a server does and checks itself, allowlist, rescue tool | [agent.md](agent.md) |
-| Packages, applications, instances, machines, place, memory, trial | [apps.md](apps.md) |
+| Packages, applications, instances, machines, place, trial | [apps.md](apps.md) |
+| When something counts as done, what every error must offer | [results.md](results.md) |
+| Memory: promise, pressure, guards that exist already | [memory.md](memory.md) |
+| Choices: trust in rented servers, Proxmox without an agent, own image of the entry, start with too little memory, another provider, limits of the inner CA | [options.md](options.md) |
 | Volumes, disks, storage places, marks, fencing, deletion of data | [storage.md](storage.md) |
 | Backups, restore, paper code, emergency package, vault; rebuild after a total loss | [backup.md](backup.md); [recovery.md](recovery.md) |
 | Addresses, publications, gateways, VPN, paths | [net.md](net.md) |
@@ -35,6 +38,7 @@ If two files disagree, the file in this table is right, and the other one is a b
 | Pages, drafts, navigation, languages | [web.md](web.md) |
 | Runs, tools, tasks and powers of the assistant | [zorec.md](zorec.md) |
 | Folders, crates, contracts, releases, trust in packages | [repo.md](repo.md) |
+| Guide, translated pages, online demo, threat model, list of capabilities | [documentation.md](documentation.md) |
 | Rules for code, and the tool that checks each | [conventions.md](conventions.md), [enforcement.md](enforcement.md) |
 
 ## Numbers used everywhere
@@ -70,7 +74,7 @@ Everything marked `(unproven)` in the files. A phase ends only when its rows hav
 | Certificate of the agent connection with ML-DSA | identity | the TLS library accepts it on both sides; otherwise ECDSA, bound by the node key | N1 |
 | Build time with about 60 crates | repo | measured in the gate | N1 |
 | Flow on real runtimes: late writes, foreign restarts, side effects | flow | crash suite with power cuts on real hosts | N1, N2 |
-| Memory reserve of 15 % | apps | load test on 1, 8 and 64 GB | N1 |
+| Memory reserve of 15 % | memory | load test on 1, 8 and 64 GB | N1 |
 | Night cost of starting every backup; loading every export | backup | measured with many sources | N1, N2 |
 | Signing by building a second time | repo | two equal builds on different computers | N5 |
 | Store of the cluster; limits on parallel actions | kernel | same suite against both candidates; load test | N2 |
@@ -82,6 +86,7 @@ Everything marked `(unproven)` in the files. A phase ends only when its rows hav
 | Passkeys of real devices, one touch for entry and once-proof | formats | each algorithm in real browsers | N5 |
 | `pass_through` of TLS at the outer gateway | net | real sender visible, both pages work | N4 |
 | `Person.id` as subject in authentik | identity | change of the directory without a new account | N4 |
+| Name constraints in the CA of FreeIPA | identity | public name signed with its key is refused by browsers and OpenSSL, also on iPhone, Mac and Android | N4 |
 | Writing to UniFi on hardware | devices | real console | N4 |
 | `sudo` bound to the SSH session, other ways closed | identity, security | attack test on every distribution | N5 |
 | Probe under every MAC system | security | each side attacked from inside | N5 |

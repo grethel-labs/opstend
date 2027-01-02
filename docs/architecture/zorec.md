@@ -60,6 +60,7 @@ Checked again at each call; if the right ends, the run ends.
 | Workshop | the access of this task |
 
 **Roles** are descriptions, not processes: conversation, upkeep, diagnosis, package building, security check. Each has tools, highest right, view and budget. They hand over through objects a person can read; rights never add up.
+A value marked `sees: admins` ([api.md](api.md) 2.1) never goes to a model, whoever asks: the model gets its name, the button shows the value.
 
 ## 3. Ports
 
@@ -224,7 +225,7 @@ Agents run code only in a workshop ([apps.md](apps.md)), without secrets, starte
 | ZOR-1 (security) | No run approves an order, releases a halt or changes a rule or power |
 | ZOR-2 (security) | No answer claims a change that has no succeeded order |
 | ZOR-3 (security) | A run with the mark "foreign" starts no change without a click |
-| ZOR-4 (security) | No secret value reaches a model, a step, a note or a log |
+| ZOR-4 (security) | No secret value reaches a model, a step, a note or a log; no value with `sees: admins` reaches a model |
 | ZOR-5 (security) | Nothing exceeds the rights the person has now |
 | ZOR-6 | After a crash no order exists twice and no command runs twice |
 | ZOR-7 | Without a model no page and no analysis loses its function |

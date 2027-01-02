@@ -135,7 +135,7 @@ Autostart stays off in Podman, libvirt and Proxmox, except for guests in mode `o
 Without an order: `restart`, `reapply`, `free_space` (own caches and old images), `tighten`. Every check runs each 30 s. A restart keeps its epoch, and follows only if the instance ended by `itself`.
 Budget: 3 attempts within 60 minutes, then pauses of 1, 3, 6 and always 12 hours, with the reason shown. It stops in halt `automation`.
 
-**Memory:** before each start the agent recomputes the budget of [apps.md](apps.md) 4.3 and sets `memory.low` to the promise and `memory.max` to the limit, with `oom.group`. Under pressure, what exceeds its promise ends by `rank`: trials, `first_to_go`, `throwaway`, `test`, `unknown`, `people`, `production`; never `required` or OpsTend. An early guard asks at 5 % free memory (at least 2 GiB, at most a tenth) and ends at 2 % (at least 1 GiB, at most a twentieth) when swap is nearly full.
+**Memory** under pressure, and a guard that is there already: [memory.md](memory.md).
 
 ### 4.5 Lease
 
@@ -154,20 +154,20 @@ A cut-off controller may ask agents it reaches, signed with its own ledger key: 
 
 ### 4.7 Commands and console
 
-`Node.commands` is `off` (default), `cage` or `full`; the server's own file may limit it further. In the cage a command is root with a read-only file system except named folders, without network unless named, for at most 30 minutes. After a full console the server says so until set up anew. The console and a changing command need a once-proof, or a ledger entry that allows them here until its end. By default (`changing: window`) one once-proof, for the operation `commands.open {person, minutes}`, permits this person's changing commands for 30 minutes; the agent keeps the clock. Reading commands: the exact rule follows with the phase that builds them (N5). On controllers and carriers the local file must allow all of this too. A session survives 5 minutes offline.
+`Node.commands` is `off` (default), `cage` or `full`; the server's own file may limit it further. In the cage a command is root with a read-only file system except named folders, without network unless named, for at most 30 minutes. After a full console the server says so until set up anew. The console and a changing command need a once-proof, or a ledger entry that allows them here until its end. By default (`changing: window`) one once-proof, for the operation `commands.open {person, minutes}`, permits this person's changing commands for 30 minutes; the agent keeps the clock. Reading commands: the exact rule follows with the phase that builds them (N5). On controllers and carriers the local file must allow all of this too. The shell runs in the context that SELinux or AppArmor gives an administrator of this system. A session survives 5 minutes offline.
 
 ### 4.8 Changes that undo themselves
 
 Store old version and timer on disk → apply → confirmation **over a new connection** → delete the timer. Otherwise, also after a restart: old version.
 The **carrier** does the same for the control plane, which only reads until the carrier has stored the confirmation ([kernel.md](kernel.md) 4.4).
 
-**Self-update:** two versions lie side by side. Signatures: [security.md](security.md) 4.7. `stable` is at least 7 days old; at most a third of the servers per day, controllers last. Security updates after 14 days without control plane are selectable, off by default.
+**Self-update:** two versions lie side by side; a package installation runs in a unit of its own and goes on. Signatures: [security.md](security.md) 4.7. `stable` is at least 7 days old; at most a third of the servers per day, controllers last. Security updates after 14 days without control plane are selectable, off by default.
 
 ### 4.9 Setup, joining, leaving
 
 **Setup** is one order: check and preview → control plane as a guest or on the server, paper code shown once and checked → directory, secrets store, sign-in → first backup and a passkey. The page listens locally by default and needs a code shown on the server; on a rented server it warns when the internet reaches it. Setup runs offline, in the terminal or with `--apply <file>`. What exists: adopt, leave, stop. `undo` walks the inventory list backwards.
 
-**Joining:** found by the page (network scan, Proxmox) with one SSH sign-in, password not stored, or by hand. Steps: [ledger.md](ledger.md) 5. For an own server the preview proposes role `member` and deputies. Adopting Proxmox stops nothing.
+**Joining:** by hand, or found by the page (network scan, Proxmox) with one SSH sign-in. First a person confirms the fingerprint of the host key or enters the expected one; only then password or key is sent, and neither is stored. Another host key is refused (`conflict/identity_mismatch`). A network controller the scan finds is offered as a source ([devices.md](devices.md) 4.1). Steps: [ledger.md](ledger.md) 5. For an own server the preview proposes role `member` and deputies. Adopting Proxmox stops nothing.
 A server with a new address reports it at `hello`; if all addresses changed, servers look for each other by key in their own network (at most a /22), or `opstend local node-address` sets one.
 
 **Leaving:** `may_go_down` → move or keep applications → inventory list backwards → close the entry.
@@ -185,10 +185,12 @@ Servers without an agent: the same file runs over SSH, for reading, updates, sin
 | See | `status`, `why <thing>`, `ledger show`, `log` |
 | Applications | `start`, `stop`, `open-package` (backup readable with the paper code) |
 | Undo | `rollback network, filter, agent, control-plane`, `setup --undo` |
+| By hand | `install <file>`, `put-back <volume>` |
 | Fleet | `node-address`, `detach`, `attach`, `leave`, `rebuild --after outage` or `--after break-in` |
 | Keys | `code check, change`, `password new`, `passkey remove`, `disk-key` |
 
 `rebuild`: [recovery.md](recovery.md).
+`install` repairs OpsTend or brings a newer version: same signatures and safety floor as 4.8, the version before stays for `rollback`, and a second run changes nothing. `put-back` needs the application stopped: the kept data gets today's ID range, and today's data is kept in its place.
 
 ## 5. Invariants
 
@@ -218,11 +220,11 @@ P4 · P5 · P6 · P8 · P9 · P11 · P16 · P17 of [patterns.md](patterns.md).
 
 | Level | Cases |
 | --- | --- |
-| 1, 2 | every operation and field has a class; no TLS in root parts; effects; subset; lease with drifting clocks |
+| 1, 2 | every operation and field has a class; random operations and fields against the allowlist; no TLS in root parts; effects; subset; lease with drifting clocks |
 | 3 | agent killed around every step; power cut while writing state; journal damaged, state set back |
 | 4, 5 | agent one version older and newer; schemas; driver suites on recorded and real systems |
 | 6 | silent leader, deposed leader that still answers, late messages, one-way line, resumed machine |
-| 7 | every family: join, update, restart, timer, leave without traces; lease with a frozen agent and a blocked runtime |
+| 7 | every family: join, update, restart, timer, leave without traces; console with SELinux and AppArmor enforcing; lease with a frozen agent and a blocked runtime; agent restarted during a package installation; `install` twice and `put-back` without control plane |
 | 8 | boot without control plane; machine set back to a snapshot; server switched on during *Start elsewhere*; 1.x server (assumption A5) |
 | 10 | `forged-control/v1`; hostile net part, old yes repeated; symbolic links; replayed proof |
 | 11 | net part 25 MB, limit 64 MB; agent with a control plane on a server with 1 GB (both unproven) |

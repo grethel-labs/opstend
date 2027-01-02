@@ -180,6 +180,8 @@ Showing a value needs a passkey, is reported and entered in `seen_by[]`. `ops-ad
 | SEC-13 (security) | Access of a person is used only for runs of this person. |
 | SEC-14 (security) | The unseal key leaves OpenBao's machine only sealed to the paper code of the ledger. |
 | SEC-15 | A new kernel, boot loader or firmware makes no TPM key unreadable. |
+| SEC-16 (security) | No password or key goes to a system whose host key or certificate nobody confirmed. |
+| SEC-17 (security) | After the takeover no server holds the store of 1.x, a copy of it or its data key. |
 
 ## 6. Patterns
 
@@ -194,8 +196,8 @@ P1, P2, P3, P5, P6 (`Secret`), P7, P9, P17.
 | 3 | rotation and key change stopped at every step: at least one valid value and one valid package at any time |
 | 5 | suite against OpenBao and a fake: sealed, denied, version conflict, incomplete list |
 | 7 | node restarts without OpenBao; TPM present, absent, cleared, and with changed measurements |
-| 8 | restore with the real code from package and snapshot on an empty machine; cold start of everything; restore an older snapshot with newer secrets on nodes |
-| 10 | test value searched in command line, journal, orders, database, interface answers, guest configuration, browser storage, model text; encoded too |
+| 8 | restore with the real code from package and snapshot on an empty machine; cold start of everything; restore an older snapshot with newer secrets on nodes; disks searched for the store and data key of 1.x after the takeover |
+| 10 | test value searched in command line, journal, orders, database, interface answers, guest configuration, browser storage, model text; encoded too; server joined over SSH shows another host key |
 | 10 | node asks for foreign paths; moved application: old node asks again; control plane names another receiver for the unseal key; broker target answers with a redirect or returns the value |
 | 11 | 200 nodes start together after a power failure |
 | 12 | Zorec is asked for a password and offers the safe field |
@@ -210,6 +212,7 @@ P1, P2, P3, P5, P6 (`Secret`), P7, P9, P17.
 | N4 | broker, drivers, external applications, rotation, people's accesses, page "Accesses", password safe |
 | N5 | test value search in production, rotation after incidents |
 | N6 | models and tools through the broker |
+| N8 | last step of the takeover of each server: its store of 1.x, every copy of it and the old data key are deleted; the receipt ends the takeover |
 
 One code on paper plus one copy of the package outside the house is enough (assumption A2).
 

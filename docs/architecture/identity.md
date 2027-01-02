@@ -3,10 +3,8 @@
 ## 1. Purpose
 
 One person has one identifier and signs in once for OpsTend, applications, VPN and servers.
-People live in FreeIPA, sign-in in authentik; both sit behind contracts, and OpsTend knows neither product outside the drivers.
-Failure of either gives nobody additional rights, takeover no root.
-
-Related: [net.md](net.md), [secrets.md](secrets.md).
+People live in FreeIPA, sign-in in authentik; both sit behind contracts.
+Failure of either gives nobody more rights.
 
 ## 2. Objects
 
@@ -22,11 +20,11 @@ Module `identity`.
 
 **One identifier.** `Person.id` is the identifier in the source at first import and never changes: subject for applications, entity in OpenBao, actor in every receipt. When the source is exchanged, only `source_id` changes. The username never changes.
 
-**Roles.** `admin`, `operator`, `viewer`, `user` (only "My applications"); scope is the fleet, a site or an application group. Further right: `ai` (use models). Without a group that carries a role there is no entry. A program (token) has only rights that its person also has now.
+**Roles.** `admin`, `operator`, `viewer`, `user` (only "My applications"); scope is the fleet, a site or an application group. Further right: `ai` (use models). Without a group that carries a role there is no entry.
 
 **Emergency account.** Exactly one, not a `Person`, with a fixed subject. Password, by address, without directory, sign-in service and OpenBao. It cannot be deleted or demoted. Its password is stored as an Argon2id digest that names its parameters.
 
-**Sessions** survive restart and update of the control plane. Only their digest is stored, never in a backup.
+**Sessions** also survive a restart. Only their digest is stored.
 
 ## 3. Ports
 
@@ -54,6 +52,9 @@ Module `identity`.
 | `factors(person)`, `reset_factors` | → kinds and dates, never values | `not_found` |
 | `end_sessions(person)` | → `ended[], remaining[]` | `unavailable` |
 | `sync_now` | → `Receipt` | `busy` |
+| `ensure_guest` | `name, mail, expires` → `Person` | `invalid`, `conflict` |
+
+A **guest** is a `Person` with `source: guest`: only in authentik, always with an end.
 
 OpsTend itself is an ordinary OIDC client (PKCE S256, `state`, `nonce`; signature RSA, ECDSA or EdDSA, never HMAC or `none`).
 
@@ -94,15 +95,15 @@ If the hardware is too small, the preview offers another server, an existing dir
 **Create** is one order: account in FreeIPA → synchronisation → setup link → groups, and with them applications, VPN and servers → entity in OpenBao → password safe through single sign-on. Only the setup link can bind the first passkey.
 
 **Lock** works everywhere within 5 minutes: FreeIPA → authentik sessions → OpsTend sessions and tokens → VPN peers → OpenBao → applications → server logins, including running sessions. The result lists remaining sessions and the secrets this person saw, to rotate. Nodes also get the lock directly from the control plane.
-An expiry date locks, but never the last administrator. Waiting orders that a locked person approved return to `waiting(person)`; those of a person who leaves in the ordinary way (expiry, removal) run and are shown.
+An expiry date locks, but never the last administrator. Orders this person approved: [kernel.md](kernel.md) 2.3.
 
 ### 4.3 Sign-in of an application
 
 In this order, as the package allows: OIDC → SAML → LDAPS with a read account → guard at the gateway. With `required_services: enforce` it does not start without.
-An application that needs the directory gets a reading account, or with consent of a person a managing one limited to its own group. Both reach only LDAPS, are tested every 10 minutes and replaced every 60 days.
+An application that needs the directory gets a reading account, or with consent of a person a managing one limited to its own group and, if it enrols servers, to entries of servers about to join. Both reach only LDAPS, are tested every 10 minutes and replaced every 60 days.
 Sensitive actions need a sign-in of the last 10 minutes (`step_up`); serious ones a passkey over the exact order.
 
-If authentik is silent, open sessions of OpsTend last until their end; then only the emergency account helps.
+If authentik is silent, open sessions last until their end; then only the emergency account helps.
 
 ### 4.4 Emergency account
 
@@ -119,7 +120,7 @@ TOTP with ten one-time codes is selectable. Failed attempts are slowed per addre
 
 **Enrol:** host entry with one-time password → agent runs the client, never renames the host → a ticket and a test login are read back → access rules. The rule `allow_all` goes off only after the access of every present person was tested. Enrolling again or leaving is `serious`.
 
-**sudo.** Membership in the FreeIPA group gives the login. `sudo` needs a ledger entry `account`: person, server group, SSH key, uid, primary group, home folder, shell. A passkey confirms it in the same click that adds the person to the group. A person added only in FreeIPA can sign in, but gets no `sudo`. FreeIPA controls nothing else on a server:
+**sudo.** Membership in the FreeIPA group gives the login. `sudo` needs a ledger entry `account`: person, server group, SSH key, uid, primary group, home folder, shell. A passkey confirms it in the same click that adds the person to the group. FreeIPA controls nothing else on a server:
 
 | Way | Closed by |
 | --- | --- |
@@ -130,7 +131,7 @@ TOTP with ten one-time codes is selectable. Failed attempts are slowed per addre
 | key, password, Kerberos | these people sign in by SSH only with the confirmed key |
 | `su`, polkit | only `root` may |
 
-At every `sudo` the agent checks (`may_sudo`): person and server group are in the ledger and not locked, and the session was opened with the confirmed key, as told by `sshd`, never by the person's environment (unproven). The check stands in the PAM step `account`, which `sudo` runs even when it asks no password; `auth` asks the directory password.
+At every `sudo` the agent checks (`may_sudo`): person and server group are in the ledger and not locked, and the session was opened with the confirmed key, as told by `sshd`, never by the person's environment (unproven). The check stands in the PAM step `account`; `auth` asks the directory password.
 With `key_required: false` a group is relaxed: whoever controls FreeIPA can then become root there, and the page says so.
 
 **Two local accounts** per server, created by the agent before it joins the directory:
@@ -144,7 +145,7 @@ With `key_required: false` a group is relaxed: whoever controls FreeIPA can then
 
 The record also holds address and host key. Both accounts are tested every half year. Root and password sign-in by SSH go off, with a timer, only when both and one person have signed in.
 
-SSH host keys stand in the `Node`, in FreeIPA and in `opstend ssh`, so nobody confirms unknown keys.
+SSH host keys stand in `Node`, FreeIPA and `opstend ssh`.
 
 **Algorithms.** SSH key exchange only `mlkem768x25519-sha256`; relaxing per group. Account keys ECDSA P-384; `ssh-mldsa87-p384` once the distribution's OpenSSH has it: add, test, remove the old one, and back without losing access.
 
@@ -166,6 +167,8 @@ SSH host keys stand in the `Node`, in FreeIPA and in `opstend ssh`, so nobody co
 | Nodes, TLS | the node key signs the link key ([agent.md](agent.md)); the ledger entry `node` vouches for the node key | ML-DSA-65 (unproven) | 90 days, renewal on day 60 |
 | Nodes at OpenBao | client CA of the control plane, named in the ledger, valid only there | ECDSA P-384 | one day |
 | Own certificates | person | as given | never replaced by OpsTend |
+
+The CA for inner names carries critical name constraints (at FreeIPA unproven): [options.md](options.md) 8.
 
 If the TLS library cannot use ML-DSA certificates, the link key is ECDSA P-384, and both sides check in `hello` the ML-DSA-65 signature of the node key over it.
 The control plane fetches public certificates for all gateways, one per gateway and name. Keys are stored in OpenBao and delivered only to the node of that gateway. The outer gateway answers the HTTP challenge; the DNS challenge needs a provider driver.
@@ -197,6 +200,8 @@ Every node runs chrony against at least two sources that do not run on the fleet
 | IDN-16 | `ops-admin` gets `sudo` while the agent is stopped. |
 | IDN-17 | After a cold start the lower bound of time rises while no application runs. |
 | IDN-18 | A session survives an update of the control plane, and no backup contains one. |
+| IDN-19 (security) | No client accepts a certificate of the inner CA for a name outside its limits. |
+| IDN-20 (security) | A guest has no role and no access to a server. |
 
 ## 6. Patterns
 
@@ -208,7 +213,7 @@ P1, P2, P3, P5, P7, P8, P13, P16, P17. One suite per port: FreeIPA, a foreign LD
 | --- | --- |
 | 2 | rights table: every role, scope, token and lock, in random order |
 | 3 | create, lock, enrol, certificate renewal stopped at every step |
-| 5 | FreeIPA: missing object answers "no permission"; authentik silent for two minutes at first start; synchronisation must be triggered |
+| 5 | FreeIPA: missing object answers "no permission"; authentik silent for two minutes at first start; synchronisation must be triggered; guest after its end; managing account changes another server; public name signed by the inner CA |
 | 7 | person with and without `sudo` on Debian, Red Hat family, Proxmox and with `copy` on Alpine; root SSH off with a failed proof comes back |
 | 8 | FreeIPA off, OpenBao off, both off: sign-in with both local accounts and the cached person; cold start with an expired zone copy and one time source |
 | 9 | create a person on a phone; first passkey |
@@ -235,8 +240,8 @@ Until N5, `sudo` for directory people needs the passkey, and the word of the con
 ## 9. Limits
 
 - Whoever controls authentik can enter applications as any person.
-- The table in 4.5 and the binding to the SSH session are (unproven) on every distribution; until the attack test passes, a server group counts as relaxed and says so.
+- The table in 4.5 and the binding to the SSH session are (unproven); until the attack test passes, a server group counts as relaxed and says so.
 - At the console only `ops-admin` becomes root.
-- The use of `Person.id` as subject in authentik is (unproven).
+- `Person.id` as subject in authentik is (unproven).
 - Sessions of an application that ignores the end signal last until they expire.
 - FreeIPA signs classically.

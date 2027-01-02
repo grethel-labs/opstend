@@ -59,6 +59,7 @@ Some external systems are not devices. Their drivers are part of OpsTend, need n
 | `git` | file source | [api.md](api.md) 4.3 |
 | `mcp` | tools of others, always through the broker | [zorec.md](zorec.md) 3.3 |
 | `notify` | message channel: ntfy, mail, web push, webhook, Matrix | [ops.md](ops.md) 4.6 |
+| `proxmox` | a Proxmox server without our agent, reached through a `via` node | [options.md](options.md) 3 |
 
 Their fields, rights and risks are those of the file named; certificate pin, credentials in OpenBao and `gaps[]` work as for devices.
 
@@ -173,7 +174,7 @@ Power, clone, snapshot, rollback, migration, high availability and cluster creat
 | System | Interface | Reads | Changes |
 | --- | --- | --- | --- |
 | UniFi | Integration API; private API with consent | devices, ports, clients, networks, zones, policies; private: LLDP, port profiles, remote access networks | as in 4.4 |
-| Proxmox VE | REST through the agent | bridges, networks, firewall levels, groups, sets | as in 4.4 |
+| Proxmox VE | REST through the agent; without one: 2.1 | bridges, networks, firewall levels, groups, sets | as in 4.4 |
 | Linux router | agent | interfaces, VLANs, DHCP clients | as in 4.4 |
 | SNMP v3, and v2c read-only with a warning | standard MIBs | devices, ports, VLANs, neighbours, MAC and ARP tables | never |
 | OPNsense, OpenWrt, MikroTik | REST, ubus | devices, networks, leases, rules, forwards | N9 |

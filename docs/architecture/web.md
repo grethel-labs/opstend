@@ -135,9 +135,9 @@ Several waiting orders, chosen by hand or the whole weekly bundle, take one conf
 | Something ends soon | the page **Expires** under Security lists accesses, rules, openings and powers of the next 30 days; one confirmation extends the chosen ones |
 | Restore | the present state is saved first; a person may leave that out after a warning |
 
-The map follows the same way: switch editing on → gestures collect a draft → one preview → one order. Everything in the map is also in the list beside it.
+The map follows the same way: switch editing on → gestures collect a draft → one preview → one order. Everything in the map is also in the list beside it. The map, as filtered, can be saved as a PlantUML file.
 
-**Catalogue and install**: four steps as expandable lines of one page with a complete proposal. **Systems** draws the memory of a server as one bar: system, applications, machines, trials, graphics, unknown, free, and who would be ended first.
+**Catalogue and install**: four steps as expandable lines of one page with a complete proposal. **Systems** draws the memory of a server as one bar: system, applications, machines, trials, graphics, unknown, free, and who would be ended first. **Storage** draws each server from disk through pool to volume, per layer written, assigned and free; what no source has measured is `unknown`. A volume is enlarged there ([storage.md](storage.md) 3.1).
 
 ## 3. Ports
 
@@ -239,7 +239,7 @@ P5 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | 1 | own button, literal colour, text in code, call outside `data`, missing language |
 | 2 | draft against changed server value; sentence of each shape |
 | 4 | page of every kind from its description; description of a foreign kind |
-| 9 | each answer held back alone, measuring movement; typing during reload, cut line and expired session; storage empty after sign-out; `serious` order opened under the published name; order with one silent server; order of a locked approver; stolen key suspended, then ended with the code; restore on an empty machine; extending ten ends at once; each source silent; the ten main ways at 390 px, 320 px, by keyboard and with axe; light, dark, forced colours; all addresses of 1.x |
+| 9 | all in Chromium, Firefox and WebKit: each answer held back alone, measuring movement; typing during reload, cut line and expired session; storage empty after sign-out; `serious` order opened under the published name; order with one silent server; order of a locked approver; stolen key suspended, then ended with the code; restore on an empty machine; extending ten ends at once; saved map drawn by PlantUML; layers of a server read, a volume enlarged; each source silent; the ten main ways at 390 px, 320 px, by keyboard and with axe; light, dark, forced colours; all addresses of 1.x |
 | 10 | script in names, logs and package texts; frame around the app; model answer with an image address |
 | 11 | 200 machines and 1,000 rows; a page with 5,000 registered elements |
 | 12 | Zorec finds, marks and fills an element in every area |

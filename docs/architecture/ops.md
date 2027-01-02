@@ -81,7 +81,7 @@ Agents measure every 30 seconds into a ring file of 32 MB: one day exact, daily 
 - **Meaning first:** a value is shown with what is usual and what follows. Usual is the middle half of 28 days; below 7 days nothing is called usual.
 - A server or service counts as unreachable after three rounds, and only if a comparison target still answers. Otherwise the observer is the problem.
 - **Applications** are also checked every minute from another server, through their address, as people use them; and from inside, whether each still gets out by its permitted ways (forwarding, default route, names).
-- An observation older than `valid_until` turns into `unknown`. Silence never resolves a finding.
+- An observation older than `valid_until` turns into `unknown`.
 
 ### 4.2 Cause and proposals
 
@@ -104,7 +104,7 @@ Each proposal has the five preview lines and ends in one of four ways: accepted,
 
 ### 4.3 Healing with a brake
 
-Attempts, pauses and budget on a server: [agent.md](agent.md) 4.4. Budgets survive a change of leader. Healing never loosens protection.
+Attempts, pauses and budget on a server: [agent.md](agent.md) 4.4. Budgets survive a change of leader.
 
 The kind of error decides: `unavailable`, `timeout`, `busy` are repeated; `rejected`, `invalid`, `unsupported`, `denied` are not.
 **Brake:** if more than a third of the targets, at least three, get the same finding, healing and updates of this kind rest and a message "now" goes out.
@@ -117,7 +117,7 @@ The kind of error decides: `unavailable`, `timeout`, `busy` are repeated; `rejec
 | `changes` | nothing changes any more; applications run on |
 | `everything` | also no backup and no protection; only a person with a proof sets it, and the page warns as long as it lasts |
 
-Rollback timers that already run finish at every level, because a half-made change is worse. The page names servers that have not confirmed, and the stop is mentioned again after 7 days.
+Rollback timers that already run finish at every level. The page names servers that have not confirmed, and the stop is mentioned again after 7 days.
 Most backups stop an application, so at `changes` few run; the page shows their age.
 
 ### 4.4 Updates
@@ -142,12 +142,13 @@ Most backups stop an application, so at `changes` few run; the page shows their 
 - Major versions have their own switch. Firmware needs a person. A version of OpsTend that was declined or failed is never offered again.
 - If a rule installed an image that gets a new flaw, a message goes out.
 - Pinned versions, with digests, are checked nightly for still being fetchable.
-- **Windows** are objects of the kernel. Security updates wait for the next window, exploited ones for none. The rest joins the weekly bundle.
+- **Windows:** security updates wait for the next window, exploited ones for none. The rest joins the weekly bundle.
 
 ### 4.5 Flaws
 
 Components come from a CycloneDX list per image, made by Trivy in a cage without network, from packages of servers, and from our own releases. They are asked for every 6 hours, after each update, and on request.
 `Advisories` gets package names, versions, distribution, and repository and tag of an application, **never** names of servers, addresses or settings. Without internet its data comes as a bundle, by hand.
+**Setting up that service:** OpsTend does it during setup at `balanced` and `full`, and asks below; never on the outer machine. Without it the page says since when data is missing.
 The project's own advisories count too, but only for an exactly known version (label or source revision); data for another release of a distribution gives `not_covered`.
 
 Order: known exploited → likelihood of exploitation → severity, each raised by reachability: internet, home, nobody.
@@ -202,7 +203,7 @@ Memory below 10 % free, at most 8 GB, for 5 minutes, or lasting pressure, gives 
 | OPS-10 | One incident gives one message per channel, then amendments |
 | OPS-11 (security) | Messages and logs contain no secret |
 | OPS-12 | Every level of the emergency stop works without the leader at the server itself |
-| OPS-13 | `not_checked` and `not_covered` are shown as such |
+| OPS-13 | `not_checked`, `not_covered` and `incomplete` are shown as such, also without the service |
 | OPS-14 (security) | No request to a source of flaws or versions contains a name, address or setting of the fleet |
 | OPS-15 | The audit trail reaches its receiver without a gap, also after a break, or the gap is a finding |
 
