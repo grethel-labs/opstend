@@ -51,11 +51,11 @@ fn stop(node: &str, instance: &str)             // BAD: two arguments can be swa
 
 **R-5 Private first.** Start private, then `pub(crate)`; `pub` is only what another crate uses.
 
-**R-6 Layers.** A crate depends only on the layers below it: `edge`, `modules`, `kernel`, `contracts`. Modules do not know each other, and nobody above the drivers depends on a driver. *Class 2*
+**R-6 Layers.** A crate depends only on the layers below it: `edge`, `modules`, `kernel`, `contracts`. Modules do not know each other, and nobody above the drivers depends on a driver. Drivers know only the crate `ports`, never the core of an area. *Class 2*
 
 **R-7 Crates that decide are pure.** A pure crate has no runtime, no files, no network, no clock, no randomness, no locks and no hash map; the same input gives the same output. *Class 6, 20*
 
-**R-8 What must be proven is a type.** The proof has private fields and no `Default` or `Deserialize`; a secret has no `Debug`, `Display` or `Serialize`. *Class 13, 16*
+**R-8 What must be proven is a type.** The proof has private fields and no `Default` or `Deserialize`; a secret has no `Debug`, `Display` or `Serialize` and clears its memory when dropped ([zeroize](https://docs.rs/zeroize/latest/zeroize/)). *Class 13, 16*
 
 ```rust
 /// ```compile_fail,E0277
@@ -66,7 +66,12 @@ pub struct Secret(String);
 
 ### Errors
 
-**R-9 No error is dropped.** `let _ =` on a `Result`, `.ok();` and `map_err(|_| ...)` are banned: handle it, pass it on, or log it with its source. *Class 5*
+**R-9 No error is dropped.** `let _ =` on a `Result`, `map_err(|_| ...)` and `Err(_)` are banned, and so is everything that turns an error silently into "no", empty or zero: `ok`, `unwrap_or`, `unwrap_or_default`, `map_or` and `if let Ok` on a `Result`. Handle it, pass it on, log it with its source, or return `Unknown`. On an `Option` these methods are free. *Class 1, 5*
+
+```rust
+let free = disk.free().map_err(StoreError::from)?;    // GOOD
+let free = disk.free().unwrap_or_default();           // BAD: "not readable" becomes "full"
+```
 
 **R-10 Product code does not panic.** No `unwrap`, `expect`, `panic!`, `unreachable!`, `todo!`, no `v[i]` and no `&s[a..b]`; use `get`, `let ... else` or a type that makes the case impossible. *Class 6*
 
@@ -91,7 +96,7 @@ match seen { Known { value, .. } => use_it(value), _ => healthy() }             
 
 ### Types at the borders
 
-**R-13 Parse once.** Bytes and JSON become a strict type at the border; `serde_json::Value` stays there, and text from foreign systems is `ForeignText`. Never read text that is meant for people; ask for a machine format. *Class 2, 7*
+**R-13 Parse once.** Bytes and JSON become a strict type at the border; `serde_json::Value` stays there, and text from foreign systems is `ForeignText`. Fields we do not know travel as `OpaqueFields`, which pure code passes on and never reads. Never read text that is meant for people; ask for a machine format. *Class 2, 7*
 
 **R-14 Numbers keep their value.** Convert with `From` or `TryFrom`, not with an `as` that can cut or change the sign. Release builds check overflow. *Class 12*
 
@@ -120,9 +125,9 @@ tokio::select! {
 
 **R-18 No blocking in async code.** SQLite, hashing and large files go to the bounded blocking pool; a loop that never ends gets its own named thread. `async fn` without an `.await` is not async. *Class 12*
 
-**R-19 Everything has a limit.** Each queue has a capacity, each call to the outside a deadline, each collection that grows with the fleet a maximum, each answer from outside a size limit. *Class 9, 12*
+**R-19 Everything has a limit.** Each queue has a capacity, each call to the outside a deadline, each collection that grows with the fleet a maximum, each answer from outside a size limit. Each node and each external system has a queue of its own, and full means `busy`. One helper repeats calls: only `unavailable` and `timeout`, with growing pauses and a budget; after repeated failure it rests, and the object shows the next attempt. *Class 9, 12*
 
-**R-20 Each task has an owner.** Tasks start on a `JoinSet` or `TaskTracker`, stop through a `CancellationToken`, and somebody waits for their end. A task that ends without being asked is an incident. No bare `tokio::spawn`. *Class 6, 9*
+**R-20 Each task has an owner.** Tasks start on a `JoinSet` or `TaskTracker`, stop through a `CancellationToken`, and somebody waits for their end. A long-running task has a name and a supervisor that restarts it with a budget. A task that ends without being asked is an incident. No bare `tokio::spawn`. *Class 6, 9*
 
 **R-21 Logs are data.** Only `tracing`, never `println!`; values are fields, every action carries `order`, `step` and `attempt`, and an error is logged once, where it is handled. The CLI prints through its one output module. *Class 5, 16*
 
@@ -137,7 +142,7 @@ tracing::warn!("step {} of {} failed: {err}", key.step, key.order);             
 
 **R-23 Configuration is read once** at the start into a checked type. Later code does not read the environment. *Class 19*
 
-**R-24 No shell.** Programs start through the crate `process`: absolute path, argument list, cleared environment, deadline, limited output, killed and reaped when the future is dropped. Secrets go through a file descriptor, never through arguments or the environment. Tokio leaves a dropped child [running by default](https://docs.rs/tokio/latest/tokio/process/struct.Command.html). *Class 7, 16*
+**R-24 No shell.** Programs start through the module `process` of the crate `sys`: absolute path, argument list, cleared environment, deadline, limited output, killed and reaped when the future is dropped. Secrets go through a file descriptor, never through arguments or the environment. Tokio leaves a dropped child [running by default](https://docs.rs/tokio/latest/tokio/process/struct.Command.html). *Class 7, 16*
 
 ```rust
 Program::new(NFT).arg("-j").arg("-f").arg("-").input(rules).deadline(TEN_SECONDS)  // GOOD
@@ -146,7 +151,7 @@ Command::new("sh").arg("-c").arg(format!("nft -f {path}"))                      
 
 **R-25 No `unsafe`.** It is forbidden everywhere except in `crypto`, which is also the only crate that calls aws-lc-rs directly. There each block has a `// SAFETY:` comment.
 
-**R-26 Files have an owner.** Writing goes through the atomic writer (temporary file, sync, rename, sync of the folder). Deleting a tree needs an `OwnedPath`, which exists only for what OpsTend created. Root code opens paths without following links. *Class 8, 10*
+**R-26 Files have an owner.** Writing goes through the atomic writer (temporary file, sync, rename, sync of the folder); creating, renaming and deleting files elsewhere is banned. Deleting a tree needs an `OwnedPath`, which exists only for what OpsTend created. Root code opens paths without following links. *Class 8, 10*
 
 ### Dependencies
 
@@ -200,7 +205,7 @@ Base: [STRICT tables](https://www.sqlite.org/stricttables.html), [WAL](https://w
 
 **S-2 One way to open a database.** `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `trusted_schema=OFF` and a busy timeout are set on every connection and read back. `NORMAL` can lose a confirmed write at a power cut. *Class 6, 10*
 
-**S-3 Every table is `STRICT`**, columns are `NOT NULL` unless empty has a meaning, and references are foreign keys. Times are `INTEGER` milliseconds in UTC, named `..._at_ms`. *Class 1*
+**S-3 Every table is `STRICT`**, columns are `NOT NULL` unless empty has a meaning, and references are foreign keys. Times are `INTEGER` seconds in UTC, as the type `Time`, named `..._at`. *Class 1*
 
 **S-4 Writes start with `BEGIN IMMEDIATE`** and are short; no `.await`, network or file work happens inside. *Class 20*
 
@@ -211,9 +216,9 @@ tx.execute("UPDATE orders SET state = ?1 WHERE id = ?2 AND state = ?3", params![
 tx.execute(&format!("UPDATE orders SET state = '{next}'"), [])?;                                    // BAD
 ```
 
-**S-6 A migration is a numbered file that never changes after its merge.** It runs in one transaction, after a copy of the database. There is no way down; the way back is the copy. *Class 15, 19*
+**S-6 A migration is a numbered file that never changes after its merge.** It runs in one transaction, after a copy of the database. There is no way down. The copy is the way back only until the new version is confirmed, and until then that version only reads. Afterwards an older version runs on the current database (S-7); the copy then serves only a restore by a person ([kernel.md](kernel.md) 4.4). *Class 10, 15, 19*
 
-**S-7 Changes take two releases:** first add and write both, later remove. Changing a table follows the 12 steps of SQLite: new table, copy, drop, rename. `PRAGMA foreign_keys` has no effect inside a transaction, so the runner switches it off before and runs `foreign_key_check` before the commit. *Class 15*
+**S-7 Changes take two releases:** first add and write both, later remove. So the version before works on the database of the next one and keeps what it does not know. Changing a table follows the 12 steps of SQLite: new table, copy, drop, rename. `PRAGMA foreign_keys` has no effect inside a transaction, so the runner switches it off before and runs `foreign_key_check` before the commit. *Class 15*
 
 ## Contracts
 
@@ -221,9 +226,9 @@ Base: [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-co
 
 **C-1 The schema comes first.** `contracts/` is the source; Rust types are written by hand and compared, the TypeScript client is generated.
 
-**C-2 Small profile.** Objects are closed (`additionalProperties: false`), a choice has the field `kind`, every string and list has a maximum, every field has a description. `format` is only an [annotation](https://json-schema.org/draft/2020-12/json-schema-validation), so a strict form needs a `pattern`. No references to the network. *Class 7, 12*
+**C-2 Small profile.** Objects are closed (`additionalProperties: false`), a choice has the field `kind`, every string and list has a maximum, every field has a description. Free names exist only in a map with a maximum of entries, a pattern for the names and one type for the values, such as `params`. `format` is only an [annotation](https://json-schema.org/draft/2020-12/json-schema-validation), so a strict form needs a `pattern`. No references to the network. *Class 7, 12*
 
-**C-3 Unknown fields: refuse what asks, keep what is stored.** A request with an unknown field is `invalid`. A stored object or an answer from a newer version is read, and its unknown fields survive writing. *Class 15, 19*
+**C-3 Unknown fields: refuse what asks, keep what is stored.** A request with an unknown field is `invalid`. A stored object or an answer from a newer version is read, and its unknown fields survive writing. An answer therefore has two types: a strict one that the sender and the examples use, and a reading one that keeps unknown fields. *Class 15, 19*
 
 ```rust
 #[serde(tag = "kind", deny_unknown_fields)]
@@ -231,11 +236,11 @@ enum Op { Flush {}, Stop { grace_ms: u32 } }   // GOOD
 enum Op { Flush,    Stop { grace_ms: u32 } }   // BAD: serde accepts unknown fields for `Flush`
 ```
 
-**C-4 Names.** Fields are `snake_case`, times are RFC 3339 in UTC, durations and sizes name their unit (`grace_ms`, `size_bytes`), identifiers are strings.
+**C-4 Names.** Fields are `snake_case`, times are RFC 3339 in UTC, durations and sizes name their unit (`grace_ms`, `retry_after_s`, `size_bytes`), identifiers are strings.
 
 **C-5 Versions grow.** Within a major version only optional fields, new operations and new capabilities are added. A new value of an enum needs a capability that the other side announced. Too old is the answer `too_old`, never a guess from an error text. *Class 15*
 
-**C-6 One error shape.** HTTP errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and our members `kind` (one of 14), `sub`, `text_id`, `params`, `undone`, `next`, `retry_after`, `fields[]` (input errors). Programs read `kind`, never `detail`. Raw text of a foreign program stays in the log. *Class 5*
+**C-6 One error shape.** HTTP errors are `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and our members `kind` (one of 14), `sub`, `text_id`, `params`, `undone`, `next`, `retry_after_s`, `fields[]` (input errors); their form stands in [api.md](api.md) 3.2. Programs read `kind`, never `detail`. Raw text of a foreign program stays in the log. *Class 5*
 
 **C-7 Examples are the proof.** Each schema has `good/` and `bad/` examples; good ones come back unchanged, bad ones are refused by every language. Merged examples of a major version stay forever. *Class 15*
 
@@ -257,7 +262,7 @@ enum Op { Flush,    Stop { grace_ms: u32 } }   // BAD: serde accepts unknown fie
 
 **T-7 No sleeping tests.** `#[ignore]` needs a reason, `.only` and `.skip` are banned.
 
-**T-8 Every flow passes the crash test,** before, during and after every step. *Class 6, 13*
+**T-8 Every flow passes the crash test,** before, during and after every step. A pull request runs a fixed sample, the milestone every case. *Class 6, 13*
 
 **T-9 A test states a result, not a path.** No test counts calls of a mock where it can read the state afterwards. There is no target for coverage; [cargo-mutants](https://mutants.rs/) shows what the tests miss.
 
@@ -274,7 +279,7 @@ GOOD  order.waiting = "{node} waits for {order}."
 BAD   t("waits for") + " " + order
 ```
 
-**X-3 Five languages, always complete:** English, German, Spanish, French, Italian. A missing text or a different placeholder is an error, not a fallback. Only packages of others may miss a language; then English is shown and marked.
+**X-3 Five languages, always complete:** English, German, Spanish, French, Italian. A pull request brings English and German; before a release all five are there. A different placeholder is always an error. A text still missing on the integration branch is shown in English. Only packages of others may miss a language; then English is shown and marked.
 
 **X-4 Stored objects keep id and parameters,** and each reader gets their own language. Numbers, dates and plurals are formed with [`Intl`](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Intl); a count chooses a key such as `.one` or `.other`.
 
@@ -291,11 +296,19 @@ BAD   fix: update ports.rs
 
 **P-2 Branches** are `type/short-words`, start from the integration branch and live a few days.
 
-**P-3 One pull request, one purpose,** at most about 800 changed lines without generated files. Moving code and changing it are two pull requests.
+**P-3 One pull request, one purpose,** at most about 800 changed lines without generated files, texts and examples. Moving code and changing it are two pull requests.
 
 **P-4 Honest state.** Each pull request says one of: tested by hand on the real path, tested by tests only, not tested.
 
-**P-5 A rule changes alone.** Changes to `enforcement/`, lint settings and pipelines do not travel with product code.
+**P-5 A rule changes alone.** Changes to `enforcement/`, lint settings and pipelines do not travel with product code. Settings are compared by content: a new dependency in the root `Cargo.toml` is no change of its lint table. These additions may travel, because they only follow the code:
+
+| Addition | Together with |
+| --- | --- |
+| the row of a new crate in `layers.toml`, or the removal of its `planned` | this crate |
+| a new `place` in `exceptions.toml` | exactly the file it names, the line that includes this file, manifests and lock file |
+| the removal of a crate's row | the deletion of this crate |
+| the removal or lowering of an entry in `exceptions.toml` | the repair that makes it unnecessary |
+| the lock file of the violations; the proof column of `enforcement.md` | anything |
 
 ## Docs and comments
 

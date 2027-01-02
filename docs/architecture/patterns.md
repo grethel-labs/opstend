@@ -17,39 +17,41 @@ Every pattern names its *evidence*: how a reader, or better a machine, sees that
 | P6 | Proof as a type, type state | an unsafe order of steps that compiles | data, write access, openings, secrets |
 | P7 | Parse, don't validate (newtypes) | unchecked text deep in the program | every border |
 | P8 | Observation with three values | "no answer" shown as "healthy" | every statement about the real world |
-| P9 | Receipt journal (inbox and outbox) | nobody knows whether a step happened | agent and kernel |
-| P10 | Idempotency key | a repeated request acts twice | every request that changes something |
+| P9 | Receipt journal with idempotency key | nobody knows whether a step happened; a repeated request acts twice | agent, kernel, every request that changes something |
 | P11 | Fencing: epoch and term | an old leader or an old server still writes | agent, kernel, storage |
 | P12 | Repository with domain commands | SQL and replication leak into the rules | `kernel` store |
 | P13 | Anti-corruption layer | foreign fields and quirks spread inwards | one per foreign system |
-| P14 | Bulkhead | one slow device stops everything | per node, per external system, per class of work |
-| P15 | Retry budget and circuit breaker | endless repetition, locked accounts | every call to something foreign |
 | P16 | Ownership mark | clean-up deletes what belongs to somebody else | everything OpsTend creates |
 | P17 | One conformance suite per port | the fake is friendlier than reality | every port with more than one implementation |
 | P18 | Describe once | page, API, command and Zorec drift apart | object kinds and operations |
-| P19 | Supervised tasks | a background task dies unnoticed | every long-running task |
+
+Numbers are fixed. P10, P14, P15 and P19 are not in use: limits, repetition and owned tasks are rules (R-19, R-20 of [conventions.md](conventions.md)).
 
 ## P1 Ports and adapters
 
-A module declares in `ports.rs` what it needs, in its own words. A driver crate implements it. One place, the composition root of each program, connects both.
+An area declares what it needs in the crate `ports`, in its own words. A driver crate implements it. One place, the composition root of each program, connects both.
 
 ```rust
+pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 pub trait ContainerRuntime: Send + Sync {
-    async fn inspect(&self, id: &InstanceId) -> Observation<InstanceState>;
-    async fn stop(&self, id: &InstanceId, grace: Duration) -> Result<StopProof, Failure>;
+    fn inspect<'a>(&'a self, id: &'a InstanceId) -> Pending<'a, Observation<InstanceState>>;
+    fn stop<'a>(&'a self, id: &'a InstanceId, grace: Seconds) -> Pending<'a, Result<Ended, Failure>>;
 }
 ```
 
+Every port has this form, because a program chooses its drivers at run time and holds them as `Arc<dyn ContainerRuntime>`. No `async fn` in a port.
+
 **Not when** there is one implementation and no border to the outside: call the function. A trait only for mocking is a sign that P2 is missing.
-**Evidence:** dependency test over `cargo metadata`; modules never depend on a driver crate.
+**Evidence:** dependency test over `cargo metadata`; modules never depend on a driver crate; a test per port uses it as `dyn`.
 
 ## P2 Pure core, thin shell
 
 Planning is a function from values to values. Clock, randomness, files and network come in as values or stay outside. The shell reads, calls the pure function, acts, and stores.
 
 ```rust
-pub fn next_step(order: &Order) -> Next { /* no clock, no I/O */ }
-pub fn record(order: Order, answer: &Answer) -> Order { /* same input, same result */ }
+pub fn next(run: &OrderRun, now: Time) -> Action { /* no clock, no I/O */ }
+pub fn record(run: OrderRun, key: &StepKey, answer: StepAnswer, now: Time) -> OrderRun { /* same input, same result */ }
 ```
 
 **Not when** the work *is* I/O, such as copying a volume. Do not build a pure layer around three lines of glue.
@@ -61,8 +63,8 @@ A flow is a list of steps as data. Each step is reversible and has a compensatio
 Before the turning point a failure runs the compensations backwards. After it the flow repeats until it succeeds or asks a person, and never goes back.
 
 ```rust
-Step { does: Op::FetchData { proof }, undo: Undo::DropCopy, repeat: Repeat::ReadFirst }
-Step { does: Op::OpenForAll,         undo: Undo::TurningPoint, repeat: Repeat::Safe }
+Step { name: "volume.take", kind: StepKind::Reversible, repeat: Repeat::ReadFirst, .. }   // back: drop the copy, if intended
+Step { name: "net.open",    kind: StepKind::Turning,    repeat: Repeat::Safe, .. }        // no way back
 ```
 
 **Not when** one atomic action on one object is enough: that is an order with a single step, without a flow of its own.
@@ -98,12 +100,14 @@ match node.can(Capability::SnapshotVolume).await {
 What must be proven before an action is a parameter of that action. The type has private fields, and only the code that holds the evidence can create it.
 
 ```rust
-pub struct StopProof { kind: StopKind, epoch: Epoch }            // private fields
-impl StopProof { pub(crate) fn from_receipt(r: &Receipt) -> Option<Self> { … } }
+pub struct StopProof { /* private fields, see flow.md 2.3 */ }
+impl StopProof { pub fn verify(evidence: &StopEvidence, by: &dyn Verifier, expected: &Expected) -> Result<Self, Refused> { … } }
 pub fn hand_over(volume: &Volume, proof: StopProof, next: Epoch) -> HandOver
 ```
 
-Used for: `StopProof`, `LedgerPermit` (this opening is signed), `VerifiedImage`, `CheckedBackup`, `Secret`.
+A driver only reports what it saw (`Ended`: clean or killed). The agent signs a `SignedReceipt`; **only the evidence** is stored and sent. Whoever needs the proof calls `verify`, the one public way to it. `LedgerPermit` and `CheckedBackup` work the same way.
+
+Used for: `StopProof`, `NoHolder`, `LedgerPermit` (this opening is signed), `OncePermit`, `DeletePermit`, `Fence`, `OwnedBy`, `CheckedBackup`, `Secret`.
 Type state (`Draft` → `Previewed` → `Approved`) is used where the states are few and known at compile time.
 **Not when** the state is loaded from disk: a stored order is an enum, its transitions are checked by one pure function.
 **Evidence:** `compile_fail` tests; a proof never implements `Deserialize` or `Default`.
@@ -123,28 +127,23 @@ fn open(name: &str) { assert!(check_name(name)); … }               // BAD: the
 ## P8 Observation with three values
 
 ```rust
-pub enum Observation<T> { Known { value: T, source: Source, at: Timestamp, until: Timestamp }, Unknown { reason: UnknownReason } }
+pub enum Observation<T> { Known { value: T, source: Source, at: Time, until: Time }, Unknown { reason: UnknownReason } }
 ```
 
 There is no conversion to `bool` or `Option` and no default. A caller answers both cases.
 **Not when** the value is our own desired state: that is not observed, it is stored.
 **Evidence:** no `From<Observation<T>>` for simple types; a test walks every status in the API and asks for source and time.
 
-## P9 Receipt journal
+## P9 Receipt journal with idempotency key
 
 The agent writes the request to disk before it acts and the result before it answers. The control plane stores the wish before it sends and the receipt when it arrives.
-After any interruption the question is "what became of key K?" with the answers `done(receipt)`, `never_received`, `unclear`.
-
-**Not when** reading: reads have no journal.
-**Evidence:** crash test between act and receipt; a second request with the same key returns the first receipt.
-
-## P10 Idempotency key
+After any interruption the question is "what became of key K?" with the answers `done(receipt)`, `running`, `never_received`, `unclear`.
 
 Every change carries `order/step/attempt`, API calls carry a client key. The same key with the same content returns the same result; the same key with different content is `conflict`.
 The step looks first whether its goal is already reached. Each operation states its repeat class: `safe`, `read_first`, `never`.
 
-**Not when** repetition is meaningless to define, e.g. a power cut by a foreign device without read-back: class `never`, then a person decides.
-**Evidence:** crash test repeats every step; the class is a required field.
+**Not when** reading: reads have no journal. Where repetition has no meaning, e.g. a power cut by a foreign device without read-back, the class is `never` and a person decides.
+**Evidence:** crash test between act and receipt, and with every step repeated; the class is a required field.
 
 ## P11 Fencing
 
@@ -156,7 +155,7 @@ A number alone does not stop an old writer: for shared storage, the end must be 
 
 ## P12 Repository with domain commands
 
-The store accepts commands such as `accept_order`, `record_receipt`, `claim_epoch` and answers typed questions. Each command is one transaction and one replicated entry.
+The store accepts commands such as `submit_order`, `record_answer`, `grant_run_right` and answers typed questions. Each command is one transaction and one replicated entry.
 No SQL, connection or transaction leaves the store crate.
 
 **Not when** tempted to write a generic `get/put/list<T>`: that moves the rules to the callers.
@@ -168,20 +167,6 @@ One crate or container per foreign system. It knows the wire format, versions an
 
 **Not when** the foreign format is the standard we chose ourselves (OCI, OIDC): use the library's types inside the driver, still not above it.
 **Evidence:** recorded real answers as test data per version; nobody outside imports a foreign type.
-
-## P14 Bulkhead
-
-Each node and external system has its own queue with a limit, and each class of work (heartbeat, orders, bulk data, reading) its own share. Queues are bounded, and full means `busy`, not "wait for ever".
-
-**Not when** dividing further gives no isolation: no pool per function.
-**Evidence:** test with one node that hangs; the others keep their response time. Unbounded channels are a disallowed method.
-
-## P15 Retry budget and circuit breaker
-
-One component repeats calls, nobody else. `unavailable` and `timeout` are repeated with growing pauses and a budget, `rejected` never, `gone` ends. After repeated failure the breaker opens, and the object says so with the time of the next attempt.
-
-**Not when** inside one server between our own parts: there an error is an error.
-**Evidence:** the retry helper is the only place allowed to sleep between attempts.
 
 ## P16 Ownership mark
 
@@ -203,13 +188,6 @@ Kind, fields, operations, risk and texts are described in one place per module. 
 
 **Not when** a page needs its own design (start page, map, console): it is written by hand and uses the same API.
 **Evidence:** generated output is compared in the pipeline; an operation without risk, repeat class or way back is refused.
-
-## P19 Supervised tasks
-
-Every long-running task belongs to a supervisor that knows its name, restarts it with a budget, and ends it in order at shutdown. Cancellation is a normal way out and leaves no half state.
-
-**Not when** work finishes within a request: await it.
-**Evidence:** bare `tokio::spawn` is a disallowed method outside the supervisor.
 
 ## Not used, on purpose
 

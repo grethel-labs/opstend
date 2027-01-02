@@ -4,6 +4,7 @@ OpsTend is being rewritten on the branch `next`. The 1.x code is on `main`.
 
 ## Rules
 
+- [Architecture](docs/architecture/README.md): what the finished system is, one file per area.
 - [Conventions](docs/architecture/conventions.md): every rule has an id.
 - [Enforcement](docs/architecture/enforcement.md): which check reports it.
 - [Patterns](docs/architecture/patterns.md): what OpsTend is built from.
