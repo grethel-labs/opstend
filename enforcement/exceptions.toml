@@ -71,3 +71,18 @@ reason = "the lock, the download and the known hosts in the state folder of the 
 id = "syn@2"
 reason = "zeroize_derive still uses syn 2"
 until = "2027-07-01"
+
+[[deny]]
+id = "thiserror@1"
+reason = "the translations of age still use it"
+until = "2027-07-01"
+
+[[deny]]
+id = "thiserror-impl@1"
+reason = "the translations of age still use it"
+until = "2027-07-01"
+
+[[deny]]
+id = "toml@0.5"
+reason = "the translations of age still use it"
+until = "2027-07-01"
