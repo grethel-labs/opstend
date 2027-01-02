@@ -471,5 +471,5 @@ async def test_a_machine_still_listed_under_the_vms_name_is_named_before_anythin
     await rt.write({"op": "put", "kind": "node", "id": "node-ipa01",
                     "data": {"id": "node-ipa01", "name": "ipa01", "state": "healthy",
                              "address": "10.0.0.9", "host_id": "linux:ipa01"}})  # fmt: skip
-    with pytest.raises(JobError, match="ipa01.*still listed"):
+    with pytest.raises(JobError, match=r"ipa01.*still listed"):
         await rt.engine.preview(directory_vm.job(rt, directory_vm.Settings(**SETTINGS), "admin"))
