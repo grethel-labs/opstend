@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/base/sys", "crates/pure/contracts", "crates/tools/lab", "crates/tools/testkit", "crates/tools/xtask"]
+members = ["crates/base/crypto", "crates/base/sys", "crates/pure/contracts", "crates/tools/lab", "crates/tools/testkit", "crates/tools/xtask"]
 
 [workspace.package]
 edition = "2024"
@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 aho-corasick = { version = "1", default-features = false, features = ["std", "perf-literal"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws-lc-sys"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 opstend-contracts = { path = "crates/pure/contracts" }
 opstend-sys = { path = "crates/base/sys" }

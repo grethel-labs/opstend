@@ -118,7 +118,6 @@ may = ["contracts"]
 [crates.crypto]
 folder = "base"
 may = ["contracts"]
-planned = true
 
 [crates.socket]
 folder = "base"
