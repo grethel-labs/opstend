@@ -188,7 +188,7 @@ Zorec proposes a named operation where one exists. Otherwise `Node.commands` ([a
 | `all_not_blocked` | by itself | by itself |
 
 - **Switching commands on** is `serious`, once per server with a passkey. It stands in the ledger as an `opening` with an end, default 90 days.
-- A **reading** command then runs without a further proof.
+- A **reading** command runs without a further proof, behind two barriers, list **and** envelope ([commands.md](commands.md)).
 - A **changing** command also needs an open command window (`Rule`: one server, one person, 30 minutes). One passkey opens it with a once-proof; inside, the click is enough. This is the default. "Without a window" can be chosen per server in the same ledger entry; on controllers only if the server's own file allows it.
 - A click confirms exactly this text and target; one changed letter makes it void. The server checks window and text.
 - Blocked commands stay blocked. A halt or the mark "foreign" makes every command a click. The highest mode on a controller has its own switch.
@@ -234,6 +234,7 @@ Agents run code only in a workshop ([apps.md](apps.md)), without secrets, starte
 | ZOR-10 (security) | Skills and runbooks are text; scripts in them are never executed |
 | ZOR-11 (security) | Fleet data leaves our networks only for an allowed purpose, and the answer says so |
 | ZOR-12 (security) | A voice, a mail or a program is never an approval |
+| ZOR-13 (security) | A command run as reading changes nothing on the server, also when one barrier fails |
 
 ## 6. Patterns
 
@@ -248,7 +249,7 @@ P2 · P4 · P8 · P9 · P13 · P18 of [patterns.md](patterns.md).
 | 4 | model answers with wrong JSON, cut or empty text |
 | 6 | start on another server from the copy |
 | 9 | reload during a run; stop; phone |
-| 10 | changing command without window; instructions in names, logs, pages, notes and tool descriptions; search for secrets in everything that leaves |
+| 10 | each reading barrier alone; changing command without window; instructions in names, logs, pages, notes and tool descriptions; search for secrets in everything that leaves |
 | 12 | series below |
 
 | Series | Content, place |

@@ -3,7 +3,7 @@
 ## 1. Purpose
 
 The agent carries out orders on one server and proves what it did.
-It holds the desired state on its own disk, so the server starts, protects and heals itself without the control plane.
+It holds the desired state on disk, so the server starts, protects and heals itself without the control plane.
 
 ## 2. Objects
 
@@ -154,7 +154,7 @@ A cut-off controller may ask agents it reaches, signed with its own ledger key: 
 
 ### 4.7 Commands and console
 
-`Node.commands` is `off` (default), `cage` or `full`; the server's own file may limit it further. In the cage a command is root with a read-only file system except named folders, without network unless named, for at most 30 minutes. After a full console the server says so until set up anew. The console and a changing command need a once-proof, or a ledger entry that allows them here until its end. By default (`changing: window`) one once-proof, for the operation `commands.open {person, minutes}`, permits this person's changing commands for 30 minutes; the agent keeps the clock. Reading commands: the exact rule follows with the phase that builds them (N5). On controllers and carriers the local file must allow all of this too. The shell runs in the context that SELinux or AppArmor gives an administrator of this system. A session survives 5 minutes offline.
+`Node.commands` is `off` (default), `cage` or `full`; the server's own file may limit it further. In the cage a command is root with a read-only file system except named folders, without network unless named, for at most 30 minutes. After a full console the server says so until set up anew. The console and a changing command need a once-proof, or a ledger entry that allows them until its end. By default (`changing: window`) one once-proof, for operation `commands.open {person, minutes}`, permits this person's changing commands for 30 minutes; the agent keeps the clock. A reading command passes **two barriers**: [commands.md](commands.md). On controllers and carriers the local file must allow this too. The shell runs in the context that SELinux or AppArmor gives an administrator here. A session survives 5 minutes offline.
 
 ### 4.8 Changes that undo themselves
 
@@ -165,7 +165,7 @@ The **carrier** does the same for the control plane, which only reads until the 
 
 ### 4.9 Setup, joining, leaving
 
-**Setup** is one order: check and preview → control plane as a guest or on the server, paper code shown once and checked → directory, secrets store, sign-in → first backup and a passkey. The page listens locally by default and needs a code shown on the server; on a rented server it warns when the internet reaches it. Setup runs offline, in the terminal or with `--apply <file>`. What exists: adopt, leave, stop. `undo` walks the inventory list backwards.
+**Setup** is one order: check and preview → control plane as a guest or on the server, paper code shown once and checked → directory, secrets store, sign-in → first backup and a passkey. The page listens locally by default and needs a code shown on the server; on a rented server it warns when the internet reaches it. Setup runs offline, in the terminal or with `--apply <file>`. What exists: adopt, leave, stop.
 
 **Joining:** by hand, or found by the page (network scan, Proxmox) with one SSH sign-in. First a person confirms the fingerprint of the host key or enters the expected one; only then password or key is sent, and neither is stored. Another host key is refused (`conflict/identity_mismatch`). A network controller the scan finds is offered as a source ([devices.md](devices.md) 4.1). Steps: [ledger.md](ledger.md) 5. For an own server the preview proposes role `member` and deputies. Adopting Proxmox stops nothing.
 A server with a new address reports it at `hello`; if all addresses changed, servers look for each other by key in their own network (at most a /22), or `opstend local node-address` sets one.
@@ -211,6 +211,7 @@ Servers without an agent: the same file runs over SSH, for reading, updates, sin
 | AGT-13 | An unsure agent starts nothing with a run right unasked |
 | AGT-14 | The lease ends instance and address also when agent or runtime hang |
 | AGT-15 (security) | Renewal and `may_start` count only signed by a leader with a majority, for a fresh random value |
+| AGT-16 (security) | A reading command changes nothing and shows no secret, even with one barrier off; an unlisted option asks |
 
 ## 6. Patterns
 
@@ -226,7 +227,7 @@ P4 · P5 · P6 · P8 · P9 · P11 · P16 · P17 of [patterns.md](patterns.md).
 | 6 | silent leader, deposed leader that still answers, late messages, one-way line, resumed machine |
 | 7 | every family: join, update, restart, timer, leave without traces; console with SELinux and AppArmor enforcing; lease with a frozen agent and a blocked runtime; agent restarted during a package installation; `install` twice and `put-back` without control plane |
 | 8 | boot without control plane; machine set back to a snapshot; server switched on during *Start elsewhere*; 1.x server (assumption A5) |
-| 10 | `forged-control/v1`; hostile net part, old yes repeated; symbolic links; replayed proof |
+| 10 | `forged-control/v1`; hostile net part, old yes repeated; symbolic links; replayed proof; each reading barrier alone |
 | 11 | net part 25 MB, limit 64 MB; agent with a control plane on a server with 1 GB (both unproven) |
 | 13 | mutations of allowlist, lease, check order |
 

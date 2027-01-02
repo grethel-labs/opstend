@@ -111,7 +111,7 @@ Changing what the fleet believes is always a recorded change of type `publisher`
 | | a new or wider access of a program; commands on a server |
 
 **Commands on a server** are one opening with subject `node` and side `control`: `mode (confirm / read_free / all_not_blocked), for: chat / console, changing: window / once_proof / until_end`. It is signed once per server.
-Without a proof for changing, the agent seals every command in the cage ([agent.md](agent.md) 4.7); so reading needs no further proof. For changing ones, `window` (default) takes one once-proof for 30 minutes and then a click per command, `once_proof` one per command, `until_end` none until the opening ends. A console session takes one once-proof and at most 30 minutes, unless `until_end` covers `console`. Clicks: [zorec.md](zorec.md) 4.4.
+Without a proof for changing, a command runs only behind the two barriers for reading ([commands.md](commands.md)); so reading needs no further proof. For changing ones, `window` (default) takes one once-proof for 30 minutes and then a click per command, `once_proof` one per command, `until_end` none until the opening ends. A console session takes one once-proof and at most 30 minutes, unless `until_end` covers `console`. Clicks: [zorec.md](zorec.md) 4.4.
 
 An opening of an application belongs to the application, and only its `live` instance inherits it. Trials reach only targets named for trials (assumption A6).
 
