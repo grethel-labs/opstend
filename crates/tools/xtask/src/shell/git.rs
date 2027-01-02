@@ -66,9 +66,9 @@ impl Git {
         Ok(paths)
     }
 
-    /// `added<TAB>deleted<TAB>path` per file.
+    /// `added<TAB>deleted<TAB>path` per file. A moved file counts with what changed in it, as GitHub counts it.
     pub(crate) fn numstat(&self, commit: &str) -> Result<String, String> {
-        self.run(&["diff", "--numstat", "--no-renames", commit, "HEAD", "--"])
+        self.run(&["diff", "--numstat", "--find-renames", commit, "HEAD", "--"])
     }
 
     pub(crate) fn paths_at(&self, commit: &str) -> Result<Vec<String>, String> {
