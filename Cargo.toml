@@ -12,6 +12,7 @@ publish = false
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 opstend-contracts = { path = "crates/pure/contracts" }
 opstend-sys = { path = "crates/base/sys" }
+opstend-testkit = { path = "crates/tools/testkit" }
 rustix = { version = "1", features = ["fs", "process", "rand"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

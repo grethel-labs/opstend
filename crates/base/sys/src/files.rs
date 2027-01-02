@@ -16,7 +16,7 @@ use rustix::io::Errno;
 use rustix::process::geteuid;
 
 pub use self::name::FileName;
-use self::steps::step;
+use self::steps::{Disk, write_whole};
 use crate::error::SysError;
 
 const FOLDER: OFlags = OFlags::RDONLY
@@ -147,45 +147,25 @@ impl Folder {
     /// Writes a whole file in the place of the old one.
     ///
     /// Whoever reads it, also after a crash or a power cut, finds the old content or the new one. When this
-    /// returns, the new one is on the disk. Open: no test proves the two syncs yet, that takes a power cut.
+    /// returns, the new one is on the disk. Open: the order of the steps is proven with a file system in memory,
+    /// but not yet with a real disk that loses power.
     pub fn write(&self, name: &FileName, access: Access, bytes: &[u8]) -> Result<(), SysError> {
+        // While we hold it, what stands under the name for the writing was left by nobody who still writes.
         let _lock = self.lock()?;
-        let new = name.while_writing();
-        // Left behind by a writer that was interrupted. Nobody else writes here while we hold the lock.
-        self.unlink(&new)?;
-        step();
-        let written = self.replace(name, &new, access, bytes);
+        let path = self.path.join(name.as_str());
+        let mut writing = Writing {
+            folder: self,
+            path,
+            access,
+        };
+        let written = write_whole(&mut writing, name, bytes);
         if written.is_err() {
             // It may fill the very disk that was full. The first error is the one to report.
-            if let Err(error) = self.unlink(&new) {
+            if let Err(error) = self.unlink(&name.while_writing()) {
                 tracing::warn!(%error, "a half written file stays until the next writing");
             }
         }
         written
-    }
-
-    fn replace(
-        &self,
-        name: &FileName,
-        new: &str,
-        access: Access,
-        bytes: &[u8],
-    ) -> Result<(), SysError> {
-        let path = self.path.join(name.as_str());
-        let flags =
-            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let file = fs::openat(&self.at, new, flags, Access::Private.file());
-        let mut file = File::from(file.map_err(failed("write", &path))?);
-        step();
-        file.write_all(bytes).map_err(failed("write", &path))?;
-        step();
-        // Set here, because the process may mask the rights given at the opening.
-        fs::fchmod(&file, access.file()).map_err(failed("write", &path))?;
-        file.sync_all().map_err(failed("write", &path))?;
-        step();
-        fs::renameat(&self.at, new, &self.at, name.as_str()).map_err(failed("write", &path))?;
-        step();
-        self.sync()
     }
 
     /// Removes one file. One that is not there is a success.
@@ -229,6 +209,49 @@ impl Folder {
                 Err(error) => return Err(failed("lock", &path)(error)),
             }
         }
+    }
+}
+
+/// One writing in a folder.
+struct Writing<'a> {
+    folder: &'a Folder,
+    /// Of the file that gets the content, for the errors.
+    path: PathBuf,
+    access: Access,
+}
+
+impl Disk for Writing<'_> {
+    type File = File;
+    type Error = SysError;
+
+    fn clear(&mut self, new: &str) -> Result<(), SysError> {
+        self.folder.unlink(new)
+    }
+
+    fn create(&mut self, new: &str) -> Result<File, SysError> {
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let file = fs::openat(&self.folder.at, new, flags, Access::Private.file());
+        Ok(File::from(file.map_err(failed("write", &self.path))?))
+    }
+
+    fn fill(&mut self, file: &mut File, bytes: &[u8]) -> Result<(), SysError> {
+        file.write_all(bytes).map_err(failed("write", &self.path))
+    }
+
+    fn sync_file(&mut self, file: &File) -> Result<(), SysError> {
+        // Set here, because the process may mask the rights given at the opening.
+        fs::fchmod(file, self.access.file()).map_err(failed("write", &self.path))?;
+        file.sync_all().map_err(failed("write", &self.path))
+    }
+
+    fn replace(&mut self, new: &str, name: &str) -> Result<(), SysError> {
+        let at = &self.folder.at;
+        fs::renameat(at, new, at, name).map_err(failed("write", &self.path))
+    }
+
+    fn sync_names(&mut self) -> Result<(), SysError> {
+        self.folder.sync()
     }
 }
 
